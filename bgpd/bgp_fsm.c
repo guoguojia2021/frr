@@ -100,6 +100,12 @@ int bgp_peer_reg_with_nht(struct peer *peer)
 				       NULL);
 }
 
+static void bgp_peer_adv_lprio_t_off(struct peer *peer)
+{
+	EVENT_OFF(peer->t_adv_lprio);
+	update_group_adjust_peer_afs(peer);
+}
+
 static void peer_xfer_stats(struct peer *peer_dst, struct peer *peer_src)
 {
 	/* Copy stats over. These are only the pre-established state stats */
@@ -179,12 +185,14 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 	EVENT_OFF(going_away->t_connect_check_r);
 	EVENT_OFF(going_away->t_connect_check_w);
 	EVENT_OFF(going_away->t_stop_with_notify);
+	bgp_peer_adv_lprio_t_off(going_away->peer);
 	EVENT_OFF(keeper->t_routeadv);
 	EVENT_OFF(keeper->t_connect);
 	EVENT_OFF(keeper->t_delayopen);
 	EVENT_OFF(keeper->t_connect_check_r);
 	EVENT_OFF(keeper->t_connect_check_w);
 	EVENT_OFF(keeper->t_process_packet);
+	bgp_peer_adv_lprio_t_off(keeper->peer);
 
 	/*
 	 * At this point in time, it is possible that there are packets pending
@@ -337,6 +345,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
 	case Connect:
@@ -354,6 +363,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		EVENT_OFF(connection->t_holdtime);
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
 	case Active:
@@ -377,6 +387,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		EVENT_OFF(connection->t_holdtime);
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
 	case OpenSent:
@@ -392,6 +403,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
 	case OpenConfirm:
@@ -415,6 +427,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		}
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
 	case Established:
@@ -456,6 +469,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		bgp_peer_adv_lprio_t_off(peer);
 		break;
 	case BGP_STATUS_MAX:
 		flog_err(EC_LIB_DEVELOPMENT,
@@ -566,6 +580,21 @@ void bgp_delayopen_timer(struct event *thread)
 
 	EVENT_VAL(thread) = DelayOpen_timer_expired;
 	bgp_event(thread); /* bgp_event unlocks peer */
+}
+
+static void bgp_adv_lprio_timer(struct event *thread)
+{
+	struct peer *peer;
+
+	peer = EVENT_ARG(thread);
+	bgp_peer_adv_lprio_t_off(peer);
+
+	if (BGP_DEBUG(update, UPDATE_OUT))
+		zlog_debug("%s advertise-low-priority timer expired, "
+			   "advertise routes with unmodified attribute value",
+			   peer->host);
+
+	bgp_announce_route_all(peer);
 }
 
 /* BGP Peer Down Cause */
@@ -1046,6 +1075,15 @@ bool bgp_maxmed_onstartup_configured(struct bgp *bgp)
 	return false;
 }
 
+
+int bgp_maxmed_onpeerup_configured(struct bgp *bgp)
+{
+	if (bgp->v_maxmed_onpeerup != BGP_MAXMED_ONPEERUP_UNCONFIGURED)
+		return 1;
+
+	return 0;
+}
+
 bool bgp_maxmed_onstartup_active(struct bgp *bgp)
 {
 	if (bgp->t_maxmed_onstartup)
@@ -1097,6 +1135,31 @@ int bgp_fsm_error_subcode(int status)
 	}
 
 	return fsm_err_subcode;
+}
+
+/*
+ * A callback to advertise routes to all peers.
+ * It's now only triggered by "advertise-low-priority"
+ * CLI, but can be extended to other cases in the
+ * future.
+ */
+void bgp_adv_to_all(struct event *thread)
+{
+	struct bgp *bgp;
+	int lprio_set;
+
+	bgp = EVENT_ARG(thread);
+	bgp->t_adv_to_all = NULL;
+
+	lprio_set = CHECK_FLAG(bgp->alibgp_flags, BGP_FLAG_ADV_LOW_PRIORITY);
+	if (BGP_DEBUG(update, UPDATE_OUT)) {
+		zlog_debug("%s advertise-low-priority flag, "
+			   "advertise routes with %s attribute value",
+			   lprio_set ? "Set" : "Unset",
+			   lprio_set ? "modified" : "unmodified");
+	}
+
+	update_group_announce(bgp);
 }
 
 /* The maxmed onstartup timer expiry callback. */
@@ -1501,6 +1564,7 @@ enum bgp_fsm_state_progress bgp_stop(struct peer_connection *connection)
 	EVENT_OFF(connection->t_holdtime);
 	EVENT_OFF(connection->t_routeadv);
 	EVENT_OFF(connection->t_delayopen);
+	bgp_peer_adv_lprio_t_off(peer);
 
 	/* Clear input and output buffer.  */
 	frr_with_mutex (&connection->io_mtx) {
@@ -2123,6 +2187,7 @@ bgp_establish(struct peer_connection *connection)
 	int status;
 	struct peer *peer = connection->peer;
 	struct peer *orig = peer;
+	struct bgp *bgp;
 
 	other = peer->doppelganger;
 	hash_release(peer->bgp->peerhash, peer);
@@ -2157,6 +2222,12 @@ bgp_establish(struct peer_connection *connection)
 	/* Reset capability open status flag. */
 	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_CAPABILITY_OPEN))
 		SET_FLAG(peer->sflags, PEER_STATUS_CAPABILITY_OPEN);
+
+	/* Do this before 1st update */
+	if ((bgp = peer->bgp) && bgp->peer_adv_lprio) {
+		event_add_timer(bm->master, bgp_adv_lprio_timer, peer,
+				bgp->peer_adv_lprio, &peer->t_adv_lprio);
+	}
 
 	/* Clear start timer value to default. */
 	peer->v_start = BGP_INIT_START_TIMER;

@@ -126,6 +126,8 @@ extern int bgp_fsm_error_subcode(int status);
 extern enum bgp_fsm_state_progress
 bgp_stop_with_notify(struct peer_connection *connection, uint8_t code,
 		     uint8_t sub_code);
+extern void bgp_adv_to_all(struct event *);
+extern int bgp_maxmed_onpeerup_configured(struct bgp *);
 
 /**
  * Start the route advertisement timer (that honors MRAI) for all the
