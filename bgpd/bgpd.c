@@ -3975,7 +3975,7 @@ void bgp_instance_down(struct bgp *bgp)
 }
 
 /* Delete BGP instance. */
-int bgp_delete(struct bgp *bgp)
+int bgp_delete(struct bgp *bgp, int check_gr)
 {
 	struct peer *peer;
 	struct peer_group *group;
@@ -3983,7 +3983,7 @@ int bgp_delete(struct bgp *bgp)
 	struct vrf *vrf;
 	afi_t afi;
 	safi_t safi;
-	int i;
+	int i, stop_notify;
 	uint32_t vni_count;
 	struct bgpevpn *vpn = NULL;
 	struct bgp_dest *dest = NULL;
@@ -4157,9 +4157,12 @@ int bgp_delete(struct bgp *bgp)
 	if (bgp->t_rmap_def_originate_eval)
 		EVENT_OFF(bgp->t_rmap_def_originate_eval);
 
+	stop_notify = (check_gr) && (CHECK_FLAG(bgp->flags, BGP_FLAG_GRACEFUL_RESTART));
 	/* Inform peers we're going down. */
-	for (ALL_LIST_ELEMENTS(bgp->peer, node, next, peer))
-		peer_notify_shutdown(peer);
+	for (ALL_LIST_ELEMENTS(bgp->peer, node, next, peer)) {
+		if (!stop_notify)
+			peer_notify_shutdown(peer);
+	}
 
 	/* Delete static routes (networks). */
 	bgp_static_delete(bgp);

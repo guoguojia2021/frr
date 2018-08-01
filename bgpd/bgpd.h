@@ -2379,7 +2379,7 @@ extern int bgp_get(struct bgp **bgp, as_t *as, const char *name,
 		   enum asnotation_mode asnotation);
 extern void bgp_instance_up(struct bgp *);
 extern void bgp_instance_down(struct bgp *);
-extern int bgp_delete(struct bgp *);
+extern int bgp_delete(struct bgp *, int);
 
 extern int bgp_handle_socket(struct bgp *bgp, struct vrf *vrf,
 			     vrf_id_t old_vrf_id, bool create);

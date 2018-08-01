@@ -1721,7 +1721,7 @@ DEFUN (no_router_bgp,
 
 				if (CHECK_FLAG(tmp_bgp->vrf_flags,
 					       BGP_VRF_AUTO)) {
-					bgp_delete(tmp_bgp);
+					bgp_delete(tmp_bgp, 0);
 					continue;
 				}
 
@@ -1772,8 +1772,7 @@ DEFUN (no_router_bgp,
 			}
 		}
 	}
-
-	bgp_delete(bgp);
+	bgp_delete(bgp, 0);
 
 	return CMD_SUCCESS;
 }
