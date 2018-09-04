@@ -2432,6 +2432,30 @@ bool subgroup_announce_check(struct bgp_dest *dest, struct bgp_path_info *pi,
 		*attr = *post_attr;
 	else
 		*attr = *piattr;
+	/*
+	 * For BGP "network" statement, check if the network is reachable as
+	 * a connected interface addr before advertising it to a neighbor
+	 */
+	if ((pi->peer == bgp->peer_self) &&
+	    (pi->type == ZEBRA_ROUTE_BGP) &&
+	    (pi->sub_type == BGP_ROUTE_STATIC)) {
+		if (p->family == AF_INET) {
+			struct bgp_dest *conn_dest;
+
+			conn_dest = bgp_node_match(
+				bgp->connected_table[AFI_IP], p);
+			if (conn_dest) {
+				bgp_dest_unlock_node(conn_dest);
+			} else {
+				if (bgp_debug_update(NULL, p,
+						     subgrp->update_group, 0))
+					zlog_debug(
+						"%s [Update:SEND] %pFX is not in connected table",
+						peer->host, p);
+				return false;
+			}
+		}
+	}
 
 	/* don't confuse inbound and outbound setting */
 	RESET_FLAG(attr->rmap_change_flags);
@@ -2911,6 +2935,72 @@ static void bgp_route_select_timer_expire(struct event *thread)
 
 	/* Best path selection */
 	bgp_best_path_select_defer(bgp, afi, safi);
+}
+
+void
+bgp_process_update_v4(struct bgp *bgp, const struct prefix *p, int add)
+{
+	struct bgp_dest *network_rn, *rn;
+	struct bgp_path_info *pi;
+	const struct prefix *network_p;
+	afi_t afi;
+	safi_t safi;
+	char buf[SU_ADDRSTRLEN];
+
+	afi = AFI_IP;
+	safi = SAFI_UNICAST;
+	if (bgp == NULL)
+		return;
+
+	if (BGP_DEBUG(neighbor_events, NEIGHBOR_EVENTS)) {
+		zlog_debug("%s(): interface prefix %s/%d - %s",
+			   __func__,
+			   inet_ntop(p->family, &p->u.prefix, buf,
+				     SU_ADDRSTRLEN),
+			   p->prefixlen, add ? "add" : "delete");
+	}
+
+	/*
+	 * Go through "network" table to see if the interface prefix
+	 * covers any of the networks configured under BGP
+	 */
+	for (network_rn = bgp_table_top(bgp->route[afi][safi]); network_rn;
+	     network_rn = bgp_route_next(network_rn)) {
+		if (!bgp_dest_get_bgp_static_info(network_rn))
+			continue;
+
+		network_p = bgp_dest_get_prefix(network_rn);
+		if (!prefix_match(p, network_p))
+			continue;
+
+		/* For covered network prefix */
+		rn = bgp_node_lookup(bgp->rib[afi][safi], network_p);
+		if (!rn)
+			continue;
+
+		for (pi = bgp_dest_get_bgp_path_info(rn); pi;
+		     pi = pi->next) {
+			if (pi->peer == bgp->peer_self &&
+			    pi->type == ZEBRA_ROUTE_BGP &&
+			    pi->sub_type == BGP_ROUTE_STATIC) {
+				if (BGP_DEBUG(neighbor_events,
+					      NEIGHBOR_EVENTS)) {
+					zlog_debug(
+						"%s(): update network %s/%d - %s",
+						__func__,
+						inet_ntop(network_p->family,
+							  &network_p->u.prefix,
+							  buf, SU_ADDRSTRLEN),
+						network_p->prefixlen,
+						add ? "add" : "delete");
+				}
+				bgp_path_info_set_flag(rn, pi,
+						       BGP_PATH_ATTR_CHANGED);
+				bgp_process(bgp, rn, afi, safi);
+				break;
+			}
+		}
+	}
 }
 
 void bgp_best_selection(struct bgp *bgp, struct bgp_dest *dest,

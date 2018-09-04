@@ -410,6 +410,9 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 			bgp_dest_set_bgp_connected_ref_info(dest, bc);
 		}
 
+		/* We may need to announce this prefix to our neighbors */
+		bgp_process_update_v4(bgp, bgp_dest_get_prefix(dest), 1);
+
 	} else if (addr->family == AF_INET6) {
 		apply_mask_ipv6((struct prefix_ipv6 *)&p);
 
@@ -469,6 +472,11 @@ void bgp_connected_delete(struct bgp *bgp, struct connected *ifc)
 		bgp_address_del(bgp, ifc, addr);
 
 		dest = bgp_node_lookup(bgp->connected_table[AFI_IP], &p);
+
+		/* We may have to withdraw this prefix from our neighbors */
+		if (dest)
+			bgp_process_update_v4(bgp, bgp_dest_get_prefix(dest), 0);
+
 	} else if (addr->family == AF_INET6) {
 		if (IN6_IS_ADDR_UNSPECIFIED(&p.u.prefix6))
 			return;

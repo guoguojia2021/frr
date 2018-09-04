@@ -842,6 +842,7 @@ extern int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 			  uint32_t label_index, int evpn_type, const char *esi,
 			  const char *gwip, const char *ethtag,
 			  const char *routermac);
+extern void bgp_process_update_v4(struct bgp *, const struct prefix *, int);
 
 /* this is primarily for MPLS-VPN */
 extern void bgp_update(struct peer *peer, const struct prefix *p,
