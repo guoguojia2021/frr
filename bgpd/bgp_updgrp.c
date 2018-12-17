@@ -2047,6 +2047,7 @@ int update_group_adjust_soloness(struct peer *peer, int set)
 		if (peer_established(peer->connection))
 			bgp_announce_route_all(peer);
 	} else {
+		/*shoud set peer-group's flag so that its new binded member can inherit solo*/
 		if (set)
 			peer_flag_set(peer, PEER_FLAG_LONESOUL);
 		else
