@@ -2454,6 +2454,21 @@ bool subgroup_announce_check(struct bgp_dest *dest, struct bgp_path_info *pi,
 						peer->host, p);
 				return false;
 			}
+		} else if (p->family == AF_INET6) {
+			struct bgp_dest *conn_dest;
+
+			conn_dest = bgp_node_match(
+				bgp->connected_table[AFI_IP6], p);
+			if (conn_dest) {
+				bgp_dest_unlock_node(conn_dest);
+			} else {
+				if (bgp_debug_update(NULL, p,
+						     subgrp->update_group, 0))
+					zlog_debug(
+						"%s [Update:SEND] %pFX is not in connected table",
+						peer->host, p);
+				return false;
+			}
 		}
 	}
 
@@ -2938,17 +2953,13 @@ static void bgp_route_select_timer_expire(struct event *thread)
 }
 
 void
-bgp_process_update_v4(struct bgp *bgp, const struct prefix *p, int add)
+bgp_process_update(struct bgp *bgp, const struct prefix *p, afi_t afi, safi_t safi, int add)
 {
 	struct bgp_dest *network_rn, *rn;
 	struct bgp_path_info *pi;
 	const struct prefix *network_p;
-	afi_t afi;
-	safi_t safi;
 	char buf[SU_ADDRSTRLEN];
 
-	afi = AFI_IP;
-	safi = SAFI_UNICAST;
 	if (bgp == NULL)
 		return;
 
