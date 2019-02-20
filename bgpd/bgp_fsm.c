@@ -1448,7 +1448,7 @@ enum bgp_fsm_state_progress bgp_stop(struct peer_connection *connection)
 			       BGP_FLAG_LOG_NEIGHBOR_CHANGES)) {
 			struct vrf *vrf = vrf_lookup_by_id(peer->bgp->vrf_id);
 
-			zlog_info(
+			zlog_warn(
 				"%%ADJCHANGE: neighbor %pBP in vrf %s Down %s",
 				peer,
 				vrf ? ((vrf->vrf_id != VRF_DEFAULT)
@@ -2242,7 +2242,7 @@ bgp_establish(struct peer_connection *connection)
 	/* bgp log-neighbor-changes of neighbor Up */
 	if (CHECK_FLAG(peer->bgp->flags, BGP_FLAG_LOG_NEIGHBOR_CHANGES)) {
 		struct vrf *vrf = vrf_lookup_by_id(peer->bgp->vrf_id);
-		zlog_info("%%ADJCHANGE: neighbor %pBP in vrf %s Up", peer,
+		zlog_warn("%%ADJCHANGE: neighbor %pBP in vrf %s Up", peer,
 			  vrf ? ((vrf->vrf_id != VRF_DEFAULT)
 					 ? vrf->name
 					 : VRF_DEFAULT_NAME)
