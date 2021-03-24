@@ -70,6 +70,15 @@ int retain_mode = 0;
 /* BGP Route preserve mode flag. */
 int preserve_bgp = 0;
 
+/* Allow non-frr entities to delete frr routes */
+int allow_delete = 0;
+
+int graceful_restart;
+
+int ZEBRA_TABLE_FIB_MAX = 51200;
+
+bool v6_rr_semantics = false;
+
 /* Receive buffer size for kernel control sockets */
 #define RCVBUFSIZE_MIN 8388608
 #ifdef HAVE_NETLINK
@@ -93,6 +102,8 @@ const struct option longopts[] = {
 	{ "retain", no_argument, NULL, 'r' },
 	{ "asic-offload", optional_argument, NULL, OPTION_ASIC_OFFLOAD },
 	{ "v6-with-v4-nexthops", no_argument, NULL, OPTION_V6_WITH_V4_NEXTHOP },
+	{"large_fib", no_argument, NULL, 'L'},
+	{"graceful_restart", required_argument, NULL, 'K'},
 #ifdef HAVE_NETLINK
 	{ "vrfwnetns", no_argument, NULL, 'n' },
 	{ "nl-bufsize", required_argument, NULL, 's' },
@@ -366,7 +377,7 @@ int main(int argc, char **argv)
 
 	frr_preinit(&zebra_di, argc, argv);
 
-	frr_opt_add("baz:e:rK:s:R:p"
+	frr_opt_add("bLaz:e:rK:s:R:p"
 #ifdef HAVE_NETLINK
 		    "n"
 #endif
@@ -379,6 +390,9 @@ int main(int argc, char **argv)
 		    "  -r, --retain              When program terminates, retain added route by zebra.\n"
 		    "  -A, --asic-offload        FRR is interacting with an asic underneath the linux kernel\n"
 		    "      --v6-with-v4-nexthops Underlying dataplane supports v6 routes with v4 nexthops\n"
+
+			"  -L, --large_fib          Set the max fib size to 128K, which is 50K by default\n"
+			"  -K, --graceful_restart   Graceful restart at the kernel level, timer in seconds for expiration\n"
 #ifdef HAVE_NETLINK
 		    "  -s, --nl-bufsize          Set netlink receive buffer size\n"
 		    "  -n, --vrfwnetns           Use NetNS as VRF backend (deprecated, use -w)\n"
@@ -430,6 +444,12 @@ int main(int argc, char **argv)
 			break;
 		case 'r':
 			retain_mode = 1;
+			break;
+		case 'K':
+			graceful_restart = atoi(optarg);
+			break;
+		case 'L':
+			ZEBRA_TABLE_FIB_MAX = 131072;
 			break;
 		case 'p':
 			preserve_bgp = 1;

@@ -88,6 +88,7 @@ enum meta_queue_indexes {
 	META_QUEUE_OTHER,
 	META_QUEUE_GR_RUN,
 };
+extern int ZEBRA_TABLE_FIB_MAX;
 
 /* Each route type's string and default distance value. */
 static const struct {
