@@ -1475,6 +1475,11 @@ void route_map_action_show(struct vty *vty, const struct lyd_node *dnode,
 			yang_dnode_get_string(
 				dnode,
 				"./rmap-set-action/frr-bgp-route-map:l3vpn-nexthop-encapsulation"));
+	} else if (IS_SET_AS_OVERWRITE(action)) {
+		vty_out(vty, " set as-path overwrite %s\n",
+			yang_dnode_get_string(
+				dnode,
+				"./rmap-set-action/frr-bgp-route-map:overwrite-as-path"));
 	}
 }
 
