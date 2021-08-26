@@ -7953,6 +7953,43 @@ DEFUN_YANG (no_set_aspath_overwrite,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
+DEFUN_YANG (set_aspath_replace,
+       set_aspath_replace_cmd,
+       "set as-path replace (1-4294967295)",
+       SET_STR
+       "Transform BGP AS-path attribute\n"
+       "Replace the as-path\n"
+       "AS number\n")
+{
+	int idx_number = 3;
+	const char *xpath =
+		"./set-action[action='frr-bgp-route-map:as-path-replace']";
+	char xpath_value[XPATH_MAXLEN];
+
+	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
+	snprintf(xpath_value, sizeof(xpath_value),
+		 "%s/rmap-set-action/frr-bgp-route-map:replace-as-path", xpath);
+	nb_cli_enqueue_change(vty, xpath_value, NB_OP_MODIFY,
+			      argv[idx_number]->arg);
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+DEFUN_YANG (no_set_aspath_replace,
+       no_set_aspath_replace_cmd,
+       "no set as-path replace",
+       NO_STR
+       SET_STR
+       "Transform BGP AS_PATH attribute\n"
+       "Replace the as-path\n")
+{
+	const char *xpath =
+		"./set-action[action='frr-bgp-route-map:as-path-replace']";
+
+	nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+
 /* Initialization of route map. */
 void bgp_route_map_init(void)
 {
@@ -8218,6 +8255,7 @@ void bgp_route_map_init(void)
 	route_map_install_set(&route_set_ipv6_nexthop_peer_cmd);
 	route_map_install_match(&route_match_rpki_extcommunity_cmd);
 	route_map_install_set(&route_set_aspath_overwrite_cmd);
+	route_map_install_set(&route_set_aspath_replace_cmd);
 
 	install_element(RMAP_NODE, &match_ipv6_next_hop_address_cmd);
 	install_element(RMAP_NODE, &no_match_ipv6_next_hop_address_cmd);
@@ -8236,6 +8274,8 @@ void bgp_route_map_init(void)
 	install_element(RMAP_NODE, &no_match_source_protocol_cmd);
 	install_element(RMAP_NODE, &set_aspath_overwrite_cmd);
 	install_element(RMAP_NODE, &no_set_aspath_overwrite_cmd);
+	install_element(RMAP_NODE, &set_aspath_replace_cmd);
+	install_element(RMAP_NODE, &no_set_aspath_replace_cmd);
 #ifdef HAVE_SCRIPTING
 	install_element(RMAP_NODE, &match_script_cmd);
 #endif
