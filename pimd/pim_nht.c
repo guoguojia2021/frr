@@ -255,7 +255,7 @@ static struct pim_nexthop_cache *pim_nexthop_cache_find(struct pim_instance *pim
 static struct pim_nexthop_cache *pim_nexthop_cache_add(struct pim_instance *pim, pim_addr addr)
 {
 	struct pim_nexthop_cache *pnc;
-	char hash_name[64];
+	char hash_name[320];
 
 	/* This function is only ever called if we are unable to find an entry, so
 	 * the hash_get should always add a new entry
@@ -1711,7 +1711,7 @@ static bool pim_nht_equal(const void *arg1, const void *arg2)
 
 void pim_nht_init(struct pim_instance *pim)
 {
-	char hash_name[64];
+	char hash_name[320];
 	struct pim_lookup_mode *global_mode;
 
 	snprintf(hash_name, sizeof(hash_name), "PIM %s NHT Hash", pim->vrf->name);

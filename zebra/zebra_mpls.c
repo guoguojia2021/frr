@@ -4075,7 +4075,7 @@ void zebra_mpls_close_tables(struct zebra_vrf *zvrf)
  */
 void zebra_mpls_init_tables(struct zebra_vrf *zvrf)
 {
-	char buffer[80];
+	char buffer[320];
 
 	if (!zvrf)
 		return;
