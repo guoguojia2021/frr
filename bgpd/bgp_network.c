@@ -703,6 +703,7 @@ static void bgp_accept(struct event *thread)
 /* BGP socket bind. */
 static char *bgp_get_bound_name(struct peer_connection *connection)
 {
+	struct vrf *vrf = NULL;
 	struct peer *peer = connection->peer;
 
 	if ((peer->bgp->vrf_id == VRF_DEFAULT) && !peer->ifname
@@ -725,8 +726,11 @@ static char *bgp_get_bound_name(struct peer_connection *connection)
 
 	if (peer->bgp->inst_type == BGP_INSTANCE_TYPE_VIEW)
 		return NULL;
-
-	return peer->bgp->name;
+	
+	vrf = vrf_lookup_by_id(peer->bgp->vrf_id);
+	if (!vrf)
+		return NULL;
+	return vrf->name;
 }
 
 int bgp_update_address(struct interface *ifp, const union sockunion *dst,
