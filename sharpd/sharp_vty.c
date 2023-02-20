@@ -1143,6 +1143,7 @@ DEFUN (show_sharp_ted,
 	return CMD_SUCCESS;
 }
 
+
 DEFPY (sharp_srv6_manager_release_locator_chunk,
        sharp_srv6_manager_release_locator_chunk_cmd,
        "sharp srv6-manager release-locator-chunk NAME$locator_name",
