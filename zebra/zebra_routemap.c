@@ -1082,6 +1082,8 @@ static void zebra_nht_rm_update(const char *rmap)
 		zvrf = vrf->info;
 		if (!zvrf)
 			continue;
+		afi_ip = 0;
+		afi_ipv6 = 0;
 		for (i = 0; i <= ZEBRA_ROUTE_MAX; i++) {
 			rmap_name = NHT_RM_NAME(zvrf, AFI_IP, i);
 			if (rmap_name && (strcmp(rmap_name, rmap) == 0)) {
