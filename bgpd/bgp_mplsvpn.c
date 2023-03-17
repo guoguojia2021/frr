@@ -2732,8 +2732,13 @@ void vpn_leak_to_vrf_update_all(struct bgp *to_bgp, struct bgp *vpn_from,
 				if (bpi->extra && bpi->extra->vrfleak &&
 				    bpi->extra->vrfleak->bgp_orig == to_bgp)
 					continue;
-
-				vpn_leak_to_vrf_update_onevrf(to_bgp, vpn_from, bpi, NULL,
+				if (!ecommunity_include(
+					to_bgp->vpn_policy[afi].rtlist[BGP_VPN_POLICY_DIR_FROMVPN],
+						bgp_attr_get_ecommunity(bpi->attr))) {
+					continue;
+				}
+				else
+					vpn_leak_to_vrf_update_onevrf(to_bgp, vpn_from, bpi, NULL,
 							      bpi->peer);
 			}
 		}
