@@ -1968,6 +1968,8 @@ static bool bmp_wrqueue(struct bmp *bmp, struct pullwr *pullwr)
 		bmp_monitor(bmp, peer, BMP_PEER_FLAG_L, peer_type_flag, &bqe->p, prd,
 			    bpi ? bpi->attr : NULL, afi, safi, bpi ? bpi->uptime : monotime(NULL),
 			    bpi_num_labels ? bpi->extra->labels->label : NULL, bpi_num_labels);
+
+		bmp->bmp_stat.bmp_stat_rm_adj_in_post_policy++;
 		written = true;
 	}
 
@@ -3586,6 +3588,7 @@ DEFPY(show_bmp,
       BMP_STR)
 {
 	struct bmp_bgp *bmpbgp;
+
 	struct bmp_targets *bt;
 	struct bmp_listener *bl;
 	struct bmp_active *ba;
