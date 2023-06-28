@@ -802,14 +802,14 @@ void subgroup_announce_table(struct update_subgroup *subgrp,
 					bgp_addpath_id_for_peer(
 						peer, afi, safi_rib,
 						&ri->tx_addpath),
-					false, NULL);
+					NULL);
 			else if (CHECK_FLAG(ri->flags, BGP_PATH_SELECTED))
 				subgroup_announce_action(
 					subgrp, dest, ri, 1,
 					bgp_addpath_id_for_peer(
 						peer, afi, safi_rib,
 						&ri->tx_addpath),
-					false, NULL);
+					NULL);
 		}
 	}
 	UNSET_FLAG(subgrp->sflags, SUBGRP_STATUS_TABLE_REPARSING);

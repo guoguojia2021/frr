@@ -963,7 +963,6 @@ extern void subgroup_announce_action(struct update_subgroup *subgrp,
 				     struct bgp_path_info *pi,
 				     int adv_2nd,
 				     uint32_t addpath_tx_id,
-				     bool skip_rmap_check,
 				     struct attr *post_attr);
 
 extern void bgp_peer_clear_node_queue_drain_immediate(struct peer *peer);

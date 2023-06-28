@@ -130,7 +130,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 						bgp_addpath_id_for_peer(
 							peer, afi, safi,
 							&pi->tx_addpath),
-						true, &advmap_attr);
+						&advmap_attr);
 				} else if (CHECK_FLAG(pi->flags,
 						      BGP_PATH_SELECTED)) {
 					subgroup_announce_action(
@@ -138,7 +138,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 						bgp_addpath_id_for_peer(
 							peer, afi, safi,
 							&pi->tx_addpath),
-						true, &advmap_attr);
+						&advmap_attr);
 				}
 			} else {
 				if (CHECK_FLAG(peer->af_flags[afi][safi],

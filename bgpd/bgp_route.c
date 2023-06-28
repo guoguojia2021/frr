@@ -3774,7 +3774,7 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 			      struct bgp_path_info *pi,
 			      int adv_2nd,
 			      uint32_t addpath_tx_id,
-			      bool skip_rmap_check, struct attr *post_attr)
+			      struct attr *post_attr)
 {
 	struct attr attr;
 	struct bgp_path_info *second;
@@ -3871,7 +3871,7 @@ void subgroup_process_announce_selected(struct update_subgroup *subgrp,
 
 	if (selected) {
 		subgroup_announce_action(subgrp, dest, selected, 1,
-					addpath_tx_id, false, NULL);
+					addpath_tx_id, NULL);
 	}
 
 	/* If selected is NULL we must withdraw the path using addpath_tx_id */
