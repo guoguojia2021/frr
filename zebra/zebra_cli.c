@@ -44,6 +44,30 @@ static void zebra_ptm_enable_cli_write(struct vty *vty,
 }
 #endif
 
+DEFPY_YANG(
+	set_kernel_bypass, set_kernel_bypass_cmd,
+	"[no] set kernel-bypass",
+	NO_STR
+	SET_STR
+	"Prevent route from being installed in kernel\n")
+{
+	const char *xpath =
+		"./set-action[action='frr-zebra-route-map:kernel-bypass']";
+	char xpath_value[XPATH_MAXLEN];
+
+	if (no)
+		nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
+	else {
+		nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
+		snprintf(xpath_value, sizeof(xpath_value),
+			"%s/rmap-set-action/frr-zebra-route-map:kernel-bypass",
+			xpath);
+		nb_cli_enqueue_change(vty, xpath_value, NB_OP_MODIFY,
+				      NULL);
+	}
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 DEFPY_YANG (zebra_route_map_timer,
        zebra_route_map_timer_cmd,
        "[no] zebra route-map delay-timer ![(0-600)$delay]",
@@ -3009,6 +3033,7 @@ void zebra_cli_init(void)
 #if HAVE_BFDD == 0
 	install_element(CONFIG_NODE, &zebra_ptm_enable_cmd);
 #endif
+	install_element(RMAP_NODE, &set_kernel_bypass_cmd);
 	install_element(RMAP_NODE, &match_ip_nexthop_prefix_len_cmd);
 	install_element(RMAP_NODE, &no_match_ip_nexthop_prefix_len_cmd);
 	install_element(RMAP_NODE, &match_ip_address_prefix_len_cmd);
