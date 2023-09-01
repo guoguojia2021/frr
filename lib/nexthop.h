@@ -125,6 +125,9 @@ struct nexthop {
 	(CHECK_FLAG(flags, NEXTHOP_FLAG_ACTIVE)                                \
 	 && !CHECK_FLAG(flags, NEXTHOP_FLAG_DUPLICATE))
 
+	#define NEXTHOP_FLAG_EVPN_RVTEP (1 << 0) /* EVPN remote vtep nexthop */
+	#define NEXTHOP_FLAG_SRV6_RVIP  (1 << 1) /* SRv6 remote overlay nexthop */
+	#define NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT (1 << 2) /* VRF redirect to Default VRF */
 	/* Nexthops obtained by recursive resolution.
 	 *
 	 * If the nexthop struct needs to be resolved recursively,

@@ -1269,6 +1269,10 @@ void zebra_dplane_start(void);
 void zebra_dplane_pre_finish(void);
 void zebra_dplane_finish(void);
 void zebra_dplane_shutdown(void);
+//uint32_t dplane_ctx_get_flags(const struct zebra_dplane_ctx *ctx);
+//void dplane_ctx_set_flags(struct zebra_dplane_ctx *ctx, uint32_t flags);
+int dplane_ctx_get_old_flags(const struct zebra_dplane_ctx *ctx);
+void dplane_ctx_set_old_flags(struct zebra_dplane_ctx *ctx, uint32_t flags);
 
 void zebra_dplane_startup_stage(struct zebra_ns *zns,
 				enum zebra_dplane_startup_notifications spot);

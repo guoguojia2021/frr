@@ -638,6 +638,8 @@ extern uint32_t zebra_rib_dplane_results_count(void);
 
 extern pid_t pid;
 
+extern bool v6_rr_semantics;
+extern bool fpm_pic_nexthop;
 extern uint32_t rt_table_main_id;
 
 void route_entry_dump_nh(const struct route_entry *re, const char *straddr,

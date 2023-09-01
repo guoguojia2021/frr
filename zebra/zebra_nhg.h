@@ -171,6 +171,16 @@ struct nhg_hash_entry {
  * chooses this NHG then we can install it then.
  */
 #define NEXTHOP_GROUP_INITIAL_DELAY_INSTALL (1 << 9)
+
+#define NEXTHOP_GROUP_KERNEL_BYPASS (1 << 10)
+#define NEXTHOP_GROUP_PIC_NHT           (1 << 11)
+#define NEXTHOP_GROUP_PIC_NON_RECURSIVE (1 << 12)
+#define NEXTHOP_GROUP_SEGMENTLIST       (1 << 13)
+#define NEXTHOP_GROUP_UPDATE            (1 << 14)
+#define NEXTHOP_GROUP_DELETE            (1 << 15)
+#define NEXTHOP_GROUP_FIB_BYPASS        (1 << 16)
+#define NEXTHOP_GROUP_NOTIFY_FPM        (1 << 17)
+#define NEXTHOP_GROUP_BSID              (1 << 18)
 };
 
 /* Upper 4 bits of the NHG are reserved for indicating the NHG type */

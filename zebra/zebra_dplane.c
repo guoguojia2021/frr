@@ -133,6 +133,7 @@ struct dplane_route_info {
 	uint32_t zd_nexthop_mtu;
 
 	uint32_t zd_flags;
+	uint32_t zd_old_flags;
 
 	/* Nexthop hash entry info */
 	struct dplane_nexthop_info nhe;
@@ -1371,6 +1372,7 @@ bool dplane_ctx_get_ifp_no_afspec(const struct zebra_dplane_ctx *ctx)
 	return ctx->u.intf.no_afspec_avail;
 }
 
+
 void dplane_ctx_set_ifp_no_bridge_vlan_info(struct zebra_dplane_ctx *ctx)
 {
 	DPLANE_CTX_VALID(ctx);
@@ -1393,6 +1395,7 @@ void dplane_ctx_set_ifp_bridge_vlan_info(
 
 	ctx->u.intf.bvinfo = *bvinfo;
 }
+
 
 const struct zebra_dplane_bridge_vlan_info *
 dplane_ctx_get_ifp_bridge_vlan_info(const struct zebra_dplane_ctx *ctx)
@@ -1481,6 +1484,35 @@ void dplane_ctx_set_ifp_bypass(struct zebra_dplane_ctx *ctx, uint8_t bypass)
 
 	ctx->u.intf.bypass = bypass;
 }
+
+uint32_t dplane_ctx_get_flags(const struct zebra_dplane_ctx *ctx)
+{
+	DPLANE_CTX_VALID(ctx);
+
+	return ctx->u.rinfo.zd_flags;
+}
+
+void dplane_ctx_set_flags(struct zebra_dplane_ctx *ctx, uint32_t flags)
+{
+	DPLANE_CTX_VALID(ctx);
+
+	ctx->u.rinfo.zd_flags = flags;
+}
+
+int dplane_ctx_get_old_flags(const struct zebra_dplane_ctx *ctx)
+{
+	DPLANE_CTX_VALID(ctx);
+
+	return ctx->u.rinfo.zd_old_flags;
+}
+
+void dplane_ctx_set_old_flags(struct zebra_dplane_ctx *ctx, uint32_t flags)
+{
+	DPLANE_CTX_VALID(ctx);
+
+	ctx->u.rinfo.zd_old_flags = flags;
+}
+
 
 uint8_t dplane_ctx_get_ifp_bypass(const struct zebra_dplane_ctx *ctx)
 {
@@ -1897,19 +1929,19 @@ uint16_t dplane_ctx_get_old_instance(const struct zebra_dplane_ctx *ctx)
 	return ctx->u.rinfo.zd_old_instance;
 }
 
-uint32_t dplane_ctx_get_flags(const struct zebra_dplane_ctx *ctx)
-{
-	DPLANE_CTX_VALID(ctx);
+// uint32_t dplane_ctx_get_flags(const struct zebra_dplane_ctx *ctx)
+// {
+// 	DPLANE_CTX_VALID(ctx);
 
-	return ctx->u.rinfo.zd_flags;
-}
+// 	return ctx->u.rinfo.zd_flags;
+// }
 
-void dplane_ctx_set_flags(struct zebra_dplane_ctx *ctx, uint32_t flags)
-{
-	DPLANE_CTX_VALID(ctx);
+// void dplane_ctx_set_flags(struct zebra_dplane_ctx *ctx, uint32_t flags)
+// {
+// 	DPLANE_CTX_VALID(ctx);
 
-	ctx->u.rinfo.zd_flags = flags;
-}
+// 	ctx->u.rinfo.zd_flags = flags;
+// }
 
 void dplane_ctx_set_route_metric(struct zebra_dplane_ctx *ctx, uint32_t metric)
 {
@@ -3745,6 +3777,10 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 	ctx->u.rinfo.nhe.afi = nhe->afi;
 	ctx->u.rinfo.nhe.vrf_id = nhe->vrf_id;
 	ctx->u.rinfo.nhe.type = nhe->type;
+	//nh = nhe->nhg.nexthop;
+
+	// if (nh->nh_srv6)
+	// 	dplane_ctx_set_flags(ctx, ZEBRA_FLAG_KERNEL_BYPASS);
 
 	nexthop_group_copy(&(ctx->u.rinfo.nhe.ng), &(nhe->nhg));
 
@@ -4316,6 +4352,9 @@ dplane_route_update_internal(struct route_node *rn,
 {
 	enum zebra_dplane_result result = ZEBRA_DPLANE_REQUEST_FAILURE;
 	int ret = EINVAL;
+	uint32_t flags = 0;
+	uint32_t old_flags = 0;
+	struct nexthop *nexthop;
 	struct zebra_dplane_ctx *ctx = NULL;
 
 	/* Obtain context block */
@@ -4324,16 +4363,38 @@ dplane_route_update_internal(struct route_node *rn,
 	/* Init context with info from zebra data structs */
 	ret = dplane_ctx_route_init(ctx, op, rn, re);
 	if (ret == AOK) {
+		nexthop = re->nhe->nhg.nexthop;
+		flags = re->flags;
+		if (CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE)) {
+			SET_FLAG(flags, ZEBRA_FLAG_FIB_BYPASS);
+		}
+		else if (nexthop->srte_color && re->type == ZEBRA_ROUTE_STATIC) {
+			SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
+		}
+		else if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS)) {
+			SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
+		}
+		dplane_ctx_set_flags(ctx, flags);
 		/* Capture some extra info for update case
 		 * where there's a different 'old' route.
 		 */
+
 		if ((op == DPLANE_OP_ROUTE_UPDATE) &&
 		    old_re && (old_re != re)) {
+			old_flags = old_re->flags;
+			/* Assign ZEBRA_FLAG_KERNEL_BYPASS to dplane route info */
+			if (CHECK_FLAG(old_re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE)) {
+				SET_FLAG(old_flags, ZEBRA_FLAG_FIB_BYPASS);
+			}
+			if (CHECK_FLAG(old_re->nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS)) {
+				SET_FLAG(old_flags, ZEBRA_FLAG_KERNEL_BYPASS);
+			}
+			dplane_ctx_set_old_flags(ctx, old_flags);
+			ctx->zd_is_update = true;
 
 			old_re->dplane_sequence =
 				zebra_router_get_next_sequence();
 			ctx->zd_old_seq = old_re->dplane_sequence;
-
 			ctx->u.rinfo.zd_old_tag = old_re->tag;
 			ctx->u.rinfo.zd_old_type = old_re->type;
 			ctx->u.rinfo.zd_old_instance = old_re->instance;

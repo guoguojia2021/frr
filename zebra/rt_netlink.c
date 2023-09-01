@@ -2959,8 +2959,11 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 	int type = dplane_ctx_get_nhe_type(ctx);
 	struct rtattr *nest;
 	uint16_t encap;
+	uint32_t flag;
+	
 	struct nlsock *nl =
 		kernel_netlink_nlsock_lookup(dplane_ctx_get_ns_sock(ctx));
+	
 
 	if (!id) {
 		flog_err(
@@ -2986,6 +2989,16 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 		if (IS_ZEBRA_DEBUG_KERNEL || IS_ZEBRA_DEBUG_NHG)
 			zlog_debug(
 				"%s: nhg_id %u (%s): proto-based nexthops only, ignoring",
+				__func__, id, zebra_route_string(type));
+		return 0;
+	}
+
+	flag = dplane_ctx_get_flags(ctx);
+
+	if (CHECK_FLAG(flag, ZEBRA_FLAG_KERNEL_BYPASS)) {
+		if (IS_ZEBRA_DEBUG_KERNEL || IS_ZEBRA_DEBUG_NHG)
+			zlog_debug(
+				"%s: nhg_id %u (%s): this nexthops no need to install kernel, ignoring",
 				__func__, id, zebra_route_string(type));
 		return 0;
 	}
@@ -3358,19 +3371,38 @@ static ssize_t netlink_delroute_msg_encoder(struct zebra_dplane_ctx *ctx,
 						  buflen, false, false, false);
 }
 
+
 enum netlink_msg_status
 netlink_put_route_update_msg(struct nl_batch *bth, struct zebra_dplane_ctx *ctx)
 {
 	int cmd;
 	const struct prefix *p = dplane_ctx_get_dest(ctx);
+	uint32_t flag, old_flag;
 
+	flag = dplane_ctx_get_flags(ctx);
+	old_flag = dplane_ctx_get_old_flags(ctx);
+
+	/* If new route is set kernel-bypass,we just return success
+	 *  unless old route is not kernel-bypass when update operation .
+	 */
+	if (CHECK_FLAG(flag, ZEBRA_FLAG_KERNEL_BYPASS) || CHECK_FLAG(flag, ZEBRA_FLAG_FIB_BYPASS)) {
+		if (dplane_ctx_get_op(ctx) == DPLANE_OP_ROUTE_UPDATE &&
+		    !CHECK_FLAG(old_flag, ZEBRA_FLAG_KERNEL_BYPASS) &&
+		    !CHECK_FLAG(old_flag, ZEBRA_FLAG_FIB_BYPASS) &&
+					!RSYSTEM_ROUTE(dplane_ctx_get_old_type(ctx)))
+			netlink_batch_add_msg(bth, ctx,
+					      netlink_delroute_msg_encoder,
+					      true);
+		return FRR_NETLINK_SUCCESS;
+	}
 	if (dplane_ctx_get_op(ctx) == DPLANE_OP_ROUTE_DELETE) {
 		cmd = RTM_DELROUTE;
 	} else if (dplane_ctx_get_op(ctx) == DPLANE_OP_ROUTE_INSTALL) {
 		cmd = RTM_NEWROUTE;
 	} else if (dplane_ctx_get_op(ctx) == DPLANE_OP_ROUTE_UPDATE) {
-		if (p->family == AF_INET || kernel_nexthops_supported() ||
-		    zrouter.v6_rr_semantics) {
+
+		if ((p->family == AF_INET || v6_rr_semantics) &&
+		    (!RSYSTEM_ROUTE(dplane_ctx_get_type(ctx)))) {
 			/* Single 'replace' operation */
 
 			/*
@@ -3383,7 +3415,7 @@ netlink_put_route_update_msg(struct nl_batch *bth, struct zebra_dplane_ctx *ctx)
 			 */
 			if (RSYSTEM_ROUTE(dplane_ctx_get_type(ctx))
 			    && !RSYSTEM_ROUTE(dplane_ctx_get_old_type(ctx)))
-				return netlink_batch_add_msg(
+				netlink_batch_add_msg(
 					bth, ctx, netlink_delroute_msg_encoder,
 					true);
 		} else {
@@ -3409,9 +3441,6 @@ netlink_put_route_update_msg(struct nl_batch *bth, struct zebra_dplane_ctx *ctx)
 	} else
 		return FRR_NETLINK_ERROR;
 
-	if (dplane_ctx_get_safi(ctx) == SAFI_MULTICAST)
-		return FRR_NETLINK_SUCCESS;
-
 	if (RSYSTEM_ROUTE(dplane_ctx_get_type(ctx)))
 		return FRR_NETLINK_SUCCESS;
 
@@ -3421,7 +3450,6 @@ netlink_put_route_update_msg(struct nl_batch *bth, struct zebra_dplane_ctx *ctx)
 					     : netlink_delroute_msg_encoder,
 				     false);
 }
-
 /**
  * netlink_nexthop_process_nh() - Parse the gatway/if info from a new nexthop
  *
