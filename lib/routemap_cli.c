@@ -1487,6 +1487,11 @@ void route_map_action_show(struct vty *vty, const struct lyd_node *dnode,
 				"./rmap-set-action/frr-bgp-route-map:replace-as-path"));
 	} else if (IS_SET_HIGH_PRIORITY(action)) {
 		vty_out(vty, " set high-priority\n");
+	} else if (IS_SET_ZEBRA_KERNEL_BYPASS(action)) {
+		vty_out(vty, " set kernel-bypass %s\n",
+			yang_dnode_get_string(
+				dnode,
+				"./rmap-set-action/frr-zebra-route-map:kernel-bypass"));
 	}
 }
 

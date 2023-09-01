@@ -413,6 +413,9 @@ DECLARE_QOBJ_TYPE(route_map);
 	(strmatch(A, "frr-bgp-route-map:as-path-replace"))
 #define IS_SET_HIGH_PRIORITY(A)                                                  \
 	(strmatch(A, "frr-bgp-route-map:high-priority"))
+#define IS_SET_ZEBRA_KERNEL_BYPASS(A)                              \
+	(strmatch(A, "frr-zebra-route-map:kernel-bypass"))
+
 enum ecommunity_lb_type {
 	EXPLICIT_BANDWIDTH,
 	CUMULATIVE_BANDWIDTH,
