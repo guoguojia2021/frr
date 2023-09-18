@@ -389,7 +389,7 @@ void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
 		}
 	}
 
-	if (nh->nh_srv6 && CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_SRV6_RVIP))
+	if (nh && nh->nh_srv6 && CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_SRV6_RVIP))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 
 	/*
@@ -397,7 +397,7 @@ void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
 	 * so ifindex=0. Skip kernel nexthop installation since hardware
 	 * supports this redirect directly.
 	 */
-	if (CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT))
+	if (nh && CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 }
 
