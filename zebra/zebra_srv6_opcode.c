@@ -127,6 +127,26 @@ opcode_sid_endx_lookup(const struct srv6_locator *locator,
 	return NULL;
 }
 
+/* Lookup end-x SID by ifname only (per-interface uniqueness). */
+static struct zebra_srv6_opcode_sid *
+opcode_sid_endx_lookup_by_ifname(const char *ifname)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !ifname)
+		return NULL;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+			continue;
+		if (strncmp(osid->endx_ifname, ifname,
+			    sizeof(osid->endx_ifname)) == 0)
+			return osid;
+	}
+	return NULL;
+}
+
 /* alibgp: pack the opcode WORD's function bytes into a uint32 suitable
  * for the BGP "label/func" field. The opcode WORD is right-aligned in
  * the function portion of the SID; we right-pack the (function_bits_length)
@@ -469,11 +489,11 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 	}
 
 	if (is_endx) {
-		if (opcode_sid_endx_lookup(locator, sid_value, endx_ifname,
-					   endx_nexthop)) {
+		if (opcode_sid_endx_lookup_by_ifname(endx_ifname)) {
 			snprintf(err, err_sz,
-				 "end-x SID with same iface/nexthop already configured under locator %s",
-				 locator->name);
+				 "end-x SID on interface %s already configured, "
+				 "please delete it first",
+				 endx_ifname);
 			return -1;
 		}
 	} else {
