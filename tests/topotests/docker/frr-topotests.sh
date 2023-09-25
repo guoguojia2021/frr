@@ -147,4 +147,9 @@ if [ -t 0 ]; then
 	set -- -t "$@"
 fi
 
+<<<<<<< HEAD
 exec "${cmd}" run "$@"
+=======
+echo "$@"
+exec sudo docker run "$@"
+>>>>>>> 84a6c31f7a (Adding SRv6 topotest cases )
