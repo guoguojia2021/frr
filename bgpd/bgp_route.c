@@ -2923,12 +2923,10 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 
 		ret = RMAP_PERMITMATCH;
 		if (bgp_path_suppressed(pi)) {
-			zlog_debug("supress route-map start");
 			ret = route_map_apply(UNSUPPRESS_MAP(filter), p,
 					      &rmap_path);
 		}
 		else if (ROUTE_MAP_OUT_NAME(filter)) {
-			zlog_debug("peer route-map %s start", ROUTE_MAP_OUT_NAME(filter));
 			ret = route_map_apply(ROUTE_MAP_OUT(filter), p,
 					      &rmap_path);
 		}
