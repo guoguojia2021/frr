@@ -131,7 +131,7 @@ int _ptm_bfd_send(struct bfd_session *bs, uint16_t *port, const void *data,
 #ifdef HAVE_STRUCT_SOCKADDR_SA_LEN
 	sa->sa_len = slen;
 #endif /* HAVE_STRUCT_SOCKADDR_SA_LEN */
-	rv = sendto(sd, data, datalen, 0, sa, slen);
+	rv = sendto(sd, data, datalen,MSG_DONTWAIT, sa, slen);
 	if (rv <= 0) {
 		if (bglobal.debug_network)
 			zlog_debug("packet-send: send failure: %s",
