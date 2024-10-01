@@ -86,8 +86,6 @@ void bgp_packet_record_queue_enque(struct packet_queue *que, struct stream *stre
 void bgp_packet_record_queue_show(struct peer *pstpeer, bool isoutque);
 void bgp_packet_record_queue_init(struct peer *pstpeer);
 
-/* Task callback to handle socket error encountered in the io pthread */
-void bgp_packet_process_error(struct event *thread);
 extern struct bgp_notify
 bgp_notify_decapsulate_hard_reset(struct bgp_notify *notify);
 extern bool bgp_has_graceful_restart_notification(struct peer *peer);
