@@ -960,9 +960,6 @@ extern void subgroup_announce_action(struct update_subgroup *subgrp,
 				     uint32_t addpath_tx_id,
 				     struct attr *post_attr);
 
-extern void bgp_peer_clear_node_queue_drain_immediate(struct peer *peer);
-extern void bgp_process_queues_drain_immediate(void);
-
 /* for encap/vpn */
 extern struct bgp_dest *bgp_safi_node_lookup(struct bgp_table *table,
 					     safi_t safi,
