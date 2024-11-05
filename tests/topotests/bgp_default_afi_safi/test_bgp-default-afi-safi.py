@@ -31,6 +31,7 @@ from lib.topogen import Topogen, TopoRouter, get_topogen
 from lib.common_config import step
 
 
+
 def build_topo(tgen):
     for routern in range(1, 5):
         tgen.add_router("r{}".format(routern))
