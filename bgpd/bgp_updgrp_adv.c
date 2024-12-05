@@ -576,7 +576,14 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 	struct bgp *bgp;
 	uint32_t attr_hash = 0;
 
-	if (path != NULL && path->peer != NULL) {
+	/* Consider two cases:
+	 * 1. IPv4 prefix received on IPv4 peer and IPv6 prefix received on IPv6 peer;
+	 * 2. IPv4 prefix and IPv6 prefix both received on IPv6 peer;
+	 * Just check the peer's session address family we can handle the two cases.
+	 */
+	if (path != NULL && path->peer != NULL &&
+	    (path->peer->connection->su.sa.sa_family == AF_INET ||
+	     path->peer->connection->su.sa.sa_family == AF_INET6)) {
 		memset(&(attr->from), 0, sizeof(union sockunion));
 		if (path->peer->connection->su.sa.sa_family == AF_INET)
 			memcpy(&(attr->from.sin.sin_addr),
@@ -669,7 +676,9 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 
 	/*this is a new best selected route update, we will withdraw the old best select advertised out*/
 	/*the withdraw only take effect to the peer from which the new best select comes from*/
-	if (adj->attr_hash != attr_hash) {
+	if (adj->attr_hash != attr_hash &&
+	    (path->peer->connection->su.sa.sa_family == AF_INET ||
+	     path->peer->connection->su.sa.sa_family == AF_INET6)) {
 		if (adj->attr) {
 			struct attr dummy_attr;
 
