@@ -915,8 +915,7 @@ int main(int argc, char **argv)
 	int r;
 	bool fork_daemon = false;
 
-	/* Keep output line buffered even when redirected to a log file. */
-	setvbuf(stdout, NULL, _IOLBF, 0);
+	setbuf(stdout, NULL);
 
 	memset(glob, 0, sizeof(*glob));
 
