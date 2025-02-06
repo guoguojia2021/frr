@@ -4876,6 +4876,7 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 				 nhe);
 			break;
 		}
+		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 	}
 }
 
