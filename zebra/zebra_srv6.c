@@ -1607,7 +1607,7 @@ static int get_srv6_sid_explicit(struct zebra_srv6_sid **sid,
 			 * It is not allowed to allocate an explicit SID for a given context if the context
 			 * is already associated with an explicit SID
 			 */
-			if (s->sid->alloc_mode == SRV6_SID_ALLOC_MODE_EXPLICIT) {
+			if (s->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END && s->sid->alloc_mode == SRV6_SID_ALLOC_MODE_EXPLICIT) {
 				zlog_err("%s: cannot alloc SID %pI6 for ctx %s: ctx already associated with SID %pI6",
 					 __func__, sid_value,
 					 srv6_sid_ctx2str(buf, sizeof(buf),
