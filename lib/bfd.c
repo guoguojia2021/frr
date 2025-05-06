@@ -1434,3 +1434,7 @@ const char *bfd_sess_bfd_name(const struct bfd_session_params *bsp)
 		return NULL;
 	return bsp->args.bfd_name;
 }
+bool bfd_session_is_admin_down(const struct bfd_session_params *session)
+{
+	return session->bss.state == BSS_ADMIN_DOWN;
+}
