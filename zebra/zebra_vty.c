@@ -1368,12 +1368,15 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 	json_object *json = NULL;
 	json_object *json_backup_nexthop_array = NULL;
 	json_object *json_backup_nexthops = NULL;
+	uint16_t nexthop_count = 0;
 
 
 	uptime2str(nhe->uptime, up_str, sizeof(up_str));
 
 	if (json_nhe_hdr)
 		json = json_object_new_object();
+
+	nexthop_count = nexthop_group_nexthop_num_no_recurse(&nhe->nhg);
 
 	bool is_srv6 = (nhe->srv6_ref > 0
 			|| !zebra_nhg_srv6_depends_is_empty(nhe)
@@ -1396,6 +1399,7 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 		json_object_string_add(json, "vrf",
 				       vrf_id_to_name(nhe->vrf_id));
 		json_object_string_add(json, "afi", afi2str(nhe->afi));
+		json_object_int_add(json, "nexthopCount", nexthop_count);
 
 	} else {
 		vty_out(vty, "ID: %u (%s)\n", nhe->id,
@@ -1414,6 +1418,7 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 		vty_out(vty, "     Uptime: %s\n", up_str);
 		vty_out(vty, "     VRF: %s(%s)\n", vrf_id_to_name(nhe->vrf_id),
 			afi2str(nhe->afi));
+		vty_out(vty, "     Nexthop Count: %u\n", nexthop_count);
 	}
 
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID)) {

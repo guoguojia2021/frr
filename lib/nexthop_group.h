@@ -162,6 +162,7 @@ extern uint16_t nexthop_group_nexthop_num(const struct nexthop_group *nhg);
 extern uint16_t nexthop_group_active_nexthop_num(const struct nexthop_group *nhg);
 
 extern bool nexthop_group_has_label(const struct nexthop_group *nhg);
+extern uint16_t nexthop_group_nexthop_num_no_recurse(const struct nexthop_group *nhg);
 
 extern void _nexthop_add_sorted(struct nexthop **head,
 				struct nexthop *nexthop);
