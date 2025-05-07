@@ -4962,12 +4962,13 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 	struct interface *ifp;
 	struct vrf *vrf = vrf_lookup_by_id(nexthop->vrf_id);
 
+	ifp = if_lookup_by_index(nexthop->ifindex, nexthop->vrf_id);
+
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_BLACKHOLE:
 		snprintf(nhname, sizeof(nhname), "Blackhole");
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
-		ifp = if_lookup_by_index(nexthop->ifindex, nexthop->vrf_id);
 		snprintf(nhname, sizeof(nhname), "%s",
 			 ifp ? ifp->name : "Unknown");
 		break;
@@ -5010,9 +5011,9 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 		snprintf(color_str, sizeof(color_str), "color %d,",
 			 nexthop->srte_color);
 
-	zlog_debug("%s(%s): %s %s[%u] %svrf %s(%u) %s%s %s%swith flags %s%s%s%s%s%s%s%s%s",
+	zlog_debug("%s(%s): %s %s[%s:%d] %svrf %s(%u) %s%s %s%swith flags %s%s%s%s%s%s%s%s%s",
 		   straddr, VRF_LOGNAME(re_vrf),
-		   (nexthop->rparent ? "  NH" : "NH"), nhname, nexthop->ifindex,
+		   (nexthop->rparent ? "  NH" : "NH"), nhname, ifp ? ifp->name : "Unknown", nexthop->ifindex,
 		   label_str, vrf ? vrf->aliasName : "Unknown", nexthop->vrf_id,
 		   wgt_str, backup_str, color_str,
 		   nexthop->sidlist_name[0] != '\0' ? nexthop->sidlist_name : "NULL",
