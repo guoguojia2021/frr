@@ -1225,7 +1225,8 @@ void delete_vrf_tovpn_sid_per_vrf(struct bgp *bgp_vpn, struct bgp *bgp_vrf)
 			   bgp_vrf->name_pretty);
 
 	tovpn_sid_index = bgp_vrf->tovpn_sid_index;
-	tovpn_sid_auto = CHECK_FLAG(bgp_vrf->vrf_flags, BGP_VPN_POLICY_TOVPN_SID_AUTO);
+	tovpn_sid_auto =
+		CHECK_FLAG(bgp_vrf->vrf_flags, BGP_VRF_TOVPN_SID_AUTO);
 
 	/* skip when VPN is configured on vrf-instance */
 	if (tovpn_sid_index != 0 || tovpn_sid_auto)
