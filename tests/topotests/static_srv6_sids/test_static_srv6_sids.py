@@ -317,6 +317,9 @@ def test_srv6_static_sids_sid_readd_all():
             sid fcbb:bbbb:1:fe20::/64 locator MAIN behavior uDT6 vrf Vrf20
             sid fcbb:bbbb:1:fe30::/64 locator MAIN behavior uDT46 vrf Vrf30
             sid fcbb:bbbb:1:fe40::/64 locator MAIN behavior uA interface sr0 nexthop 2001::2
+            sid fcbb:bbbb:1:fe60::/64 locator MAIN behavior uDT4 vrf Default
+            sid fcbb:bbbb:1:fe70::/64 locator MAIN behavior uDT6 vrf Default
+            sid fcbb:bbbb:1:fe80::/64 locator MAIN behavior uDT46 vrf Default
         """
     )
 
@@ -400,6 +403,9 @@ def test_srv6_static_sids_srv6_reenable():
             sid fcbb:bbbb:1:fe20::/64 locator MAIN behavior uDT6 vrf Vrf20
             sid fcbb:bbbb:1:fe30::/64 locator MAIN behavior uDT46 vrf Vrf30
             sid fcbb:bbbb:1:fe40::/64 locator MAIN behavior uA interface sr0 nexthop 2001::2
+            sid fcbb:bbbb:1:fe60::/64 locator MAIN behavior uDT4 vrf Default
+            sid fcbb:bbbb:1:fe70::/64 locator MAIN behavior uDT6 vrf Default
+            sid fcbb:bbbb:1:fe80::/64 locator MAIN behavior uDT46 vrf Default
         """
     )
 
