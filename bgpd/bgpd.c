@@ -4366,6 +4366,15 @@ int bgp_delete(struct bgp *bgp, int check_gr)
 	EVENT_OFF(bgp->t_update_delay);
 	EVENT_OFF(bgp->t_establish_wait);
 	EVENT_OFF(bgp->t_adv_to_all);
+
+	/* If the clearing event is scheduled, there's an extra ref to
+	 * this 'bgp' - ensure we unlock.
+	 */
+	if (event_is_scheduled(bgp->clearing_end)) {
+		assert(bgp->lock > 1);
+		bgp_unlock(bgp);
+	}
+
 	EVENT_OFF(bgp->clearing_end);
 
 	/* Set flag indicating bgp instance delete in progress */
