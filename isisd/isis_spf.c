@@ -2954,7 +2954,8 @@ static void isis_print_route(struct ttable *tt, const struct prefix *prefix,
 }
 
 void isis_print_routes(struct vty *vty, struct isis_spftree *spftree,
-		       struct json_object **json, bool prefix_sid, bool backup)
+		struct prefix *prefix, struct json_object **json,
+		bool prefix_sid, bool backup)
 {
 	struct route_table *route_table;
 	struct ttable *tt;
@@ -3009,8 +3010,12 @@ void isis_print_routes(struct vty *vty, struct isis_spftree *spftree,
 		if (!rinfo)
 			continue;
 
+		if (prefix && !prefix_match(&rn->p, prefix))
+			continue;
+
 		isis_print_route(tt, &rn->p, rinfo, prefix_sid, no_adjacencies,
 				 json != NULL);
+
 	}
 
 	/* Dump the generated table. */
@@ -3031,7 +3036,8 @@ void isis_print_routes(struct vty *vty, struct isis_spftree *spftree,
 }
 
 static void show_isis_route_common(struct vty *vty, int levels,
-				   struct isis *isis, bool prefix_sid,
+				   struct isis *isis, int spf_tree_id,
+				   struct prefix *prefix, bool prefix_sid,
 				   bool backup, uint8_t algo,
 				   json_object **json)
 {
@@ -3098,7 +3104,9 @@ static void show_isis_route_common(struct vty *vty, int levels,
 						       jstr);
 			}
 
-			if (area->ip_circuits > 0) {
+			if (area->ip_circuits > 0 && (spf_tree_id == -1
+						     || spf_tree_id
+								== SPFTREE_IPV4)) {
 				json_val = NULL;
 #ifndef FABRICD
 				if (fa_data)
@@ -3118,7 +3126,7 @@ static void show_isis_route_common(struct vty *vty, int levels,
 					json_val = NULL;
 				}
 
-				isis_print_routes(vty, spftree,
+				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
 						  prefix_sid, backup);
 				if (json && json_val) {
@@ -3126,7 +3134,8 @@ static void show_isis_route_common(struct vty *vty, int levels,
 						json_level, "ipv4", json_val);
 				}
 			}
-			if (area->ipv6_circuits > 0) {
+			if (area->ipv6_circuits > 0 && (spf_tree_id == -1
+			    || spf_tree_id == SPFTREE_IPV6)) {
 				json_val = NULL;
 #ifndef FABRICD
 				if (fa_data)
@@ -3146,7 +3155,7 @@ static void show_isis_route_common(struct vty *vty, int levels,
 					json_val = NULL;
 				}
 
-				isis_print_routes(vty, spftree,
+				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
 						  prefix_sid, backup);
 				if (json && json_val) {
@@ -3154,7 +3163,9 @@ static void show_isis_route_common(struct vty *vty, int levels,
 						json_level, "ipv6", json_val);
 				}
 			}
-			if (isis_area_ipv6_dstsrc_enabled(area)) {
+			if (isis_area_ipv6_dstsrc_enabled(area) && (spf_tree_id
+								    == -1
+			    || spf_tree_id == SPFTREE_DSTSRC)) {
 				json_val = NULL;
 #ifndef FABRICD
 				if (fa_data)
@@ -3174,7 +3185,7 @@ static void show_isis_route_common(struct vty *vty, int levels,
 							       json_val);
 					json_val = NULL;
 				}
-				isis_print_routes(vty, spftree,
+				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
 						  prefix_sid, backup);
 				if (json && json_val) {
@@ -3192,7 +3203,8 @@ static void show_isis_route_common(struct vty *vty, int levels,
 }
 
 static void show_isis_route_all_algos(struct vty *vty, int levels,
-				      struct isis *isis, bool prefix_sid,
+				      struct isis *isis, int spf_tree_id,
+				      struct prefix *prefix, bool prefix_sid,
 				      bool backup, json_object **json)
 {
 	uint16_t algo;
@@ -3206,8 +3218,9 @@ static void show_isis_route_all_algos(struct vty *vty, int levels,
 
 	for (algo = SR_ALGORITHM_FLEX_MIN; algo <= SR_ALGORITHM_FLEX_MAX;
 	     algo++) {
-		show_isis_route_common(vty, levels, isis, prefix_sid, backup,
-				       (uint8_t)algo, json ? &json_algo : NULL);
+		show_isis_route_common(vty, levels, isis, spf_tree_id, prefix,
+				       prefix_sid, backup, (uint8_t)algo,
+				       json ? &json_algo : NULL);
 		if (!json)
 			continue;
 		if (json_object_object_length(json_algo) == 0) {
@@ -3226,7 +3239,9 @@ static void show_isis_route_all_algos(struct vty *vty, int levels,
 
 DEFUN(show_isis_route, show_isis_route_cmd,
       "show " PROTO_NAME
+	  " [<ipv4|ipv6|dstsrc>]"
       " [vrf <NAME|all>] route"
+	  " [<A.B.C.D/M|X:X::X:X/M>]"
 #ifndef FABRICD
       " [<level-1|level-2>]"
 #endif /* ifndef FABRICD */
@@ -3235,8 +3250,14 @@ DEFUN(show_isis_route, show_isis_route_cmd,
       " [algorithm [(128-255)]]"
 #endif /* ifndef FABRICD */
       " [json$uj]",
-      SHOW_STR PROTO_HELP VRF_FULL_CMD_HELP_STR
+      SHOW_STR PROTO_HELP
+	  "ipv4 routes\n"
+	  "ipv6 routes\n"
+	  "ipv6 dst-src routes\n"
+	  VRF_FULL_CMD_HELP_STR
       "IS-IS routing table\n"
+       "Network in the IS-IS routing table to display\n"
+       "Network in the IS-IS routing table to display\n"
 #ifndef FABRICD
       "level-1 routes\n"
       "level-2 routes\n"
@@ -3261,8 +3282,21 @@ DEFUN(show_isis_route, show_isis_route_cmd,
 	int idx = 0;
 	json_object *json = NULL, *json_vrf = NULL;
 	uint8_t algorithm = SR_ALGORITHM_SPF;
+	char *prefix_str = NULL;
+	struct prefix prefix_tmp = {0};
+	struct prefix *prefix = NULL;
+	int spf_tree_id = -1;
 
 	ISIS_FIND_VRF_ARGS(argv, argc, idx, vrf_name, all_vrf);
+
+	if (argv_find(argv, argc, "ipv4", &idx))
+		spf_tree_id = SPFTREE_IPV4;
+
+	if (argv_find(argv, argc, "ipv6", &idx))
+		spf_tree_id = SPFTREE_IPV6;
+	if (argv_find(argv, argc, "dstsrc", &idx))
+		spf_tree_id = SPFTREE_DSTSRC;
+
 	if (argv_find(argv, argc, "level-1", &idx))
 		levels = ISIS_LEVEL1;
 	else if (argv_find(argv, argc, "level-2", &idx))
@@ -3274,6 +3308,16 @@ DEFUN(show_isis_route, show_isis_route_cmd,
 		vty_out(vty, "IS-IS Routing Process not enabled\n");
 		return CMD_SUCCESS;
 	}
+	/* <A.B.C.D/M|X:X::X:X/M> */
+	if (argv_find(argv, argc, "A.B.C.D/M", &idx)
+		 || argv_find(argv, argc, "X:X::X:X/M", &idx)) {
+			prefix_str = argv[idx]->arg;
+			if(str2prefix(prefix_str, &prefix_tmp) != 1) {
+				vty_out(vty, "Invalid prefix\n");
+				return CMD_WARNING;
+			}
+			prefix = &prefix_tmp;
+		 }
 
 	if (argv_find(argv, argc, "prefix-sid", &idx))
 		prefix_sid = true;
@@ -3296,10 +3340,12 @@ DEFUN(show_isis_route, show_isis_route_cmd,
 		for (ALL_LIST_ELEMENTS_RO(im->isis, node, isis)) {
 			if (all_algorithm)
 				show_isis_route_all_algos(vty, levels, isis,
+							  spf_tree_id, prefix,
 							  prefix_sid, backup,
 							  uj ? &json_vrf : NULL);
 			else
 				show_isis_route_common(vty, levels, isis,
+						       spf_tree_id, prefix,
 						       prefix_sid, backup,
 						       algorithm,
 						       uj ? &json_vrf : NULL);
@@ -3315,11 +3361,13 @@ DEFUN(show_isis_route, show_isis_route_cmd,
 	isis = isis_lookup_by_vrfname(vrf_name);
 	if (isis != NULL) {
 		if (all_algorithm)
-			show_isis_route_all_algos(vty, levels, isis, prefix_sid,
-						  backup, uj ? &json_vrf : NULL);
+			show_isis_route_all_algos(vty, levels, isis, spf_tree_id,
+						  prefix, prefix_sid, backup,
+						  uj ? &json_vrf : NULL);
 		else
-			show_isis_route_common(vty, levels, isis, prefix_sid,
-					       backup, algorithm,
+			show_isis_route_common(vty, levels, isis, spf_tree_id,
+					       prefix, prefix_sid, backup,
+					       algorithm,
 					       uj ? &json_vrf : NULL);
 		if (uj) {
 			json_object_object_add(json_vrf, "vrf_id",
