@@ -1588,15 +1588,11 @@ struct peer {
 #define PEER_FLAG_CLEARING_BATCH (1ULL << 42)
 /* BFD strict mode */
 #define PEER_FLAG_BFD_STRICT (1ULL << 43)
-<<<<<<< HEAD
-
-=======
 /* https://datatracker.ietf.org/doc/html/draft-ietf-idr-entropy-label */
 #define PEER_FLAG_SEND_NHC_ATTRIBUTE (1ULL << 44)
 #define PEER_FLAG_IP_TRANSPARENT     (1ULL << 45) /* ip-transparent */
 #define PEER_FLAG_RPKI_STRICT	     (1ULL << 46) /* RPKI strict mode */
 #define PEER_FLAG_CAPABILITY_SOFT_VERSION_NEW (1ULL << 47)
->>>>>>> 27368cf048 (bgpd: Add new sub-command for software version capability to specify encoding)
 
 	/*
 	 *GR-Disabled mode means unset PEER_FLAG_GRACEFUL_RESTART
