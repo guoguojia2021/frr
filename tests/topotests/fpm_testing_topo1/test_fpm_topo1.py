@@ -62,10 +62,12 @@ def setup_module(module):
         router.load_config(
             TopoRouter.RD_SHARP, os.path.join(CWD, "{}/sharpd.conf".format(rname))
         )
+        # Use the router's log directory path for fpm test data
+        fpm_data_path = os.path.join(router.gearlogdir, "fpm_test.data")
         router.load_config(
             TopoRouter.RD_FPM_LISTENER,
             os.path.join(CWD, "{}/fpm_stub.conf".format(rname)),
-            "-r",
+            "-r -z {}".format(fpm_data_path),
         )
 
     tgen.start_router()
