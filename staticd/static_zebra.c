@@ -231,14 +231,20 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 
 	if (nhtd) {
 		nhtd->nh_num = nhr->nexthop_num;
+		if (nhr->srte_color) {
+			if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID))
+				nhtd->nh_num = 1;
+			else
+				nhtd->nh_num = 0;
+		}
 
 		static_nht_reset_start(matched, afi, nhr->safi, nhtd->nh_vrf_id);
-		static_nht_update(NULL, NULL, matched, nhr->nexthop_num, afi, nhr->safi,
+		static_nht_update(NULL, NULL, matched, nhtd->nh_num, afi, nhr->safi,
 				  nhtd->nh_vrf_id, nhr->srte_color);
 		if (afi == AFI_IP6) {
 			static_nht_reset_start(matched, AFI_IP, nhr->safi,
 					       nhtd->nh_vrf_id);
-			static_nht_update(NULL, NULL, matched, nhr->nexthop_num,
+			static_nht_update(NULL, NULL, matched, nhtd->nh_num,
 					  AFI_IP, nhr->safi, nhtd->nh_vrf_id,
 					  nhr->srte_color);
 		}
