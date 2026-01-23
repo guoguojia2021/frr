@@ -616,6 +616,25 @@ static void bgp_accept(struct event *thread)
 		return;
 	}
 
+	if (CHECK_FLAG(peer->flags, PEER_FLAG_UPDATE_SOURCE) &&
+	    peer->update_source) {
+		union sockunion *su_local = sockunion_getsockname(bgp_sock);
+
+		if (su_local) {
+			if (!sockunion_same(su_local, peer->update_source)) {
+				if (bgp_debug_neighbor_events(peer))
+					zlog_debug(
+						"[Event] Closing incoming conn for %s (%p) state %d, update_source not matched",
+						peer->host, peer,
+						connection->status);
+				sockunion_free(su_local);
+				close(bgp_sock);
+				return;
+			}
+			sockunion_free(su_local);
+		}
+	}
+
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("[Event] connection from %s fd %d, active peer status %d fd %d",
 			   inet_sutop(&su, buf), bgp_sock, connection->status, connection->fd);
