@@ -3656,7 +3656,6 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			break;
 		}
-		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 	}
 }
 
