@@ -181,6 +181,7 @@ struct nhg_hash_entry {
 #define NEXTHOP_GROUP_FIB_BYPASS        (1 << 16)
 #define NEXTHOP_GROUP_NOTIFY_FPM        (1 << 17)
 #define NEXTHOP_GROUP_BSID              (1 << 18)
+#define NEXTHOP_GROUP_RECEIVED_FROM_EXTERNAL (1 << 19)
 };
 
 /* Upper 4 bits of the NHG are reserved for indicating the NHG type */
