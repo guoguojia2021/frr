@@ -4368,6 +4368,7 @@ size_t bgp_packet_mpattr_start(struct stream *s, struct peer *peer, afi_t afi,
 				"Bad nexthop when sending to %s, AFI %u SAFI %u nhlen %d",
 				peer->host, afi, safi, attr->mp_nexthop_len);
 		break;
+	case AFI_BGP_LS:
 	case AFI_UNSPEC:
 	case AFI_MAX:
 		assert(!"DEV ESCAPE: AFI_UNSPEC or AFI_MAX should not be used here");
@@ -4480,7 +4481,8 @@ size_t bgp_packet_mpattr_prefix_size(afi_t afi, safi_t safi,
 		assert(!"Do we try to use this?");
 		break;
 	case SAFI_LABELED_UNICAST:
-		size += BGP_LABEL_BYTES;
+		/* 32 is absolute maximum BGP-LU allows for prefix + labels */
+		size = 32;
 		break;
 	case SAFI_EVPN:
 		/*
@@ -4494,7 +4496,7 @@ size_t bgp_packet_mpattr_prefix_size(afi_t afi, safi_t safi,
 	case SAFI_FLOWSPEC:
 		size = ((struct prefix_fs *)p)->prefix.prefixlen;
 		break;
-	case SAFI_BGP_LS
+	case SAFI_BGP_LS:
 		size = 0;
 		break;
 	}
