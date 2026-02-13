@@ -54,6 +54,8 @@
 #include "bgpd/bgp_trace.h"
 #include "bgpd/bgp_community.h"
 #include "bgpd/bgp_lcommunity.h"
+#include "lib/link_state.h"
+#include "bgpd/bgp_ls_ted.h"
 
 /* All information about zebra. */
 struct zclient *zclient = NULL;
@@ -3958,12 +3960,32 @@ static int bgp_zebra_process_srv6_locator_delete(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+/* Handle ZEBRA_OPAQUE_MESSAGE for BGP-LS link-state updates */
 static int bgp_zebra_opaque_msg_handler(ZAPI_CALLBACK_ARGS)
 {
-	return 0;
+	int ret = 0;
+	struct stream *s;
+	struct zapi_opaque_msg info;
+
+	s = zclient->ibuf;
+	if (zclient_opaque_decode(s, &info) != 0) {
+		zlog_err("%s: Failed to decode opaque message", __func__);
+		return -1;
+	}
+
+	switch (info.type) {
+	case LINK_STATE_SYNC:
+	case LINK_STATE_UPDATE:
+		ret = bgp_ls_process_linkstate_message(s, info.type);
+		break;
+
+	default:
+		zlog_warn("%s: Unknown opaque message type %d", __func__, info.type);
+		break;
+	}
+
+	return ret;
 }
-
-
 
 static zclient_handler *const bgp_handlers[] = {
 	[ZEBRA_ROUTER_ID_UPDATE] = bgp_router_id_update,
