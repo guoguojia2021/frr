@@ -556,6 +556,7 @@ int zsend_redistribute_route(int cmd, struct zserv *client, const struct route_n
 			client->redist_v6_del_cnt++;
 		break;
 	case AFI_L2VPN:
+	case AFI_BGP_LS:
 	case AFI_MAX:
 	case AFI_UNSPEC:
 		break;
