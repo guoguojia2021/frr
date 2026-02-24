@@ -4121,10 +4121,16 @@ void bgp_process_packet(struct event *thread)
 		bgp_size_t size;
 		char notify_data_length[2];
 
+		bool rearm_reads = false;
+
 		frr_with_mutex (&connection->io_mtx) {
+			rearm_reads = (bm->inq_limit && connection->ibuf->count >= bm->inq_limit);
 			peer->curr = stream_fifo_pop(connection->ibuf);
 			bgp_packet_record_queue_enque(&peer->inque, peer->curr);
 		}
+
+		if (rearm_reads)
+			bgp_reads_on(connection);
 
 		if (peer->curr == NULL) {
 			frr_with_mutex (&bm->peer_connection_mtx)
