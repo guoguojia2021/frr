@@ -789,6 +789,14 @@ extern int bgp_ls_parse_attr(struct stream *s, uint16_t total_length, struct bgp
 extern void bgp_ls_attr_display(struct vty *vty, struct bgp_ls_attr *ls_attr);
 
 /*
+ * Convert BGP-LS attributes to JSON object
+ *
+ * @param ls_attr Pointer to BGP-LS attribute structure
+ * @return Newly allocated json_object containing link-state attributes
+ */
+extern struct json_object *bgp_ls_attr_to_json(struct bgp_ls_attr *ls_attr);
+
+/*
  * Display BGP-LS NLRI details to VTY output
  *
  * @param vty VTY output context
