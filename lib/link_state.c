@@ -1400,6 +1400,8 @@ static struct ls_prefix *ls_parse_prefix(struct stream *s)
 		STREAM_GETW(s, ls_pref->srv6.behavior);
 		STREAM_GETC(s, ls_pref->srv6.flags);
 	}
+	if (CHECK_FLAG(ls_pref->flags, LS_PREF_MT_ID))
+		STREAM_GETW(s, ls_pref->mt_id);
 
 	return ls_pref;
 
@@ -1649,6 +1651,8 @@ static int ls_format_prefix(struct stream *s, struct ls_prefix *ls_pref)
 		stream_putw(s, ls_pref->srv6.behavior);
 		stream_putc(s, ls_pref->srv6.flags);
 	}
+	if (CHECK_FLAG(ls_pref->flags, LS_PREF_MT_ID))
+		stream_putw(s, ls_pref->mt_id);
 
 	return 0;
 }

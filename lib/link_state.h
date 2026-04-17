@@ -244,6 +244,7 @@ struct ls_attributes {
 #define LS_PREF_METRIC		0x08
 #define LS_PREF_SR		0x10
 #define LS_PREF_SRV6		0x20
+#define LS_PREF_MT_ID		0x40
 
 /* Link State Prefix */
 struct ls_prefix {
