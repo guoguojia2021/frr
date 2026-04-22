@@ -22457,26 +22457,17 @@ static void community_list_show(struct vty *vty, struct community_list *list, u_
 						: "expanded",
 					list->name);
 		}
-		if (entry->any) {
-			if (use_json) {
-				json_object *r = json_object_new_string(community_direct_str(entry->direct));
-				json_object_array_add(action_arr, r);
-			} else {
-				vty_out(vty, "    %s\n",
-					community_direct_str(entry->direct));
-			}
+		
+		if (use_json) {
+			snprintf(buf, sizeof(buf), "%s %s",
+				 community_direct_str(entry->direct),
+				 community_list_config_str(entry));
+			json_object *r = json_object_new_string(buf);
+			json_object_array_add(action_arr, r);
 		} else {
-			if (use_json) {
-				snprintf(buf, sizeof(buf), "%s %s",
-					 community_direct_str(entry->direct),
-					 community_list_config_str(entry));
-				json_object *r = json_object_new_string(buf);
-				json_object_array_add(action_arr, r);
-			} else {
-				vty_out(vty, "    %s %s\n",
-					community_direct_str(entry->direct),
-					community_list_config_str(entry));
-			}
+			vty_out(vty, "    %s %s\n",
+				community_direct_str(entry->direct),
+				community_list_config_str(entry));
 		}
 	}
 
