@@ -18,6 +18,7 @@
 #include "isisd/isis_circuit.h"
 #include "isisd/isisd.h"
 #include "isisd/fabricd.h"
+#include "isisd/isis_pdu.h"
 
 DEFINE_MTYPE_STATIC(ISISD, BFD_SESSION, "ISIS BFD Session");
 
@@ -25,6 +26,7 @@ static void adj_bfd_cb(struct bfd_session_params *bsp,
 		       const struct bfd_session_status *bss, void *arg)
 {
 	struct isis_adjacency *adj = arg;
+	struct isis_circuit *circuit = adj->circuit;
 
 	if (IS_DEBUG_BFD)
 		zlog_debug(
@@ -40,9 +42,9 @@ static void adj_bfd_cb(struct bfd_session_params *bsp,
 		zlog_warn(
 			"ISIS-BFD: BFD session DOWN for neighbor %s on interface %s, bringing IS-IS adjacency DOWN",
 			isis_adj_name(adj),
-			adj->circuit->interface->name);
+			circuit->interface->name);
 
-		/* RFC 6213: BFD strict mode handling
+		/* RFC 6213/RFC 9355: BFD strict mode handling
 		 * If negotiated mode is strict and BFD session goes down,
 		 * block adjacency from being re-established until BFD
 		 * session comes back up.
@@ -63,7 +65,7 @@ static void adj_bfd_cb(struct bfd_session_params *bsp,
 			adj->bfd_strict_blocked = false;
 		}
 
-		/* RFC 6213: In strict BFD mode, if the adjacency
+		/* RFC 6213/RFC 9355: In strict BFD mode, if the adjacency
 		 * is not UP yet, trigger a hello to re-evaluate the
 		 * adjacency state. The next hello from the neighbor will
 		 * call isis_adj_process_threeway() which will now allow
@@ -79,6 +81,8 @@ static void adj_bfd_cb(struct bfd_session_params *bsp,
 			case ISIS_ADJ_DOWN:
 				adj_state_str = "Down";
 				break;
+			case ISIS_ADJ_UP:
+			case ISIS_ADJ_UNKNOWN:
 			default:
 				adj_state_str = "Unknown";
 				break;
@@ -87,7 +91,7 @@ static void adj_bfd_cb(struct bfd_session_params *bsp,
 				zlog_debug(
 					"ISIS-BFD: BFD session UP in strict mode for neighbor %s, adjacency is %s, triggering hello to allow adjacency UP",
 					isis_adj_name(adj), adj_state_str);
-			send_hello_sched(adj->circuit, 0, TRIGGERED_IIH_DELAY);
+			send_hello_sched(circuit, 0, TRIGGERED_IIH_DELAY);
 		}
 	}
 }
@@ -106,7 +110,7 @@ static void bfd_handle_adj_up(struct isis_adjacency *adj)
 	struct list *local_ips;
 	struct prefix *local_ip;
 
-	if (!circuit->bfd_config.enabled) {
+	if (circuit->bfd_config.mode == ISIS_BFD_MODE_DISABLED) {
 		if (IS_DEBUG_BFD)
 			zlog_debug(
 				"ISIS-BFD: skipping BFD initialization on adjacency with %s because BFD is not enabled for the circuit",
@@ -181,19 +185,38 @@ out:
 
 static int bfd_handle_adj_state_change(struct isis_adjacency *adj)
 {
-	if (adj->adj_state == ISIS_ADJ_UP)
+	/* In negotiated strict BFD mode, start BFD as early as possible
+	 * so BFD session can come UP before the adjacency transitions.
+	 */
+	if (adj->bfd_negotiated_mode == ISIS_BFD_MODE_STRICT
+	    && adj->adj_state != ISIS_ADJ_DOWN) {
 		bfd_handle_adj_up(adj);
-	else
+	} else if (adj->adj_state == ISIS_ADJ_UP) {
+		bfd_handle_adj_up(adj);
+	} else {
 		bfd_handle_adj_down(adj);
+	}
 	return 0;
 }
 
 static void bfd_adj_cmd(struct isis_adjacency *adj)
 {
-	if (adj->adj_state == ISIS_ADJ_UP && adj->circuit->bfd_config.enabled)
-		bfd_handle_adj_up(adj);
-	else
+	if (adj->circuit->bfd_config.mode == ISIS_BFD_MODE_DISABLED) {
 		bfd_handle_adj_down(adj);
+		return;
+	}
+
+	/* In negotiated strict BFD mode, start BFD as soon as neighbor
+	 * has BFD-enabled TLV, even before adjacency is UP. BFD must
+	 * establish first so it can gate the adjacency UP transition.
+	 */
+	if (adj->bfd_negotiated_mode == ISIS_BFD_MODE_STRICT) {
+		bfd_handle_adj_up(adj);
+	} else if (adj->adj_state == ISIS_ADJ_UP) {
+		bfd_handle_adj_up(adj);
+	} else {
+		bfd_handle_adj_down(adj);
+	}
 }
 
 void isis_bfd_circuit_cmd(struct isis_circuit *circuit)
@@ -208,13 +231,18 @@ void isis_bfd_circuit_cmd(struct isis_circuit *circuit)
 
 			if (!adjdb)
 				continue;
-			for (ALL_LIST_ELEMENTS_RO(adjdb, node, adj))
+			for (ALL_LIST_ELEMENTS_RO(adjdb, node, adj)) {
+				isis_bfd_recompute_negotiated_mode(adj);
 				bfd_adj_cmd(adj);
+			}
 		}
 		break;
 	case CIRCUIT_T_P2P:
-		if (circuit->u.p2p.neighbor)
+		if (circuit->u.p2p.neighbor) {
+			isis_bfd_recompute_negotiated_mode(
+				circuit->u.p2p.neighbor);
 			bfd_adj_cmd(circuit->u.p2p.neighbor);
+		}
 		break;
 	default:
 		break;
@@ -231,7 +259,11 @@ static int bfd_handle_adj_ip_enabled(struct isis_adjacency *adj, int family,
 	if (adj->bfd_session)
 		return 0;
 
-	if (adj->adj_state != ISIS_ADJ_UP)
+	/* In negotiated strict BFD mode, start BFD even before
+	 * adjacency is UP.
+	 */
+	if (adj->adj_state != ISIS_ADJ_UP
+	    && adj->bfd_negotiated_mode != ISIS_BFD_MODE_STRICT)
 		return 0;
 
 	bfd_handle_adj_up(adj);
@@ -251,7 +283,11 @@ static int bfd_handle_circuit_add_addr(struct isis_circuit *circuit)
 		if (adj->bfd_session)
 			continue;
 
-		if (adj->adj_state != ISIS_ADJ_UP)
+		/* In negotiated strict BFD mode, start BFD even before
+		 * adjacency is UP.
+		 */
+		if (adj->adj_state != ISIS_ADJ_UP
+		    && adj->bfd_negotiated_mode != ISIS_BFD_MODE_STRICT)
 			continue;
 
 		bfd_handle_adj_up(adj);
@@ -269,7 +305,7 @@ void isis_bfd_init(struct event_loop *tm)
 	hook_register(isis_circuit_add_addr_hook, bfd_handle_circuit_add_addr);
 }
 
-/* RFC 6213: BFD mode helpers
+/* RFC 6213/RFC 9355: BFD mode helpers
  *
  * In strict BFD mode, the IS-IS adjacency must NOT go UP until
  * the BFD session is UP. BFD must be started as early as possible
@@ -294,9 +330,10 @@ void isis_bfd_recompute_negotiated_mode(struct isis_adjacency *adj)
 	enum isis_bfd_mode new_negotiated = ISIS_BFD_MODE_DISABLED;
 
 	if (adj->circuit->bfd_config.mode == ISIS_BFD_MODE_STRICT
-	    && adj->bfd_enabled_received) {
-		/* Local strict + neighbor BFD enabled → strict */
-		new_negotiated = ISIS_BFD_MODE_STRICT;
+	    || adj->bfd_strict_received) {
+		/* Either side strict → negotiated as strict */
+		if (adj->bfd_enabled_received)
+			new_negotiated = ISIS_BFD_MODE_STRICT;
 	} else if (adj->circuit->bfd_config.mode == ISIS_BFD_MODE_STANDARD
 		   && adj->bfd_enabled_received) {
 		new_negotiated = ISIS_BFD_MODE_STANDARD;

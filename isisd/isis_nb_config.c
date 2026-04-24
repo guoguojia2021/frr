@@ -3951,31 +3951,13 @@ void lib_interface_isis_bfd_monitoring_apply_finish(
 	struct isis_circuit *circuit;
 
 	circuit = nb_running_get_entry(args->dnode, NULL, true);
-	if (!circuit->bfd_config.enabled) {
+	if (circuit->bfd_config.mode == ISIS_BFD_MODE_DISABLED) {
 		circuit->bfd_config.detection_multiplier = BFD_DEF_DETECT_MULT;
 		circuit->bfd_config.min_tx = BFD_DEF_MIN_TX;
 		circuit->bfd_config.min_rx = BFD_DEF_MIN_RX;
 	}
 	isis_bfd_circuit_cmd(circuit);
 }
-
-/*
- * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/enabled
- */
-int lib_interface_isis_bfd_monitoring_enabled_modify(
-	struct nb_cb_modify_args *args)
-{
-	struct isis_circuit *circuit;
-
-	if (args->event != NB_EV_APPLY)
-		return NB_OK;
-
-	circuit = nb_running_get_entry(args->dnode, NULL, true);
-	circuit->bfd_config.enabled = yang_dnode_get_bool(args->dnode, NULL);
-
-	return NB_OK;
-}
-
 
 /*
  * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/mode
