@@ -938,6 +938,16 @@ int route_next_hop_bfd_create(struct nb_cb_create_args *args)
 {
 	struct static_nexthop *sn;
 
+	if (args->event == NB_EV_VALIDATE) {
+		sn = nb_running_get_entry(args->dnode, NULL, false);
+		if (sn != NULL && sn->bfd_name[0] != '\0') {
+			snprintf(args->errmsg, args->errmsg_len,
+				 "bfd-monitoring is mutually exclusive with bfd-name");
+			return NB_ERR_VALIDATION;
+		}
+		return NB_OK;
+	}
+
 	if (args->event != NB_EV_APPLY)
 		return NB_OK;
 
@@ -1044,6 +1054,50 @@ int route_next_hop_bfd_profile_destroy(struct nb_cb_destroy_args *args)
 
 	sn = nb_running_get_entry(args->dnode, NULL, true);
 	static_next_hop_bfd_profile(sn, NULL);
+
+	return NB_OK;
+}
+
+/*
+ * XPath:
+ * /frr-routing:routing/control-plane-protocols/control-plane-protocol/frr-staticd:staticd/route-list/path-list/frr-nexthops/nexthop/bfd-name
+ */
+int route_next_hop_bfd_name_modify(struct nb_cb_modify_args *args)
+{
+	struct static_nexthop *sn;
+	const char *bfd_name;
+
+	switch (args->event) {
+	case NB_EV_VALIDATE:
+		sn = nb_running_get_entry(args->dnode, NULL, false);
+		if (sn != NULL && sn->bsp != NULL) {
+			snprintf(args->errmsg, args->errmsg_len,
+				 "bfd-name is mutually exclusive with bfd-monitoring");
+			return NB_ERR_VALIDATION;
+		}
+		break;
+	case NB_EV_PREPARE:
+	case NB_EV_ABORT:
+		break;
+	case NB_EV_APPLY:
+		sn = nb_running_get_entry(args->dnode, NULL, true);
+		bfd_name = yang_dnode_get_string(args->dnode, NULL);
+		static_next_hop_bfd_name(sn, bfd_name);
+		break;
+	}
+
+	return NB_OK;
+}
+
+int route_next_hop_bfd_name_destroy(struct nb_cb_destroy_args *args)
+{
+	struct static_nexthop *sn;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	sn = nb_running_get_entry(args->dnode, NULL, true);
+	static_next_hop_bfd_name_unset(sn);
 
 	return NB_OK;
 }

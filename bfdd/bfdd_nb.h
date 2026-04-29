@@ -238,4 +238,7 @@ int bfdd_bfd_sessions_bfd_mode_destroy(struct nb_cb_destroy_args *args);
 int bfdd_bfd_sessions_segment_list_create(struct nb_cb_create_args *args);
 int bfdd_bfd_sessions_segment_list_destroy(struct nb_cb_destroy_args *args);
 
+int bfdd_bfd_sessions_bfd_name_modify(struct nb_cb_modify_args *args);
+int bfdd_bfd_sessions_bfd_name_destroy(struct nb_cb_destroy_args *args);
+
 #endif /* _FRR_BFDD_NB_H_ */

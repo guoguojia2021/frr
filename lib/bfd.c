@@ -23,6 +23,10 @@
 DEFINE_MTYPE_STATIC(LIB, BFD_INFO, "BFD info");
 DEFINE_MTYPE_STATIC(LIB, BFD_SOURCE, "BFD source cache");
 
+DEFINE_HOOK(bfd_state_change,
+	     (const char *bfd_name, int state, int remote_cbit),
+	     (bfd_name, state, remote_cbit));
+
 /**
  * BFD protocol integration configuration.
  */
@@ -374,6 +378,14 @@ int zclient_bfd_command(struct zclient *zc, struct bfd_session_arg *args)
 	stream_putc(s, args->profilelen);
 	if (args->profilelen)
 		stream_put(s, args->profile, args->profilelen);
+
+	/* Send bfd-name if any. */
+	{
+		uint8_t bfd_name_len = strlen(args->bfd_name);
+		stream_putc(s, bfd_name_len);
+		if (bfd_name_len)
+			stream_put(s, args->bfd_name, bfd_name_len);
+	}
 #else /* PTM BFD */
 	/* Encode timers if this is a registration message. */
 	if (args->command != ZEBRA_BFD_DEST_DEREGISTER) {
@@ -410,6 +422,14 @@ int zclient_bfd_command(struct zclient *zc, struct bfd_session_arg *args)
 
 	/* Send the C bit indicator. */
 	stream_putc(s, args->cbit);
+
+	/* Send bfd-name if any. */
+	{
+		uint8_t bfd_name_len = strlen(args->bfd_name);
+		stream_putc(s, bfd_name_len);
+		if (bfd_name_len)
+			stream_put(s, args->bfd_name, bfd_name_len);
+	}
 #endif /* HAVE_BFDD */
 
 	/* Finish the message by writing the size. */
@@ -976,6 +996,15 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 	/* Cache current time to avoid multiple monotime clock calls. */
 	now = monotime(NULL);
 
+	/* If bfd_name was provided, notify via hook for name-based listeners. */
+	if (bfd_name[0]) {
+		hook_call(bfd_state_change, bfd_name, state, remote_cbit);
+		if (bsglobal.debugging)
+			zlog_debug("%s:   bfd-name session updated: %s", __func__,
+				   bfd_name);
+		return 0;
+	}
+
 	/* Notify all matching sessions about update. */
 	TAILQ_FOREACH_SAFE (bsp, &bsglobal.bsplist, entry, bspn) {
 		/* Skip not installed entries. */
@@ -1354,4 +1383,54 @@ bool bfd_session_is_down(const struct bfd_session_params *session)
 {
 	return session->bss.state == BSS_DOWN ||
 	       session->bss.state == BSS_ADMIN_DOWN;
+}
+
+int bfd_name_register(const char *bfd_name, vrf_id_t vrf_id)
+{
+	struct bfd_session_arg args = {};
+
+	if (bsglobal.shutting_down)
+		return -1;
+
+	if (!bfd_name || bfd_name[0] == '\0')
+		return -1;
+
+	args.command = ZEBRA_BFD_DEST_REGISTER;
+	args.vrf_id = vrf_id;
+	strlcpy(args.bfd_name, bfd_name, sizeof(args.bfd_name));
+
+	return zclient_bfd_command(bsglobal.zc, &args);
+}
+
+int bfd_name_deregister(const char *bfd_name, vrf_id_t vrf_id)
+{
+	struct bfd_session_arg args = {};
+
+	if (bsglobal.shutting_down)
+		return -1;
+
+	if (!bfd_name || bfd_name[0] == '\0')
+		return -1;
+
+	args.command = ZEBRA_BFD_DEST_DEREGISTER;
+	args.vrf_id = vrf_id;
+	strlcpy(args.bfd_name, bfd_name, sizeof(args.bfd_name));
+
+	return zclient_bfd_command(bsglobal.zc, &args);
+}
+
+void bfd_sess_set_bfd_name(struct bfd_session_params *bsp, const char *bfd_name)
+{
+	if (bfd_name == NULL) {
+		bsp->args.bfd_name[0] = 0;
+		return;
+	}
+	strlcpy(bsp->args.bfd_name, bfd_name, sizeof(bsp->args.bfd_name));
+}
+
+const char *bfd_sess_bfd_name(const struct bfd_session_params *bsp)
+{
+	if (bsp->args.bfd_name[0] == '\0')
+		return NULL;
+	return bsp->args.bfd_name;
 }

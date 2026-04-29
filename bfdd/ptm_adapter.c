@@ -452,6 +452,13 @@ static int _ptm_msg_read(struct stream *msg, int command, vrf_id_t vrf_id,
 		bpc->bpc_profile[ifnamelen] = 0;
 	}
 
+	/* Read bfd-name if any. */
+	STREAM_GETC(msg, bpc->bfd_name_len);
+	if (bpc->bfd_name_len) {
+		STREAM_GET(bpc->bfd_name, msg, bpc->bfd_name_len);
+		bpc->bfd_name[bpc->bfd_name_len] = 0;
+	}
+
 	/* Sanity check: peer and local address must match IP types. */
 	if (bpc->bpc_local.sa_sin.sin_family != AF_UNSPEC
 	    && (bpc->bpc_local.sa_sin.sin_family
@@ -480,6 +487,14 @@ static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
 
 	/* Find or start new BFD session. */
 	bs = bs_peer_find(&bpc);
+	if (bs == NULL && bpc.bfd_name[0] != '\0') {
+		bs = bfd_session_get_by_name(bpc.bfd_name);
+		if (bs != NULL) {
+			ptm_bfd_notify(bs, bs->ses_state);
+			pcn_new(pc, bs);
+			return;
+		}
+	}
 	if (bs == NULL) {
 		bs = ptm_bfd_sess_new(&bpc);
 		if (bs == NULL) {
@@ -524,6 +539,8 @@ static void bfdd_dest_deregister(struct stream *msg, vrf_id_t vrf_id)
 
 	/* Find or start new BFD session. */
 	bs = bs_peer_find(&bpc);
+	if (bs == NULL && bpc.bfd_name[0] != '\0')
+		bs = bfd_session_get_by_name(bpc.bfd_name);
 	if (bs == NULL) {
 		if (bglobal.debug_zebra)
 			zlog_debug("ptm-del-dest: failed to find BFD session");

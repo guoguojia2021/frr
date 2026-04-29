@@ -462,6 +462,18 @@ module frr-bfdd {
             description "Override defaults with profile.";
           }
 
+          leaf bfd-name {
+            type string {
+              length "1..255";
+            }
+            description "BFD session name for external reference.";
+          }
+
+          leaf bfd-mode {
+            type uint32;
+            description "Bfd session mode.";
+          }
+
           uses session-common;
           uses session-echo;
 
@@ -493,6 +505,18 @@ module frr-bfdd {
           leaf profile {
             type profile-ref;
             description "Override defaults with profile.";
+          }
+
+          leaf bfd-name {
+            type string {
+              length "1..255";
+            }
+            description "BFD session name for external reference.";
+          }
+
+          leaf bfd-mode {
+            type uint32;
+            description "Bfd session mode.";
           }
 
           uses session-common;

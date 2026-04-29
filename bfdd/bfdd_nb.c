@@ -126,6 +126,20 @@ const struct frr_yang_module_info frr_bfdd_info = {
                         }
                 },
 		{
+			.xpath = "/frr-bfdd:bfdd/bfd/sessions/single-hop/bfd-name",
+			.cbs = {
+				.modify = bfdd_bfd_sessions_bfd_name_modify,
+				.destroy = bfdd_bfd_sessions_bfd_name_destroy,
+			}
+		},
+		{
+			.xpath = "/frr-bfdd:bfdd/bfd/sessions/single-hop/bfd-mode",
+			.cbs = {
+				.modify = bfdd_bfd_sessions_bfd_mode_modify,
+				.destroy = bfdd_bfd_sessions_bfd_mode_destroy,
+			}
+		},
+		{
 			.xpath = "/frr-bfdd:bfdd/bfd/sessions/single-hop/detection-multiplier",
 			.cbs = {
 				.modify = bfdd_bfd_sessions_single_hop_detection_multiplier_modify,
@@ -321,6 +335,20 @@ const struct frr_yang_module_info frr_bfdd_info = {
 				.cli_show = bfd_cli_peer_profile_show,
                         }
                 },
+		{
+			.xpath = "/frr-bfdd:bfdd/bfd/sessions/multi-hop/bfd-name",
+			.cbs = {
+				.modify = bfdd_bfd_sessions_bfd_name_modify,
+				.destroy = bfdd_bfd_sessions_bfd_name_destroy,
+			}
+		},
+		{
+			.xpath = "/frr-bfdd:bfdd/bfd/sessions/multi-hop/bfd-mode",
+			.cbs = {
+				.modify = bfdd_bfd_sessions_bfd_mode_modify,
+				.destroy = bfdd_bfd_sessions_bfd_mode_destroy,
+			}
+		},
 		{
 			.xpath = "/frr-bfdd:bfdd/bfd/sessions/multi-hop/detection-multiplier",
 			.cbs = {

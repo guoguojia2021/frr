@@ -106,10 +106,14 @@ void bfd_cli_show_header_end(struct vty *vty, const struct lyd_node *dnode
 
 DEFPY_YANG_NOSH(
 	bfd_peer_enter, bfd_peer_enter_cmd,
-	"peer <A.B.C.D|X:X::X:X> [{multihop$multihop|local-address <A.B.C.D|X:X::X:X>|interface IFNAME$ifname|vrf NAME}]",
+	"peer <A.B.C.D|X:X::X:X> name WORD$bfdname mode bfd [{multihop$multihop|local-address <A.B.C.D|X:X::X:X>|interface IFNAME$ifname|vrf NAME}]",
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
+	"Specify bfd session name\n"
+	"bfd session name\n"
+	"Specify bfd session mode\n"
+	"Enable bfd mode\n"
 	MHOP_STR
 	LOCAL_STR
 	LOCAL_IPV4_STR
@@ -121,7 +125,14 @@ DEFPY_YANG_NOSH(
 {
 	int ret, slen;
 	char source_str[INET6_ADDRSTRLEN + 32];
+	char value[32];
 	char xpath[XPATH_MAXLEN], xpath_srcaddr[XPATH_MAXLEN + 32];
+	char xpath_bfdname[XPATH_MAXLEN + 32], xpath_bfdmode[XPATH_MAXLEN + 32];
+
+	if (!bfdname) {
+		vty_out(vty, "%% bfd name is required\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
 
 	if (multihop) {
 		if (!local_address_str) {
@@ -156,6 +167,13 @@ DEFPY_YANG_NOSH(
 			 VRF_DEFAULT_NAME);
 
 	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
+	snprintf(xpath_bfdname, sizeof(xpath_bfdname), "%s/bfd-name", xpath);
+	nb_cli_enqueue_change(vty, xpath_bfdname, NB_OP_MODIFY, bfdname);
+
+	snprintf(xpath_bfdmode, sizeof(xpath_bfdmode), "%s/bfd-mode", xpath);
+	snprintf(value, sizeof(value), "%d", BFD_MODE_TYPE_BFD);
+	nb_cli_enqueue_change(vty, xpath_bfdmode, NB_OP_MODIFY, value);
+
 	if (multihop == NULL && local_address_str != NULL) {
 		snprintf(xpath_srcaddr, sizeof(xpath_srcaddr),
 			 "%s/source-addr", xpath);
@@ -173,11 +191,15 @@ DEFPY_YANG_NOSH(
 
 DEFPY_YANG(
 	bfd_no_peer, bfd_no_peer_cmd,
-	"no peer <A.B.C.D|X:X::X:X> [{multihop$multihop|local-address <A.B.C.D|X:X::X:X>|interface IFNAME$ifname|vrf NAME}]",
+	"no peer <A.B.C.D|X:X::X:X> name BFDNAME$bfdname mode bfd [{multihop$multihop|local-address <A.B.C.D|X:X::X:X>|interface IFNAME$ifname|vrf NAME}]",
 	NO_STR
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
+	"Specify bfd session name\n"
+	"bfd session name\n"
+	"Specify bfd session mode\n"
+	"Enable bfd mode\n"
 	MHOP_STR
 	LOCAL_STR
 	LOCAL_IPV4_STR
@@ -636,6 +658,10 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 	struct sidlist_show_iter iter = { 0 };
 
 	vty_out(vty, " peer %s", yang_dnode_get_string(dnode, "./dest-addr"));
+	if (yang_dnode_exists(dnode, "./bfd-name"))
+		vty_out(vty, " name %s", yang_dnode_get_string(dnode, "./bfd-name"));
+	if (yang_dnode_exists(dnode, "./bfd-mode"))
+		vty_out(vty, " mode %s", _bfd_cli_bfd_mode_type_to_string(yang_dnode_get_uint32(dnode, "./bfd-mode")));
 	if (bfd_mode == BFD_MODE_TYPE_BFD) {
 		if (mhop)
 			vty_out(vty, " multihop");
@@ -655,10 +681,8 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 		}
 		vty_out(vty, "\n");
 	} else if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
-		vty_out(vty, " bfd-mode %s", _bfd_cli_bfd_mode_type_to_string(bfd_mode));
-
 		if (yang_dnode_exists(dnode, "bfd-name"))
-			vty_out(vty, " bfd-name %s", yang_dnode_get_string(dnode, "bfd-name"));
+			vty_out(vty, " name %s", yang_dnode_get_string(dnode, "bfd-name"));
 
 		if (mhop)
 			vty_out(vty, " multihop");

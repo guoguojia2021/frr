@@ -464,6 +464,32 @@ extern int bfd_nht_update(const struct prefix *match,
 
 extern bool bfd_session_is_down(const struct bfd_session_params *session);
 
+/**
+ * Register interest in a named BFD session.
+ * State updates will arrive through the bfd_state_change hook.
+ */
+extern int bfd_name_register(const char *bfd_name, vrf_id_t vrf_id);
+
+/**
+ * Deregister interest in a named BFD session.
+ */
+extern int bfd_name_deregister(const char *bfd_name, vrf_id_t vrf_id);
+
+/**
+ * Configure the BFD session bfd-name.
+ */
+extern void bfd_sess_set_bfd_name(struct bfd_session_params *bsp,
+				  const char *bfd_name);
+
+/**
+ * Get BFD session bfd-name.
+ */
+extern const char *bfd_sess_bfd_name(const struct bfd_session_params *bsp);
+
+DECLARE_HOOK(bfd_state_change,
+	     (const char *bfd_name, int state, int remote_cbit),
+	     (bfd_name, state, remote_cbit));
+
 #ifdef __cplusplus
 }
 #endif

@@ -236,6 +236,10 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 
 			/* Fill the session key. */
 			bfd_session_get_key(mhop, args->dnode, &bs->key);
+			if (yang_dnode_exists(args->dnode, "bfd-name"))
+				strlcpy(bs->bfd_name,
+					yang_dnode_get_string(args->dnode, "bfd-name"),
+					sizeof(bs->bfd_name));
 			/* Set configuration flags. */
 			bs->refcount = 1;
 			SET_FLAG(bs->flags, BFD_SESS_FLAG_CONFIG);
@@ -1174,5 +1178,50 @@ int bfdd_bfd_sessions_sbfd_multi_hop_modify(struct nb_cb_modify_args *args)
 
 int bfdd_bfd_sessions_sbfd_multi_hop_destroy(struct nb_cb_destroy_args *args)
 {
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/single-hop/bfd-name
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/multi-hop/bfd-name
+ */
+int bfdd_bfd_sessions_bfd_name_modify(struct nb_cb_modify_args *args)
+{
+	struct bfd_session *bs;
+	const char *bfd_name;
+
+	switch (args->event) {
+	case NB_EV_VALIDATE:
+		bfd_name = yang_dnode_get_string(args->dnode, NULL);
+		if (bfd_session_get_by_name(bfd_name)) {
+			snprintf(args->errmsg, args->errmsg_len,
+				 "bfd name already exist.");
+			return NB_ERR_VALIDATION;
+		}
+		break;
+	case NB_EV_PREPARE:
+	case NB_EV_ABORT:
+		break;
+	case NB_EV_APPLY:
+		bs = nb_running_get_entry(args->dnode, NULL, true);
+		strlcpy(bs->bfd_name, yang_dnode_get_string(args->dnode, NULL),
+			sizeof(bs->bfd_name));
+		bfd_session_apply(bs);
+		break;
+	}
+
+	return NB_OK;
+}
+
+int bfdd_bfd_sessions_bfd_name_destroy(struct nb_cb_destroy_args *args)
+{
+	struct bfd_session *bs;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	bs = nb_running_get_entry(args->dnode, NULL, true);
+	bs->bfd_name[0] = '\0';
+
 	return NB_OK;
 }

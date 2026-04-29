@@ -62,6 +62,7 @@ struct static_route_args {
 	bool bfd_multi_hop;
 	const char *bfd_source;
 	const char *bfd_profile;
+	const char *bfd_name;
 };
 
 static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
@@ -144,6 +145,16 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 
 	if (args->bfd && args->gateway == NULL) {
 		vty_out(vty, "%% Route monitoring requires a gateway\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	if (args->bfd && args->bfd_name) {
+		vty_out(vty, "%% Cannot configure both bfd and bfd-name\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	if (args->bfd_name && args->gateway == NULL) {
+		vty_out(vty, "%% bfd-name requires a gateway\n");
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
@@ -378,6 +389,19 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 			}
 		}
 
+		if (args->bfd_name) {
+			char xpath_bfd_name[XPATH_MAXLEN];
+
+			strlcpy(xpath_bfd_name, xpath_nexthop,
+				 sizeof(xpath_bfd_name));
+			strlcat(xpath_bfd_name,
+				FRR_STATIC_ROUTE_NH_BFD_NAME_XPATH,
+				sizeof(xpath_bfd_name));
+			nb_cli_enqueue_change(vty, xpath_bfd_name,
+					      NB_OP_MODIFY,
+					      args->bfd_name);
+		}
+
 		ret = nb_cli_apply_changes(vty, "%s", xpath_prefix);
 
 		if (orig_label)
@@ -422,6 +446,7 @@ DEFPY_YANG (ip_mroute_dist,
        "[no] ip mroute A.B.C.D/M$prefix <A.B.C.D$gate|INTERFACE$ifname> [{"
        "(1-255)$distance"
        "|bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}]"
+       "|bfd-name BFDNAME$bfd_name"
        "}]",
        NO_STR
        IP_STR
@@ -435,7 +460,9 @@ DEFPY_YANG (ip_mroute_dist,
        BFD_INTEGRATION_SOURCE_STR
        BFD_INTEGRATION_SOURCEV4_STR
        BFD_PROFILE_STR
-       BFD_PROFILE_NAME_STR)
+       BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
 {
 	struct static_route_args args = {
 		.delete = !!no,
@@ -449,6 +476,7 @@ DEFPY_YANG (ip_mroute_dist,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 	};
 
 	return static_route_nb_run(vty, &args);
@@ -564,6 +592,7 @@ DEFPY_YANG(ip_route_address_interface,
 	  |onlink$onlink                               \
 	  |color (1-4294967295)                        \
 	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
           }]",
       NO_STR IP_STR
       "Establish static routes\n"
@@ -589,7 +618,9 @@ DEFPY_YANG(ip_route_address_interface,
       BFD_INTEGRATION_SOURCE_STR
       BFD_INTEGRATION_SOURCEV4_STR
       BFD_PROFILE_STR
-      BFD_PROFILE_NAME_STR)
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
 {
 	struct static_route_args args = {
 		.delete = !!no,
@@ -611,6 +642,7 @@ DEFPY_YANG(ip_route_address_interface,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 	};
 
 	return static_route_nb_run(vty, &args);
@@ -631,6 +663,7 @@ DEFPY_YANG(ip_route_address_interface_vrf,
 	  |onlink$onlink                               \
 	  |color (1-4294967295)                        \
 	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
 	  }]",
       NO_STR IP_STR
       "Establish static routes\n"
@@ -655,7 +688,9 @@ DEFPY_YANG(ip_route_address_interface_vrf,
       BFD_INTEGRATION_SOURCE_STR
       BFD_INTEGRATION_SOURCEV4_STR
       BFD_PROFILE_STR
-      BFD_PROFILE_NAME_STR)
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
 {
 	struct static_route_args args = {
 		.delete = !!no,
@@ -677,6 +712,7 @@ DEFPY_YANG(ip_route_address_interface_vrf,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 	};
 
 	return static_route_nb_run(vty, &args);
@@ -696,6 +732,7 @@ DEFPY_YANG(ip_route,
 	  |nexthop-vrf NAME                            \
 	  |color (1-4294967295)                        \
 	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
           }]",
       NO_STR IP_STR
       "Establish static routes\n"
@@ -720,7 +757,9 @@ DEFPY_YANG(ip_route,
       BFD_INTEGRATION_SOURCE_STR
       BFD_INTEGRATION_SOURCEV4_STR
       BFD_PROFILE_STR
-      BFD_PROFILE_NAME_STR)
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
 {
 	struct static_route_args args = {
 		.delete = !!no,
@@ -741,6 +780,7 @@ DEFPY_YANG(ip_route,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 	};
 
 	return static_route_nb_run(vty, &args);
@@ -759,6 +799,7 @@ DEFPY_YANG(ip_route_vrf,
 	  |nexthop-vrf NAME                            \
 	  |color (1-4294967295)                        \
 	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
           }]",
       NO_STR IP_STR
       "Establish static routes\n"
@@ -782,7 +823,9 @@ DEFPY_YANG(ip_route_vrf,
       BFD_INTEGRATION_SOURCE_STR
       BFD_INTEGRATION_SOURCEV4_STR
       BFD_PROFILE_STR
-      BFD_PROFILE_NAME_STR)
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
 {
 	struct static_route_args args = {
 		.delete = !!no,
@@ -803,6 +846,7 @@ DEFPY_YANG(ip_route_vrf,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 	};
 
 	return static_route_nb_run(vty, &args);
@@ -915,6 +959,7 @@ DEFPY_YANG(ipv6_route_address_interface, ipv6_route_address_interface_cmd,
 	    |onlink$onlink                                 \
 	    |color (1-4294967295)                          \
 	    |bfd$bfd [{multi-hop$bfd_multi_hop|source X:X::X:X$bfd_source|profile BFDPROF$bfd_profile}] \
+	    |bfd-name BFDNAME$bfd_name \
 		|segments WORD 								   \
           }]",
 	   NO_STR IPV6_STR
@@ -958,6 +1003,7 @@ DEFPY_YANG(ipv6_route_address_interface, ipv6_route_address_interface_cmd,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 		.segs = segments,
 	};
 
@@ -978,6 +1024,7 @@ DEFPY_YANG(ipv6_route_address_interface_vrf,
 	    |onlink$onlink                                 \
 	    |color (1-4294967295)                          \
 	    |bfd$bfd [{multi-hop$bfd_multi_hop|source X:X::X:X$bfd_source|profile BFDPROF$bfd_profile}] \
+	    |bfd-name BFDNAME$bfd_name \
 		|segments WORD 								   \
           }]",
 	   NO_STR IPV6_STR
@@ -1021,6 +1068,7 @@ DEFPY_YANG(ipv6_route_address_interface_vrf,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 		.segs = segments,
 	};
 
@@ -1039,6 +1087,7 @@ DEFPY_YANG(ipv6_route, ipv6_route_cmd,
             |nexthop-vrf NAME                              \
             |color (1-4294967295)                          \
 	    |bfd$bfd [{multi-hop$bfd_multi_hop|source X:X::X:X$bfd_source|profile BFDPROF$bfd_profile}] \
+	    |bfd-name BFDNAME$bfd_name \
 			|segments WORD 								   \
           }]",
 	   NO_STR IPV6_STR
@@ -1079,6 +1128,7 @@ DEFPY_YANG(ipv6_route, ipv6_route_cmd,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 		.segs = segments,
 
 	};
@@ -1097,6 +1147,7 @@ DEFPY_YANG(ipv6_route_vrf, ipv6_route_vrf_cmd,
             |nexthop-vrf NAME                              \
 	    |color (1-4294967295)                          \
 	    |bfd$bfd [{multi-hop$bfd_multi_hop|source X:X::X:X$bfd_source|profile BFDPROF$bfd_profile}] \
+	    |bfd-name BFDNAME$bfd_name \
 		|segments WORD 								   \
           }]",
 	   NO_STR IPV6_STR
@@ -1137,6 +1188,7 @@ DEFPY_YANG(ipv6_route_vrf, ipv6_route_vrf_cmd,
 		.bfd_multi_hop = !!bfd_multi_hop,
 		.bfd_source = bfd_source_str,
 		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
 		.segs = segments,
 	};
 
@@ -1522,6 +1574,10 @@ static void nexthop_cli_show(struct vty *vty, const struct lyd_node *route,
 			vty_out(vty, " profile %s",
 				yang_dnode_get_string(bfd_dnode, "profile"));
 	}
+
+	if (yang_dnode_exists(nexthop, "bfd-name"))
+		vty_out(vty, " bfd-name %s",
+			yang_dnode_get_string(nexthop, "bfd-name"));
 
 	vty_out(vty, "\n");
 }

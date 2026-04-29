@@ -72,6 +72,8 @@ int route_next_hop_bfd_source_destroy(struct nb_cb_destroy_args *args);
 int route_next_hop_bfd_profile_modify(struct nb_cb_modify_args *args);
 int route_next_hop_bfd_profile_destroy(struct nb_cb_destroy_args *args);
 int route_next_hop_bfd_multi_hop_modify(struct nb_cb_modify_args *args);
+int route_next_hop_bfd_name_modify(struct nb_cb_modify_args *args);
+int route_next_hop_bfd_name_destroy(struct nb_cb_destroy_args *args);
 int routing_control_plane_protocols_control_plane_protocol_staticd_segment_routing_create(
 	struct nb_cb_create_args *args);
 int routing_control_plane_protocols_control_plane_protocol_staticd_segment_routing_destroy(
@@ -144,6 +146,8 @@ int routing_control_plane_protocols_name_validate(
 #define FRR_STATIC_ROUTE_NH_ONLINK_XPATH "/onlink"
 
 #define FRR_STATIC_ROUTE_NH_COLOR_XPATH "/srte-color"
+
+#define FRR_STATIC_ROUTE_NH_BFD_NAME_XPATH "/bfd-name"
 
 #define FRR_STATIC_ROUTE_NH_BH_XPATH "/bh-type"
 

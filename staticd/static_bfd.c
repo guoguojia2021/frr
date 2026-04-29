@@ -18,6 +18,9 @@
 
 #include "lib/openbsd-queue.h"
 
+static int static_bfd_state_change(const char *bfd_name, int state,
+				   int remote_cbit);
+
 /*
  * Next hop BFD monitoring settings.
  */
@@ -208,6 +211,106 @@ void static_bfd_initialize(struct zclient *zc, struct event_loop *tm)
 {
 	/* Initialize BFD integration library. */
 	bfd_protocol_integration_init(zc, tm);
+
+	hook_register(bfd_state_change, static_bfd_state_change);
+}
+
+/*
+ * BFD name-based monitoring
+ */
+void static_next_hop_bfd_name(struct static_nexthop *sn, const char *bfd_name)
+{
+	/* Mutual exclusion: disable peer-address-based BFD if active. */
+	if (sn->bsp) {
+		DEBUGD(&static_dbg_bfd,
+		       "%s: disabling peer-address-based BFD for bfd-name", __func__);
+		static_next_hop_bfd_monitor_disable(sn);
+	}
+
+	/* Deregister previous bfd-name if set. */
+	if (sn->bfd_name[0] != '\0')
+		bfd_name_deregister(sn->bfd_name, sn->nh_vrf_id);
+
+	strlcpy(sn->bfd_name, bfd_name, sizeof(sn->bfd_name));
+
+	/* Register interest in the named session. */
+	bfd_name_register(bfd_name, sn->nh_vrf_id);
+
+	/* Mark path down until we get a state notification. */
+	sn->bfd_status.state = BSS_UNKNOWN;
+	sn->path_down = true;
+	static_zebra_route_add(sn->pn, true);
+}
+
+void static_next_hop_bfd_name_unset(struct static_nexthop *sn)
+{
+	if (sn->bfd_name[0] == '\0')
+		return;
+
+	bfd_name_deregister(sn->bfd_name, sn->nh_vrf_id);
+
+	sn->bfd_name[0] = '\0';
+	memset(&sn->bfd_status, 0, sizeof(sn->bfd_status));
+
+	/* Reset path status. */
+	sn->path_down = false;
+	static_zebra_route_add(sn->pn, true);
+}
+
+static void
+static_bfd_state_change_process(const char *bfd_name, int state,
+				struct static_vrf *svrf,
+				struct route_table *stable, afi_t afi,
+				safi_t safi)
+{
+	struct route_node *rn;
+	struct static_nexthop *sn;
+	struct static_path *sp;
+	struct static_route_info *si;
+
+	for (rn = route_top(stable); rn; rn = srcdest_route_next(rn)) {
+		si = static_route_info_from_rnode(rn);
+		if (!si)
+			continue;
+
+		frr_each (static_path_list, &si->path_list, sp) {
+			frr_each (static_nexthop_list, &sp->nexthop_list, sn) {
+				if (sn->bfd_name[0] == '\0')
+					continue;
+				if (strcmp(bfd_name, sn->bfd_name) != 0)
+					continue;
+				if ((int)sn->bfd_status.state == state)
+					continue;
+
+				sn->bfd_status.previous_state = sn->bfd_status.state;
+				sn->bfd_status.state = state;
+				static_next_hop_bfd_change(sn, &sn->bfd_status);
+			}
+		}
+	}
+}
+
+static int static_bfd_state_change(const char *bfd_name, int state,
+				   int remote_cbit)
+{
+	struct static_vrf *svrf;
+
+	RB_FOREACH (svrf, svrf_name_head, &svrfs) {
+		struct route_table *rt;
+
+		rt = svrf->stable[AFI_IP][SAFI_UNICAST];
+		if (rt)
+			static_bfd_state_change_process(bfd_name, state, svrf,
+							rt, AFI_IP,
+							SAFI_UNICAST);
+		rt = svrf->stable[AFI_IP6][SAFI_UNICAST];
+		if (rt)
+			static_bfd_state_change_process(bfd_name, state, svrf,
+							rt, AFI_IP6,
+							SAFI_UNICAST);
+	}
+
+	return 0;
 }
 
 /*
@@ -251,7 +354,7 @@ static void static_bfd_show_path_json(struct vty *vty, struct json_object *jo,
 
 			frr_each (static_nexthop_list, &sp->nexthop_list, sn) {
 				/* Skip non configured BFD sessions. */
-				if (sn->bsp == NULL)
+				if (sn->bsp == NULL && sn->bfd_name[0] == '\0')
 					continue;
 
 				static_bfd_show_nexthop_json(vty, jo, sn);
@@ -300,6 +403,13 @@ static void static_bfd_show_nexthop(struct vty *vty,
 {
 	vty_out(vty, "        %pRN", sn->rn);
 
+	if (sn->bfd_name[0]) {
+		vty_out(vty, " bfd-name %s", sn->bfd_name);
+		vty_out(vty, " (status: %s)\n",
+			sn->path_down ? "uninstalled" : "installed");
+		return;
+	}
+
 	if (sn->bsp == NULL) {
 		vty_out(vty, "\n");
 		return;
@@ -334,7 +444,7 @@ static void static_bfd_show_path(struct vty *vty, struct route_table *rt)
 
 			frr_each (static_nexthop_list, &sp->nexthop_list, sn) {
 				/* Skip non configured BFD sessions. */
-				if (sn->bsp == NULL)
+				if (sn->bsp == NULL && sn->bfd_name[0] == '\0')
 					continue;
 
 				static_bfd_show_nexthop(vty, sn);

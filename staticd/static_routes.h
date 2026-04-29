@@ -155,6 +155,11 @@ struct static_nexthop {
 	struct route_node *rn;
 	/** Path connection status. */
 	bool path_down;
+
+	/** BFD session name for bfd-name-based monitoring. */
+	char bfd_name[BFD_NAME_SIZE + 1];
+	/** BFD session status from bfd-name registration. */
+	struct bfd_session_status bfd_status;
 };
 
 DECLARE_DLIST(static_nexthop_list, struct static_nexthop, list);
@@ -258,6 +263,10 @@ extern void static_next_hop_bfd_monitor_disable(struct static_nexthop *sn);
 extern void static_next_hop_bfd_profile(struct static_nexthop *sn,
 					const char *name);
 extern void static_next_hop_bfd_multi_hop(struct static_nexthop *sn, bool mhop);
+
+extern void static_next_hop_bfd_name(struct static_nexthop *sn,
+				     const char *bfd_name);
+extern void static_next_hop_bfd_name_unset(struct static_nexthop *sn);
 
 /** Call this function after zebra client initialization. */
 extern void static_bfd_initialize(struct zclient *zc, struct event_loop *tm);
