@@ -2251,8 +2251,8 @@ class Router(Node):
                     logger.debug("%s: %s %s started", self, self.routertype, daemon)
 
         # Check if the daemons are running
+        wait_time = 30 if (gdb_routers or gdb_daemons) else 10
         def _check_daemons_running(check_daemon_files):
-            wait_time = 30 if (gdb_routers or gdb_daemons) else 10
             timeout = Timeout(wait_time)
             for remaining in timeout:
                 if not check_daemon_files:

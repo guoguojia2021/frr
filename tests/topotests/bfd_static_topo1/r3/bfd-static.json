@@ -1,0 +1,11 @@
+{
+    "path-list": {
+        "ipv4-unicast": [
+            {
+                "prefix": "10.254.254.1/32",
+                "vrf": "default",
+                "installed": true
+            }
+        ]
+    }
+}
