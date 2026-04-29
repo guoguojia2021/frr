@@ -3007,7 +3007,7 @@ bgp_process_update(struct bgp *bgp, const struct prefix *p, afi_t afi, safi_t sa
 				}
 				bgp_path_info_set_flag(rn, pi,
 						       BGP_PATH_ATTR_CHANGED);
-				bgp_process(bgp, rn, afi, safi);
+				bgp_process(bgp, rn, pi, afi, safi);
 				break;
 			}
 		}

@@ -2381,8 +2381,8 @@ DEFUN_NOSH (show_debugging_bgp,
 				     "  BGP updates debugging is on (outbound)",
 				     bgp_debug_update_out_peers);
 
-    if (term_bgp_debug_update_strict)
-        vty_out(vty, "  BGP updates debugging is strict");
+	if (term_bgp_debug_update_strict)
+		vty_out(vty, "  BGP updates debugging is strict");
 
 	if (BGP_DEBUG(zebra, ZEBRA))
 		bgp_debug_list_print(vty, "  BGP zebra debugging is on",
@@ -2844,11 +2844,11 @@ bool bgp_debug_update(const struct peer *peer, const struct prefix *p,
 {
 	char *host = NULL;
 
-    /* alibaba begin */
-    if (term_bgp_debug_update_strict) {
-        return bgp_debug_update_strict(peer, p, updgrp, inbound);
-    }
-    /* alibaba end */
+	/* alibaba begin */
+	if (term_bgp_debug_update_strict) {
+		return bgp_debug_update_strict(peer, p, updgrp, inbound);
+	}
+	/* alibaba end */
 
 	if (peer)
 		host = peer->host;
@@ -2895,7 +2895,7 @@ int bgp_debug_update_strict(struct peer *peer, struct prefix *p,
 		host = peer->host;
 
 	if (inbound) {
-		if (!bgp_debug_per_peer(host, term_bgp_debug_update,
+		if (!bgp_debug_per_peer(host, p, term_bgp_debug_update,
 				       BGP_DEBUG_UPDATE_IN,
 				       bgp_debug_update_in_peers))
 			return 0;
@@ -2903,7 +2903,7 @@ int bgp_debug_update_strict(struct peer *peer, struct prefix *p,
 
 	/* outbound */
 	else {
-		if (!bgp_debug_per_peer(host, term_bgp_debug_update,
+		if (!bgp_debug_per_peer(host, p, term_bgp_debug_update,
 				       BGP_DEBUG_UPDATE_OUT,
 				       bgp_debug_update_out_peers) && 
                 !(updgrp && UPDGRP_DBG_ON(updgrp)))

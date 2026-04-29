@@ -1337,7 +1337,7 @@ DEFPY (show_ip_bgp_instance_all_nexthop,
 
 static void bgp_show_connected (struct vty *vty, struct bgp *bgp, afi_t input_afi)
 {
-	struct bgp_node *rn;
+	struct bgp_dest *bd;
 	char buf[PREFIX2STR_BUFFER];
 	afi_t afi;
 	struct bgp_connected_ref *bc;
@@ -1350,18 +1350,21 @@ static void bgp_show_connected (struct vty *vty, struct bgp *bgp, afi_t input_af
 		if (!bgp->connected_table[afi])
 			continue;
 
-		for (rn = bgp_table_top(bgp->connected_table[afi]);
-		     rn;
-		     rn = bgp_route_next(rn)) {
+		for (bd = bgp_table_top(bgp->connected_table[afi]);
+		     bd;
+		     bd = bgp_route_next(bd)) {
 
-			if (rn->info == NULL) continue;
+			if (bd->info == NULL) continue;
 
-			bc = rn->info;
-			vty_out (vty, " %s/%d, counter %d\n",
-				 inet_ntop(rn->p.family, &rn->p.u.prefix,
-					   buf, sizeof(buf)),
-				 rn->p.prefixlen,
-				 bc ? bc->refcnt : 9999);
+			bc = bd->info;
+			{
+				const struct prefix *pfx = bgp_dest_get_prefix(bd);
+				vty_out(vty, " %s/%d, counter %d\n",
+					inet_ntop(pfx->family, &pfx->u.prefix,
+						  buf, sizeof(buf)),
+					pfx->prefixlen,
+					bc ? bc->refcnt : 9999);
+			}
 		}
 	}
 }

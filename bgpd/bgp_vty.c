@@ -2237,7 +2237,7 @@ DEFUN (bgp_adv_lprio,
 	}
 
 	SET_FLAG(bgp->alibgp_flags, BGP_FLAG_ADV_LOW_PRIORITY);
-	thread_add_timer(bm->master, bgp_adv_to_all, bgp, 1, &bgp->t_adv_to_all);
+	event_add_timer(bm->master, bgp_adv_to_all, bgp, 1, &bgp->t_adv_to_all);
     return CMD_SUCCESS;
 }
 
@@ -2256,7 +2256,7 @@ DEFUN (no_bgp_adv_lprio,
 	}
 
 	UNSET_FLAG(bgp->alibgp_flags, BGP_FLAG_ADV_LOW_PRIORITY);
-	thread_add_timer(bm->master, bgp_adv_to_all, bgp, 1, &bgp->t_adv_to_all);
+	event_add_timer(bm->master, bgp_adv_to_all, bgp, 1, &bgp->t_adv_to_all);
     return CMD_SUCCESS;
 }
 
@@ -2450,8 +2450,8 @@ DEFUN (no_bgp_peer_adv_lprio,
     return CMD_SUCCESS;
 }
 
-static int bgp_update_delay_config_vty(struct vty *vty, const char *update_delay,
-				       const char *establish_wait)
+static int bgp_update_delay_config_vty(struct vty *vty, uint16_t update_delay,
+				       uint16_t establish_wait)
 {
 	VTY_DECLVAR_CONTEXT(bgp, bgp);
 
