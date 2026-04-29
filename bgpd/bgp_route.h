@@ -380,6 +380,9 @@ struct bgp_static {
 	/* Backdoor configuration.  */
 	int backdoor;
 
+	/*Nonconnected configuration*/
+	int nonconnected;
+
 	/* Label index configuration; applies to LU prefixes. */
 	uint32_t label_index;
 #define BGP_INVALID_LABEL_INDEX   0xFFFFFFFF
@@ -841,7 +844,7 @@ extern int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 			  safi_t safi, const char *rmap, int backdoor,
 			  uint32_t label_index, int evpn_type, const char *esi,
 			  const char *gwip, const char *ethtag,
-			  const char *routermac);
+			  const char *routermac, int nonconnected);
 extern void bgp_process_update(struct bgp *, const struct prefix *, afi_t, safi_t, int);
 
 /* this is primarily for MPLS-VPN */

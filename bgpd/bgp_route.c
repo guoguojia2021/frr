@@ -716,6 +716,69 @@ struct bgp_path_info *bgp_get_imported_bpi_ultimate(struct bgp_path_info *info)
 
 	return bpi_ultimate;
 }
+/*
+ * For route set by "network" statement,
+ * make sure the link is really up, return 1
+ */
+static int
+bgp_static_check (struct bgp *bgp, struct bgp_path_info *pi,
+		  const struct prefix *p, afi_t afi, safi_t safi, int debug)
+{
+	char buf[SU_ADDRSTRLEN];
+	struct bgp_static * bgp_static;
+	struct bgp_dest *tmp_rn;
+	int nonconnected;
+
+
+	if (debug) {
+		zlog_debug("%s(): %s/%d:nexthop %s",
+			   __func__,
+			   inet_ntop (p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
+			   p->prefixlen, inet_ntoa (pi->attr->nexthop));
+	}
+
+	/* Not static, or not v4 */
+	if (pi->sub_type != BGP_ROUTE_STATIC) {
+		return 1;
+	}
+
+	tmp_rn = bgp_node_get(bgp->route[afi][safi], p);
+	bgp_static = bgp_dest_get_bgp_static_info(tmp_rn);
+	if (bgp_static) {
+		nonconnected = bgp_static->nonconnected;
+		bgp_dest_unlock_node(tmp_rn);
+		if(debug)
+		{
+			zlog_debug("%s(): %s/%d:nexthop %s, %s",
+				   __func__,
+				   inet_ntop(p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
+				   p->prefixlen, inet_ntoa (pi->attr->nexthop),
+				 nonconnected? "nonconnected type, ignore link state" : "connected type");
+		}
+		if(nonconnected)
+			return 1;
+	}
+
+	/* Only consider "network" if it's up */
+	if (p->family == AF_INET) {
+		if (bgp_node_lookup(bgp->connected_table[AFI_IP], p)) {
+			return 1;
+		}
+	} else if (p->family == AF_INET6) {
+		if (bgp_node_lookup(bgp->connected_table[AFI_IP6], p)) {
+			return 1;
+		}
+	}
+
+	if (debug) {
+		zlog_debug("%s(): %s/%d:nexthop %s, link is down",
+			   __func__,
+			   inet_ntop(p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
+			   p->prefixlen, inet_ntoa (pi->attr->nexthop));
+	}
+
+	return 0;
+}
 
 /* Compare two bgp route entity.  If 'new' is preferable over 'exist' return 1.
  */
@@ -989,6 +1052,13 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 		}
 	}
 
+	/* Don't consider BGP "network" if it's not up */
+	if (!bgp_static_check(bgp, new, new_p, afi, safi, debug))
+		return 0;
+
+    if (!bgp_static_check(bgp, exist, new_p, afi, safi, debug))
+		return 1;
+	
 	/* 1. Weight check. */
 	new_weight = newattr->weight;
 	exist_weight = existattr->weight;
@@ -2170,6 +2240,8 @@ bool subgroup_announce_check(struct bgp_dest *dest, struct bgp_path_info *pi,
 	uint64_t cum_bw;
 	mpls_label_t label;
 	bool global_and_ll = false;
+	struct bgp_static *bgp_static;
+	struct bgp_dest *tmp_dest;
 
 	if (DISABLE_BGP_ANNOUNCE)
 		return false;
@@ -2439,36 +2511,48 @@ bool subgroup_announce_check(struct bgp_dest *dest, struct bgp_path_info *pi,
 	if ((pi->peer == bgp->peer_self) &&
 	    (pi->type == ZEBRA_ROUTE_BGP) &&
 	    (pi->sub_type == BGP_ROUTE_STATIC)) {
-		if (p->family == AF_INET) {
-			struct bgp_dest *conn_dest;
+		tmp_dest = bgp_node_get(bgp->route[afi][safi], p);
+		bgp_static = bgp_dest_get_bgp_static_info(tmp_dest);
+		if (bgp_static && !bgp_static->nonconnected) {
+			bgp_dest_unlock_node(tmp_dest);
+			if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
+				zlog_debug("network route connected, should check connectivity");
 
-			conn_dest = bgp_node_match(
-				bgp->connected_table[AFI_IP], p);
-			if (conn_dest) {
-				bgp_dest_unlock_node(conn_dest);
-			} else {
-				if (bgp_debug_update(NULL, p,
-						     subgrp->update_group, 0))
-					zlog_debug(
-						"%s [Update:SEND] %pFX is not in connected table",
-						peer->host, p);
-				return false;
-			}
-		} else if (p->family == AF_INET6) {
-			struct bgp_dest *conn_dest;
+			if (p->family == AF_INET) {
+				struct bgp_dest *conn_dest;
 
-			conn_dest = bgp_node_match(
-				bgp->connected_table[AFI_IP6], p);
-			if (conn_dest) {
-				bgp_dest_unlock_node(conn_dest);
-			} else {
-				if (bgp_debug_update(NULL, p,
-						     subgrp->update_group, 0))
-					zlog_debug(
-						"%s [Update:SEND] %pFX is not in connected table",
-						peer->host, p);
-				return false;
+				conn_dest = bgp_node_match(
+					bgp->connected_table[AFI_IP], p);
+				if (conn_dest) {
+					bgp_dest_unlock_node(conn_dest);
+				} else {
+					if (bgp_debug_update(NULL, p,
+							     subgrp->update_group, 0))
+						zlog_debug(
+							"%s [Update:SEND] %pFX is not in connected table",
+							peer->host, p);
+					return false;
+				}
+			} else if (p->family == AF_INET6) {
+				struct bgp_dest *conn_dest;
+
+				conn_dest = bgp_node_match(
+					bgp->connected_table[AFI_IP6], p);
+				if (conn_dest) {
+					bgp_dest_unlock_node(conn_dest);
+				} else {
+					if (bgp_debug_update(NULL, p,
+							     subgrp->update_group, 0))
+						zlog_debug(
+							"%s [Update:SEND] %pFX is not in connected table",
+							peer->host, p);
+					return false;
+				}
 			}
+		} else {
+			bgp_dest_unlock_node(tmp_dest);
+			if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
+				zlog_debug("network route nonconnected, do not check connectivity");
 		}
 	}
 
@@ -2989,11 +3073,14 @@ bgp_process_update(struct bgp *bgp, const struct prefix *p, afi_t afi, safi_t sa
 		if (!rn)
 			continue;
 
+		struct bgp_static *net_bgp_static = bgp_dest_get_bgp_static_info(network_rn);
+
 		for (pi = bgp_dest_get_bgp_path_info(rn); pi;
 		     pi = pi->next) {
 			if (pi->peer == bgp->peer_self &&
 			    pi->type == ZEBRA_ROUTE_BGP &&
-			    pi->sub_type == BGP_ROUTE_STATIC) {
+			    pi->sub_type == BGP_ROUTE_STATIC &&
+			    (!net_bgp_static->nonconnected)) {
 				if (BGP_DEBUG(neighbor_events,
 					      NEIGHBOR_EVENTS)) {
 					zlog_debug(
@@ -5257,11 +5344,11 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 
 	/*set ipv6 next-hop prefer-global by default,
 	 * TODO: add set ipv6 next-hop prefer-local command*/
-	if(peer->su_remote && sockunion_family(peer->su_remote) == AF_INET6)
+	if(peer->connection->su_remote && sockunion_family(peer->connection->su_remote) == AF_INET6)
 	{
 		if(bgp_debug_update(peer, p, NULL, 1))
 			zlog_debug("%s: set ipv6 next-hop prefer-global by default", peer->host);
-		new_attr.mp_nexthop_prefer_global = TRUE;
+		SET_FLAG(new_attr.nh_flags, BGP_ATTR_NH_MP_PREFER_GLOBAL);
 		SET_FLAG(new_attr.rmap_change_flags,
 			BATTR_RMAP_IPV6_PREFER_GLOBAL_CHANGED);
 	}
@@ -7405,7 +7492,8 @@ int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 		   const char *rd_str, const char *label_str, afi_t afi,
 		   safi_t safi, const char *rmap, int backdoor,
 		   uint32_t label_index, int evpn_type, const char *esi,
-		   const char *gwip, const char *ethtag, const char *routermac)
+		   const char *gwip, const char *ethtag, const char *routermac,
+		   int nonconnected)
 {
 	VTY_DECLVAR_CONTEXT(bgp, bgp);
 	int ret;
@@ -7521,6 +7609,13 @@ int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 				return CMD_WARNING_CONFIG_FAILED;
 			}
 
+			if (nonconnected != bgp_static->nonconnected) {
+				vty_out(vty,
+					"%% network type error, please confirm nonconnected type\n");
+				bgp_dest_unlock_node(dest);
+				return CMD_WARNING_CONFIG_FAILED;
+			}
+
 			/* Update BGP RIB. */
 			if (!bgp_static->backdoor)
 				bgp_static_withdraw(bgp, &p, afi, safi, NULL);
@@ -7543,6 +7638,12 @@ int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 			if (bgp_static->label_index != label_index) {
 				vty_out(vty, "%% cannot change label-index\n");
 				bgp_dest_unlock_node(dest);
+				return CMD_WARNING_CONFIG_FAILED;
+			}
+
+			if (bgp_static->nonconnected != nonconnected)
+			{
+				vty_out(vty, "%% cannot change nonconnected type\n");
 				return CMD_WARNING_CONFIG_FAILED;
 			}
 
@@ -7577,6 +7678,7 @@ int bgp_static_set(struct vty *vty, bool negate, const char *ip_str,
 			/* New configuration. */
 			bgp_static = bgp_static_new();
 			bgp_static->backdoor = backdoor;
+            bgp_static->nonconnected = nonconnected;
 			bgp_static->valid = 0;
 			bgp_static->igpmetric = 0;
 			bgp_static->igpnexthop.s_addr = INADDR_ANY;
@@ -7895,7 +7997,7 @@ DEFPY(bgp_network,
 	"[no] network \
 	<A.B.C.D/M$prefix|A.B.C.D$address [mask A.B.C.D$netmask]> \
 	[{route-map RMAP_NAME$map_name|label-index (0-1048560)$label_index| \
-	backdoor$backdoor}]",
+	backdoor$backdoor|nonconnected$nonconnected}]",
 	NO_STR
 	"Specify a network to announce via BGP\n"
 	"IPv4 prefix\n"
@@ -7906,7 +8008,8 @@ DEFPY(bgp_network,
 	"Name of the route map\n"
 	"Label index to associate with the prefix\n"
 	"Label index value\n"
-	"Specify a BGP backdoor route\n")
+	"Specify a BGP backdoor route\n"
+	"Specify a BGP nonconnected route\n")
 {
 	char addr_prefix_str[BUFSIZ];
 
@@ -7928,26 +8031,29 @@ DEFPY(bgp_network,
 			      backdoor ? 1 : 0,
 			      label_index ? (uint32_t)label_index
 					  : BGP_INVALID_LABEL_INDEX,
-			      0, NULL, NULL, NULL, NULL);
+			      0, NULL, NULL, NULL, NULL,
+			      nonconnected ? 1 : 0);
 }
 
 DEFPY(ipv6_bgp_network,
 	ipv6_bgp_network_cmd,
 	"[no] network X:X::X:X/M$prefix \
-	[{route-map RMAP_NAME$map_name|label-index (0-1048560)$label_index}]",
+	[{route-map RMAP_NAME$map_name|label-index (0-1048560)$label_index|nonconnected$nonconnected}]",
 	NO_STR
 	"Specify a network to announce via BGP\n"
 	"IPv6 prefix\n"
 	"Route-map to modify the attributes\n"
 	"Name of the route map\n"
 	"Label index to associate with the prefix\n"
-	"Label index value\n")
+	"Label index value\n"
+	"Specify a BGP nonconnected route\n")
 {
 	return bgp_static_set(vty, no, prefix_str, NULL, NULL, AFI_IP6,
 			      bgp_node_safi(vty), map_name, 0,
 			      label_index ? (uint32_t)label_index
 					  : BGP_INVALID_LABEL_INDEX,
-			      0, NULL, NULL, NULL, NULL);
+			      0, NULL, NULL, NULL, NULL,
+			      nonconnected ? 1 : 0);
 }
 
 static struct bgp_aggregate *bgp_aggregate_new(void)
@@ -16704,6 +16810,9 @@ void bgp_config_write_network(struct vty *vty, struct bgp *bgp, afi_t afi,
 
 		if (bgp_static->backdoor)
 			vty_out(vty, " backdoor");
+
+		if (bgp_static->nonconnected)
+			vty_out(vty, " nonconnected");
 
 		vty_out(vty, "\n");
 	}

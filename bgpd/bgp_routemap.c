@@ -7912,6 +7912,9 @@ DEFPY_YANG (no_match_source_protocol,
 
 	nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
 
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 DEFUN_YANG (set_aspath_overwrite,
        set_aspath_overwrite_cmd,
        "set as-path overwrite (1-4294967295)...",
