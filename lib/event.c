@@ -913,6 +913,7 @@ void _event_add_read_write(const struct xref_eventsched *xref,
 	int dir = xref->event_type;
 	struct event *thread = NULL;
 	struct event **thread_array;
+	bool new_fd = true;
 
 	if (dir == EVENT_READ)
 		frrtrace(9, frr_libfrr, schedule_read, m,
@@ -956,6 +957,8 @@ void _event_add_read_write(const struct xref_eventsched *xref,
 				if (thread_array[fd])
 					assert(!"Thread already scheduled for file descriptor");
 #endif
+
+				new_fd = false;
 				break;
 			}
 			/*
@@ -970,6 +973,11 @@ void _event_add_read_write(const struct xref_eventsched *xref,
 
 		/* make sure we have room for this fd + pipe poker fd */
 		assert(queuepos + 1 < m->handler.pfdsize);
+
+		if (new_fd) {
+			m->handler.pfds[queuepos].events = 0x00;
+			m->handler.pfds[queuepos].revents = 0x00;
+		}
 
 		thread = thread_get(m, dir, func, arg, xref);
 
