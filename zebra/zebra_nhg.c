@@ -3495,12 +3495,19 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			ctx, dplane_op2str(op), id, dplane_res2str(status));
 
 	if (op == DPLANE_OP_NH_DELETE) {
-		if (status != ZEBRA_DPLANE_REQUEST_SUCCESS)
-			flog_err(
-				EC_ZEBRA_DP_DELETE_FAIL,
-				"Failed to uninstall Nexthop ID (%u) from the kernel",
-				id);
 		nhe = zebra_nhg_lookup_id(id);
+		if (status != ZEBRA_DPLANE_REQUEST_SUCCESS) {
+			if (nhe)
+				flog_err(
+					EC_ZEBRA_DP_DELETE_FAIL,
+					"Failed to uninstall Nexthop ID (%u) Flags (0x%x) from the kernel",
+					id, nhe->flags);
+			else
+				flog_err(
+					EC_ZEBRA_DP_DELETE_FAIL,
+					"Failed to uninstall Nexthop ID (%u) from the kernel",
+					id);
+		}
 		if (nhe) {
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
@@ -3549,8 +3556,8 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			      !PROTO_OWNED(nhe)))
 				flog_err(
 					EC_ZEBRA_DP_INSTALL_FAIL,
-					"Failed to install Nexthop (%pNG) into the kernel",
-					nhe);
+					"Failed to install Nexthop (%pNG) Flags (0x%x) into the kernel",
+					nhe, nhe->flags);
 			break;
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
 			flog_err(EC_ZEBRA_DP_INVALID_RC,
