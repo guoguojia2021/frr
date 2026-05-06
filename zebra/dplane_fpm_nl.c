@@ -927,9 +927,11 @@ static void fpm_connect(struct event *t)
  * @param ctx the data plane operation context data.
  * @return 0 on success or -1 on not enough space.
  */
+#define DPLANE_FPM_NL_BUF_SIZE 65536
+
 static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 {
-	uint8_t nl_buf[NL_PKT_BUF_SIZE];
+	uint8_t nl_buf[DPLANE_FPM_NL_BUF_SIZE];
 	size_t nl_buf_len;
 	ssize_t rv;
 	uint64_t obytes, obytes_peak;
@@ -1218,7 +1220,8 @@ static int fpm_nhg_send_cb(struct hash_bucket *bucket, void *arg)
 	struct fpm_nhg_arg *fna = arg;
 
 	/* This entry was already sent, skip it. */
-	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FPM))
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FPM) ||
+	    !CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID))
 		return HASHWALK_CONTINUE;
 
 	/* Reset ctx to reuse allocated memory, take a snapshot and send it. */
@@ -1509,7 +1512,7 @@ static void fpm_process_queue(struct event *t)
 		}
 
 		/* No space available yet. */
-		if (writeable_amount < NL_PKT_BUF_SIZE) {
+		if (writeable_amount < DPLANE_FPM_NL_BUF_SIZE) {
 			no_bufs = true;
 			break;
 		}
@@ -1636,8 +1639,8 @@ static int fpm_nl_start(struct zebra_dplane_provider *prov)
 	fnc = dplane_provider_get_data(prov);
 	fnc->fthread = frr_pthread_new(NULL, prov_name, prov_name);
 	assert(frr_pthread_run(fnc->fthread, NULL) == 0);
-	fnc->ibuf = stream_new(NL_PKT_BUF_SIZE);
-	fnc->obuf = stream_new(NL_PKT_BUF_SIZE * 128);
+	fnc->ibuf = stream_new(DPLANE_FPM_NL_BUF_SIZE);
+	fnc->obuf = stream_new(DPLANE_FPM_NL_BUF_SIZE * 128);
 	pthread_mutex_init(&fnc->obuf_mutex, NULL);
 	fnc->socket = -1;
 	fnc->disabled = true;
