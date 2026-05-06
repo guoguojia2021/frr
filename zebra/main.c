@@ -68,7 +68,7 @@ struct mgmt_be_client *mgmt_be_client;
 int retain_mode = 0;
 
 /* Receive buffer size for kernel control sockets */
-#define RCVBUFSIZE_MIN 4194304
+#define RCVBUFSIZE_MIN 8388608
 #ifdef HAVE_NETLINK
 uint32_t rcvbufsize = RCVBUFSIZE_MIN;
 #else
