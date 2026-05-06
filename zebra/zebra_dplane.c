@@ -57,7 +57,7 @@ static bool dplane_collect_extra_intf_info;
 /*#define DPLANE_TEST_PROVIDER 1 */
 
 /* Default value for max queued incoming updates */
-const uint32_t DPLANE_DEFAULT_MAX_QUEUED = 200;
+const uint32_t DPLANE_DEFAULT_MAX_QUEUED = 500;
 
 /* Default value for new work per cycle */
 const uint32_t DPLANE_DEFAULT_NEW_WORK = 100;
@@ -3355,6 +3355,16 @@ uint32_t dplane_get_in_queue_len(void)
 				    memory_order_seq_cst);
 }
 
+void dplane_sub_in_queue_len(uint32_t counter)
+{
+	if (dplane_get_in_queue_len() >= counter)
+		atomic_fetch_sub_explicit(&zdplane_info.dg_routes_queued, counter,
+					  memory_order_relaxed);
+	else
+		zlog_err("%s:error counter, dg_routes_queued:%u, counter:%u",
+			__func__, dplane_get_in_queue_len(), counter);
+}
+
 void dplane_ctx_set_vlan_ifindex(struct zebra_dplane_ctx *ctx, ifindex_t ifindex)
 {
 	DPLANE_CTX_VALID(ctx);
@@ -6599,6 +6609,9 @@ void dplane_provider_enqueue_to_zebra(struct zebra_dplane_ctx *ctx)
 
 	/* Zebra's api takes a list, so we need to use a temporary list */
 	dplane_ctx_list_init(&temp_list);
+	atomic_fetch_add_explicit(
+			&(zdplane_info.dg_routes_queued),
+			1, memory_order_seq_cst);
 
 	dplane_ctx_list_add_tail(&temp_list, ctx);
 	(zdplane_info.dg_results_cb)(&temp_list);
@@ -7452,9 +7465,6 @@ static void dplane_thread_loop(struct event *event)
 
 	DPLANE_UNLOCK();
 
-	atomic_fetch_sub_explicit(&zdplane_info.dg_routes_queued, counter,
-				  memory_order_relaxed);
-
 	if (IS_ZEBRA_DEBUG_DPLANE_DETAIL)
 		zlog_debug("dplane: incoming new work counter: %d", counter);
 
@@ -7624,14 +7634,15 @@ static void dplane_thread_loop(struct event *event)
 	 * Hand lists through the api to zebra main,
 	 * to reduce the number of lock/unlock cycles
 	 */
-
 	/* Call through to zebra main */
-	(zdplane_info.dg_results_cb)(&error_list);
+	if (!dplane_ctx_list_empty(&error_list))
+		(zdplane_info.dg_results_cb)(&error_list);
 
 	dplane_ctx_list_init(&error_list);
 
 	/* Call through to zebra main */
-	(zdplane_info.dg_results_cb)(&work_list);
+	if (!dplane_ctx_list_empty(&work_list))
+		(zdplane_info.dg_results_cb)(&work_list);
 
 	dplane_ctx_list_init(&work_list);
 }

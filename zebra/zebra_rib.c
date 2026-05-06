@@ -4871,6 +4871,7 @@ static void rib_process_dplane_results(struct event *thread)
 	struct zebra_dplane_ctx *ctx;
 	struct dplane_ctx_list_head ctxlist;
 	bool shut_p = false;
+	uint32_t counter = 0;
 
 #ifdef HAVE_SCRIPTING
 	char *script_name =
@@ -5036,12 +5037,14 @@ static void rib_process_dplane_results(struct event *thread)
 				zebra_vlan_dplane_result(ctx);
 				break;
 			} /* Dispatch by op code */
+			counter++;
 
 			dplane_ctx_fini(&ctx);
 			ctx = dplane_ctx_dequeue(&ctxlist);
 		}
 
 	} while (1);
+	dplane_sub_in_queue_len(counter);
 
 #ifdef HAVE_SCRIPTING
 	if (fs)
