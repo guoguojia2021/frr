@@ -67,6 +67,9 @@ struct mgmt_be_client *mgmt_be_client;
 /* Route retain mode flag. */
 int retain_mode = 0;
 
+/* BGP Route preserve mode flag. */
+int preserve_bgp = 0;
+
 /* Receive buffer size for kernel control sockets */
 #define RCVBUFSIZE_MIN 8388608
 #ifdef HAVE_NETLINK
@@ -96,6 +99,7 @@ const struct option longopts[] = {
 	{ "v6-rr-semantics", no_argument, NULL, OPTION_V6_RR_SEMANTICS },
 #endif /* HAVE_NETLINK */
 	{ "routing-table", optional_argument, NULL, 'R' },
+	{ "preserve_bgp", no_argument, NULL, 'p' },
 	{ 0 }
 };
 
@@ -362,7 +366,7 @@ int main(int argc, char **argv)
 
 	frr_preinit(&zebra_di, argc, argv);
 
-	frr_opt_add("baz:e:rK:s:R:"
+	frr_opt_add("baz:e:rK:s:R:p"
 #ifdef HAVE_NETLINK
 		    "n"
 #endif
@@ -382,7 +386,8 @@ int main(int argc, char **argv)
 #else
 		    "  -s,                       Set kernel socket receive buffer size\n"
 #endif /* HAVE_NETLINK */
-		    "  -R, --routing-table       Set kernel routing table\n");
+		    "  -R, --routing-table       Set kernel routing table\n"
+		    "  -p, --preserve_bgp When bgp client is down, preserve routes added by bgp.\n");
 
 	while (1) {
 		int opt = frr_getopt(argc, argv, NULL);
@@ -425,6 +430,9 @@ int main(int argc, char **argv)
 			break;
 		case 'r':
 			retain_mode = 1;
+			break;
+		case 'p':
+			preserve_bgp = 1;
 			break;
 		case 's':
 			rcvbufsize = atoi(optarg);

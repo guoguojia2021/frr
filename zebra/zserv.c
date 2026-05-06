@@ -62,6 +62,9 @@ static bool started_p;
 /* The lock that protects access to zapi client objects */
 static pthread_mutex_t client_mutex;
 
+/* BGP Route preserve mode flag. */
+extern int preserve_bgp;
+
 static struct zserv *find_client_internal(uint8_t proto,
 					  unsigned short instance,
 					  uint32_t session_id);
@@ -623,25 +626,32 @@ static void zserv_client_free(struct zserv *client)
 		close(client->sock);
 
 		if (DYNAMIC_CLIENT_GR_DISABLED(client)) {
-			if (!client->synchronous) {
-				zebra_mpls_client_cleanup_vrf_label(
-					client->proto);
+			if (preserve_bgp && client->proto == ZEBRA_ROUTE_BGP) {
+				zlog_notice(
+					"client %d disconnected. Don't remove %s routes with preserve_bgp enabled",
+					client->sock,
+					zebra_route_string(client->proto));
+			} else {
+				if (!client->synchronous) {
+					zebra_mpls_client_cleanup_vrf_label(
+						client->proto);
 
-				nroutes = rib_score_proto(client->proto,
-							  client->instance);
+					nroutes = rib_score_proto(client->proto,
+								  client->instance);
+				}
+				zlog_notice(
+					"client %d disconnected %lu %s routes removed from the rib",
+					client->sock, nroutes,
+					zebra_route_string(client->proto));
+
+				/* Not worrying about instance for now */
+				if (!client->synchronous)
+					nnhgs = zebra_nhg_score_proto(client->proto);
+				zlog_notice(
+					"client %d disconnected %lu %s nhgs removed from the rib",
+					client->sock, nnhgs,
+					zebra_route_string(client->proto));
 			}
-			zlog_notice(
-				"client %d disconnected %lu %s routes removed from the rib",
-				client->sock, nroutes,
-				zebra_route_string(client->proto));
-
-			/* Not worrying about instance for now */
-			if (!client->synchronous)
-				nnhgs = zebra_nhg_score_proto(client->proto);
-			zlog_notice(
-				"client %d disconnected %lu %s nhgs removed from the rib",
-				client->sock, nnhgs,
-				zebra_route_string(client->proto));
 		}
 		client->sock = -1;
 	}
