@@ -236,6 +236,12 @@ struct zebra_router {
 	uint64_t nexthop_weight_scale_value;
 };
 
+struct pend_list{
+       void *ip4_pending;
+       void *ip6_pending;
+};
+extern struct pend_list pending_list;
+
 #define GRACEFUL_RESTART_TIME 60
 
 extern struct zebra_router zrouter;

@@ -64,10 +64,22 @@ static pthread_mutex_t dplane_mutex;
 static struct event *t_dplane;
 static struct dplane_ctx_list_head rib_dplane_q;
 
+unsigned long ip4_sent_fib_count = 0;
+unsigned long ip4_pending_fib_count = 0;
+unsigned long ip6_sent_fib_count = 0;
+unsigned long ip6_pending_fib_count = 0;
+bool fib_max_alarm_switch = true;
+bool fib_threshold_alarm_switch = true;
+#define ZEBRA_TABLE_FIB_THRESHOLD           0.8
+#define ZEBRA_TABLE_FIB_MAX_ALARM_RESUME    0.6
+
+struct pend_list pending_list = {0};
+
 DEFINE_HOOK(rib_update, (struct route_node * rn, const char *reason),
 	    (rn, reason));
 DEFINE_HOOK(rib_shutdown, (struct route_node * rn), (rn));
 
+extern unsigned long zebra_config_fib_max;
 
 /*
  * Meta Q's specific names
@@ -88,7 +100,7 @@ enum meta_queue_indexes {
 	META_QUEUE_OTHER,
 	META_QUEUE_GR_RUN,
 };
-extern int ZEBRA_TABLE_FIB_MAX;
+extern unsigned long ZEBRA_TABLE_FIB_MAX;
 
 /* Each route type's string and default distance value. */
 static const struct {
@@ -855,6 +867,122 @@ void zebra_rib_evaluate_rn_nexthops(struct route_node *rn, uint32_t seq,
 	}
 }
 
+static void rib_pending_list_del(afi_t afi, rib_dest_t *dest)
+{
+	rib_dest_t *top;
+	if (afi == AFI_IP) {
+		top = pending_list.ip4_pending;
+		if (ip4_pending_fib_count > 0)
+			ip4_pending_fib_count--;
+	}
+	else if (afi == AFI_IP6) {
+		top = pending_list.ip6_pending;
+		if (ip6_pending_fib_count > 0)
+			ip6_pending_fib_count--;
+	}
+	else
+		return;
+
+	if (dest->next)
+		dest->next->prev = dest->prev;
+	if (dest->prev)
+		dest->prev->next = dest->next;
+
+	else if (top == dest){
+		if (afi == AFI_IP)
+			pending_list.ip4_pending = dest->next;
+		else
+			pending_list.ip6_pending = dest->next;
+	} else {
+		if (afi == AFI_IP)
+			pending_list.ip4_pending = top;
+		else
+			pending_list.ip6_pending = top;
+	}
+	dest->prev = NULL;
+	dest->next = NULL;
+}
+
+static void rib_install_ipv6_pending_to_fib(rib_dest_t *dest)
+{
+	if (dest) {
+		if(CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM) && dest->selected_fib) {
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+					zlog_debug("handle pending ip6 rn %p", dest->rnode);
+			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			ip6_sent_fib_count++;
+			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			hook_call(rib_update, dest->rnode, "pending route release to fpm");
+			rib_install_kernel(dest->rnode, dest->selected_fib, NULL);
+		}
+		rib_pending_list_del(AFI_IP6, dest);
+	}
+}
+
+static void rib_install_ipv4_pending_to_fib(rib_dest_t *dest)
+{
+	if (dest) {
+		if(CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM) && dest->selected_fib) {
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+					zlog_debug("handle pending ip4 rn %p", dest->rnode);
+			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			ip4_sent_fib_count++;
+			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			hook_call(rib_update, dest->rnode, "pending route release to fpm");
+			rib_install_kernel(dest->rnode, dest->selected_fib, NULL);
+		}
+		rib_pending_list_del(AFI_IP, dest);
+	}
+}
+
+static void rib_install_pending_to_fib(void)
+{
+	rib_dest_t * top_dest;
+	if (ip4_pending_fib_count > 0) {
+		top_dest = pending_list.ip4_pending;
+		rib_install_ipv4_pending_to_fib(top_dest);
+	}
+	else if (ip6_pending_fib_count > 0) {
+		top_dest = pending_list.ip6_pending;
+		rib_install_ipv6_pending_to_fib(top_dest);
+	}
+	return;
+}
+
+static inline unsigned long fib_total_count(void)
+{
+	unsigned long ip6_sent_count = ip6_sent_fib_count << 1;
+	return ip4_sent_fib_count + ip6_sent_count;
+}
+
+
+static void rib_pending_list_add(afi_t afi, rib_dest_t *dest)
+{
+	rib_dest_t *top;
+	if (afi == AFI_IP) {
+		top = pending_list.ip4_pending;
+		ip4_pending_fib_count++;
+	}
+	else if (afi == AFI_IP6) {
+		top = pending_list.ip6_pending;
+		ip6_pending_fib_count++;
+	}
+	else 
+		return;
+
+	dest->next = top;
+	dest->prev = NULL;
+	if (top)
+		top->prev = dest;
+	if (afi == AFI_IP)
+		pending_list.ip4_pending = dest;
+	else
+		pending_list.ip6_pending = dest;
+}
+
+
+
+
 /*
  * rib_gc_dest
  *
@@ -867,6 +995,7 @@ int rib_gc_dest(struct route_node *rn)
 {
 	rib_dest_t *dest;
 
+	struct rib_table_info *info = srcdest_rnode_table_info(rn);
 	dest = rib_dest_from_rnode(rn);
 	if (!dest)
 		return 0;
@@ -883,6 +1012,9 @@ int rib_gc_dest(struct route_node *rn)
 
 	zebra_rib_evaluate_rn_nexthops(rn, zebra_router_get_next_sequence(),
 				       true);
+
+	if (info && CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM))
+			rib_pending_list_del(info->afi, dest);
 
 	dest->rnode = NULL;
 	rnh_list_fini(&dest->nht);
@@ -904,22 +1036,113 @@ void zebra_rtable_node_cleanup(struct route_table *table,
 	RNODE_FOREACH_RE_SAFE (node, re, next) {
 		rib_unlink(node, re);
 	}
-
+	struct rib_table_info *info = table->info;
 	if (node->info) {
 		rib_dest_t *dest = node->info;
 
 		/* Remove from update queue of FPM module */
 		hook_call(rib_shutdown, node);
 
+		if (info && CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM))
+			rib_pending_list_del(info->afi, dest);
 		rnh_list_fini(&dest->nht);
 		XFREE(MTYPE_RIB_DEST, node->info);
 	}
 }
 
+
+
 static void rib_process_add_fib(struct zebra_vrf *zvrf, struct route_node *rn,
 				struct route_entry *new)
 {
-	hook_call(rib_update, rn, "new route selected");
+	unsigned long totalCount = fib_total_count();
+	rib_dest_t *dest = rib_dest_from_rnode(rn);
+	if (IS_ZEBRA_DEBUG_RIB_DETAILED){
+		char buf[SRCDEST2STR_BUFFER];
+		srcdest_rnode2str(rn, buf, sizeof(buf));
+		zlog_debug("%u:%s: rib_process_add_fib rn %p", zvrf_id(zvrf), buf, rn);
+	}
+	struct rib_table_info *info = srcdest_rnode_table_info(rn);
+	if((info->afi == AFI_IP) && (info->safi == SAFI_UNICAST))
+	{
+		if (totalCount < zebra_config_fib_max)
+		{
+			(ip4_sent_fib_count)++;
+			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			if (fib_total_count() >= ZEBRA_TABLE_FIB_THRESHOLD * zebra_config_fib_max && fib_threshold_alarm_switch)
+			{
+				zlog_warn(
+					"%%MAXPFXEXCEEDTHRESHOLD: The number of prefixes exceeded the threshold. "
+					"(PrefixCount=[%lu], MaxValue=[%lu], Threshold=[%.2f%%])",
+					fib_total_count(),
+					zebra_config_fib_max,
+					ZEBRA_TABLE_FIB_THRESHOLD * 100);
+				fib_threshold_alarm_switch = false;
+			}
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("ip4_sent_fib_count, add: %lu total count: %lu", ip4_sent_fib_count, totalCount);
+			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			hook_call(rib_update, rn, "new route selected");
+		}
+		else
+		{
+			if (ip4_pending_fib_count == 0 && ip6_pending_fib_count == 0 && fib_max_alarm_switch) {
+				zlog_crit(
+					"%%MAXPFXEXCEED:The number of prefixes exceeded the maximum value. (PrefixCount=[%lu], MaxValue=[%lu])",
+					totalCount, 
+					zebra_config_fib_max);
+				fib_max_alarm_switch = false;
+			}
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM)) {
+				rib_pending_list_add(AFI_IP, dest);
+				SET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			}
+		}
+	}
+	else if((info->afi == AFI_IP6) && (info->safi == SAFI_UNICAST))
+	{
+		if (totalCount < zebra_config_fib_max)
+		{
+			(ip6_sent_fib_count)++;
+			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			if (fib_total_count() >= ZEBRA_TABLE_FIB_THRESHOLD * zebra_config_fib_max && fib_threshold_alarm_switch)
+			{
+				zlog_warn(
+					"%%MAXPFXEXCEEDTHRESHOLD: The number of prefixes exceeded the threshold. "
+					"(PrefixCount=[%lu], MaxValue=[%lu], Threshold=[%.2f%%])",
+					fib_total_count(),
+					zebra_config_fib_max,
+					ZEBRA_TABLE_FIB_THRESHOLD * 100);
+				fib_threshold_alarm_switch = false;
+			}
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("ip6_sent_fib_count, add: %lu total count: %lu", ip6_sent_fib_count, totalCount);
+			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			hook_call(rib_update, rn, "new route selected");
+		}
+		else
+		{
+			if (ip4_pending_fib_count == 0 && ip6_pending_fib_count == 0 && fib_max_alarm_switch)
+			{
+				zlog_crit(
+					"%%MAXPFXEXCEED:The number of prefixes exceeded the maximum value. (PrefixCount=[%lu], MaxValue=[%lu])",
+					totalCount, 
+					zebra_config_fib_max);
+				fib_max_alarm_switch = false;
+			}
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM)) {
+				rib_pending_list_add(AFI_IP6, dest);
+				SET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+			}
+		}
+	}
+	else
+	{
+		if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+			zlog_debug("no fib count restriction on afi %d safi %d",(int)(info->afi), (int)(info->safi));
+		UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+		hook_call(rib_update, rn, "new route selected");
+	}
 
 	/* Update real nexthop. This may actually determine if nexthop is active
 	 * or not. */
@@ -968,6 +1191,51 @@ static void rib_process_del_fib(struct zebra_vrf *zvrf, struct route_node *rn,
 		SET_FLAG(old->status, ROUTE_ENTRY_REMOVED);
 	else
 		UNSET_FLAG(old->status, ROUTE_ENTRY_CHANGED);
+
+
+	struct rib_table_info *info = srcdest_rnode_table_info(rn);
+	rib_dest_t *dest = rib_dest_from_rnode(rn);
+	if (!dest)
+		return;
+	if(CHECK_FLAG(dest->flags,RIB_DEST_PENDING_FPM)) {
+		if(info && (info->afi == AFI_IP) && (info->safi == SAFI_UNICAST))
+		{
+			rib_pending_list_del(AFI_IP, dest);
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("deleting pending fib, decrease ip4_pending_fib_count: %lu %lu",ip4_sent_fib_count,ip4_pending_fib_count);
+		}
+		else if (info && (info->afi == AFI_IP6) && (info->safi == SAFI_UNICAST))
+		{
+			rib_pending_list_del(AFI_IP6, dest);
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("deleting pending fib, decrease ip6_pending_fib_count: %lu %lu",ip6_sent_fib_count,ip6_pending_fib_count);
+		}
+		else
+		{
+			zlog_warn("only support RIB_DEST_PENDING_FPM flag on ip4 and ip6 unicast route");
+		}
+		UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
+	}
+	else {
+		if((info->afi == AFI_IP) && (info->safi == SAFI_UNICAST))
+		{
+			if (CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				(ip4_sent_fib_count)--;
+				UNSET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("deleting sent fib, decrease ip4_sent_fib_count: %lu %lu",ip4_sent_fib_count,ip4_pending_fib_count);
+		}
+		else if ((info->afi == AFI_IP6) && (info->safi == SAFI_UNICAST))
+		{
+			if (CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				(ip6_sent_fib_count)--;
+				UNSET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("deleting sent fib, decrease ip6_sent_fib_count: %lu %lu",ip6_sent_fib_count,ip6_pending_fib_count);
+		}
+	}
 }
 
 static void rib_process_update_fib(struct zebra_vrf *zvrf,
@@ -1375,6 +1643,20 @@ static void rib_process(struct route_node *rn)
 	bool selected_changed = new_selected && CHECK_FLAG(new_selected->status,
 							   ROUTE_ENTRY_CHANGED);
 
+	/* Update fib according to selection results */
+	struct route_table * table = srcdest_rnode_table(rn);
+	struct rib_table_info *info = srcdest_rnode_table_info(rn);
+	if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+	{
+		zlog_debug("table:%p, afi: %d, safi: %d",table,(int)(info->afi),(int)(info->safi));
+		if (info->afi == AFI_IP && info->safi == SAFI_UNICAST)
+			zlog_debug("ip4_sent_fib_count: %lu, ip4_pending_fib_count: %lu",ip4_sent_fib_count,ip4_pending_fib_count);
+		else if (info->afi == AFI_IP6 && info->safi == SAFI_UNICAST)
+			zlog_debug("ip6_sent_fib_count: %lu, ip6_pending_fib_count: %lu",ip6_sent_fib_count,ip6_pending_fib_count);
+		else
+			zlog_debug("no fib count restriction on table:%p, afi: %d, safi: %d",table,(int)(info->afi),(int)(info->safi));
+	}
+
 	/* Update SELECTED entry */
 	if (old_selected != new_selected || selected_changed) {
 
@@ -1424,6 +1706,24 @@ static void rib_process(struct route_node *rn)
 		rib_process_add_fib(zvrf, rn, new_fib);
 	else if (old_fib && !RIB_SYSTEM_ROUTE(old_fib))
 		rib_process_del_fib(zvrf, rn, old_fib);
+
+
+	unsigned long totalCount = fib_total_count();
+
+	while(zebra_config_fib_max > totalCount) {
+		if ((zebra_config_fib_max - totalCount == 1) && ip4_pending_fib_count == 0)
+			break;
+		if (ip4_pending_fib_count == 0 && ip6_pending_fib_count == 0)
+			break;
+		rib_install_pending_to_fib();
+		totalCount = fib_total_count();
+		zlog_debug("install pending route to fib total:%lu, ipv4:%lu, ipv6:%lu",
+			totalCount, ip4_pending_fib_count, ip6_pending_fib_count);
+	}
+	if (totalCount < zebra_config_fib_max * ZEBRA_TABLE_FIB_MAX_ALARM_RESUME) {
+		fib_max_alarm_switch = true;
+		fib_threshold_alarm_switch = true;
+	}
 
 	/* Remove all RE entries queued for removal */
 	RNODE_FOREACH_RE_SAFE (rn, re, next) {

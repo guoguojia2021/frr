@@ -69,6 +69,13 @@ struct rnh {
 #define DISTANCE_INFINITY  255
 #define ZEBRA_KERNEL_TABLE_MAX 252 /* support for no more than this rt tables */
 
+/*
+* This flag is set when dest num sent to fpm exceeds threshold:
+* zebra_table_fib_max
+*/
+#define RIB_DEST_PENDING_FPM	(1 << (ZEBRA_MAX_QINDEX + 4))
+#define RIB_DEST_FIB_COUNT     (1 << (ZEBRA_MAX_QINDEX + 5))
+
 PREDECL_LIST(re_list);
 
 struct re_opaque {
@@ -199,6 +206,9 @@ struct meta_queue {
  */
 typedef struct rib_dest_t_ {
 
+	/* For linked list. */
+	struct rib_dest_t_ *next;
+	struct rib_dest_t_ *prev;
 	/*
 	 * Back pointer to the route node for this destination. This helps
 	 * us get to the prefix that this structure is for.

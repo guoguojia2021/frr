@@ -81,6 +81,13 @@ static void show_nexthop_detail_helper(struct vty *vty,
 				       const struct nexthop *nexthop,
 				       bool is_backup);
 
+extern unsigned long zebra_config_fib_max;
+extern unsigned long ZEBRA_TABLE_FIB_MAX;
+extern unsigned long ip4_sent_fib_count;
+extern unsigned long ip4_pending_fib_count;
+extern unsigned long ip6_sent_fib_count;
+extern unsigned long ip6_pending_fib_count;
+
 static void show_ip_route_dump_vty(struct vty *vty, struct route_table *table, afi_t afi,
 				   safi_t safi);
 static void show_ip_route_nht_dump(struct vty *vty,
@@ -3663,6 +3670,8 @@ DEFPY (zebra_nexthop_group_keep,
 
 static int config_write_protocol(struct vty *vty)
 {
+	if (zebra_config_fib_max != ZEBRA_TABLE_FIB_MAX)
+		vty_out(vty, "fib route limit %lu\n", zebra_config_fib_max);
 	if (zrouter.allow_delete)
 		vty_out(vty, "allow-external-route-update\n");
 
@@ -4159,6 +4168,43 @@ DEFUN_HIDDEN(no_zebra_kernel_netlink_batch_tx_buf,
 	return CMD_SUCCESS;
 }
 
+
+DEFPY (set_fib_count,
+       set_fib_count_cmd,
+       "fib route limit (0-4194304)$count",
+       "Forwarding information base\n"
+       "Routing table\n"
+       "The limit count of fib\n"
+       "Set fib size\n")
+{
+	if (count <= 0 || count > 4194304) {
+		vty_out(vty, "%% The limit count  %ld is invalid \n", count);
+		return CMD_SUCCESS;
+	}
+	zebra_config_fib_max = count;
+	return CMD_SUCCESS;
+}
+
+DEFUN (show_fib_route_statistics,
+       show_fib_route_statistics_cmd,
+       "show fib route statistics",
+       SHOW_STR
+       "IP FIB table\n"
+       "The Zebra Router Information\n"
+       "Statistcs\n")
+{
+	vty_out(vty, "-------- fib statistics --------\n");
+	vty_out(vty, "\n%-40s %10s\n\n", "Type", "Total");
+	vty_out(vty, "%-40s %10lu\n", "The max fib route", ZEBRA_TABLE_FIB_MAX);
+	vty_out(vty, "%-40s %10lu\n", "User config fib number", zebra_config_fib_max);
+	vty_out(vty, "%-40s %10lu\n", "IP4 sent fib count", ip4_sent_fib_count);
+	vty_out(vty, "%-40s %10lu\n", "IP4 pending fib count", ip4_pending_fib_count);
+	vty_out(vty, "%-40s %10lu\n", "IP6 sent fib count", ip6_sent_fib_count);
+	vty_out(vty, "%-40s %10lu\n", "IP6 pending fib count", ip6_pending_fib_count);
+	vty_out(vty, "%-40s %10lu\n", "The total fib count", ip4_sent_fib_count + ip6_sent_fib_count * 2);
+	return CMD_SUCCESS;
+}
+
 DEFPY (zebra_protodown_bit,
        zebra_protodown_bit_cmd,
        "zebra protodown reason-bit (0-31)$bit",
@@ -4209,6 +4255,31 @@ DEFUN(zebra_on_rib_process_script, zebra_on_rib_process_script_cmd,
 }
 
 #endif /* HAVE_SCRIPTING */
+
+
+DEFUN (show_pending_list,
+       show_pending_list_cmd,
+       "show pending list",
+       SHOW_STR
+       "Pending route\n"
+       "List\n")
+{
+	rib_dest_t *top;
+	vty_out(vty, "-------- IPv4 pending list --------\n");
+		top = pending_list.ip4_pending;
+	while(top) {
+		vty_out(vty, "%pRN:\n", top->rnode);
+		top = top->next;
+	}
+
+	vty_out(vty, "-------- IPv6 pending list --------\n");
+		top = pending_list.ip6_pending;
+	while(top) {
+		vty_out(vty, "%pRN:\n", top->rnode);
+		top = top->next;
+	}
+	return CMD_SUCCESS;
+}
 
 /* IP node for static routes. */
 static int zebra_ip_config(struct vty *vty);
@@ -4351,4 +4422,7 @@ void zebra_vty_init(void)
 #endif /* HAVE_SCRIPTING */
 
 	install_element(VIEW_NODE, &zebra_show_routing_tables_summary_cmd);
+	install_element(VIEW_NODE, &show_pending_list_cmd);
+	install_element(CONFIG_NODE, &set_fib_count_cmd);
+	install_element(VIEW_NODE, &show_fib_route_statistics_cmd);
 }

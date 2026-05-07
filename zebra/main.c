@@ -75,6 +75,8 @@ int allow_delete = 0;
 
 int graceful_restart;
 
+unsigned long zebra_config_fib_max = 0;
+
 int ZEBRA_TABLE_FIB_MAX = 51200;
 
 bool v6_rr_semantics = false;
@@ -102,7 +104,7 @@ const struct option longopts[] = {
 	{ "retain", no_argument, NULL, 'r' },
 	{ "asic-offload", optional_argument, NULL, OPTION_ASIC_OFFLOAD },
 	{ "v6-with-v4-nexthops", no_argument, NULL, OPTION_V6_WITH_V4_NEXTHOP },
-	{"large_fib", no_argument, NULL, 'L'},
+	{"large_fib", required_argument, NULL, 'L'},
 	{"graceful_restart", required_argument, NULL, 'K'},
 #ifdef HAVE_NETLINK
 	{ "vrfwnetns", no_argument, NULL, 'n' },
@@ -377,7 +379,7 @@ int main(int argc, char **argv)
 
 	frr_preinit(&zebra_di, argc, argv);
 
-	frr_opt_add("bLaz:e:rK:s:R:p"
+	frr_opt_add("bL:az:e:rK:s:R:p"
 #ifdef HAVE_NETLINK
 		    "n"
 #endif
@@ -391,7 +393,7 @@ int main(int argc, char **argv)
 		    "  -A, --asic-offload        FRR is interacting with an asic underneath the linux kernel\n"
 		    "      --v6-with-v4-nexthops Underlying dataplane supports v6 routes with v4 nexthops\n"
 
-			"  -L, --large_fib          Set the max fib size to 128K, which is 50K by default\n"
+			"  -L, --large_fib          Set the max fib size, which is 50K by default\n"
 			"  -K, --graceful_restart   Graceful restart at the kernel level, timer in seconds for expiration\n"
 #ifdef HAVE_NETLINK
 		    "  -s, --nl-bufsize          Set netlink receive buffer size\n"
@@ -449,7 +451,7 @@ int main(int argc, char **argv)
 			graceful_restart = atoi(optarg);
 			break;
 		case 'L':
-			ZEBRA_TABLE_FIB_MAX = 131072;
+			ZEBRA_TABLE_FIB_MAX = (unsigned long)atoi(optarg);
 			break;
 		case 'p':
 			preserve_bgp = 1;
