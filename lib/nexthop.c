@@ -1361,6 +1361,7 @@ void nexthop_json_helper(json_object *json_nexthop,
 	}
 }
 
+#if 0
 /*
  * Helper for nexthop output
  */
@@ -1502,3 +1503,4 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 			vty_out(vty, ",%d", nexthop->backup_idx[i]);
 	}
 }
+#endif

@@ -10,6 +10,7 @@
 #include <zebra.h>
 #include "prefix.h"
 #include "json.h"
+#include "vrf.h"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -112,6 +113,7 @@ struct seg6local_context {
 	uint8_t node_len;
 	uint8_t function_len;
 	uint8_t argument_len;
+	char vrfName[VRF_ALIASNAMESIZ + 1];
 };
 
 struct srv6_locator {
