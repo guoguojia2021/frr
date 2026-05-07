@@ -1318,7 +1318,7 @@ void show_route_nexthop_helper(struct vty *vty, const struct route_node *rn,
 	else
 		rn_family = AF_UNSPEC;
 
-	nexthop_vty_helper(vty, nexthop, display_vrfid, rn_family);
+	nexthop_vty_helper(vty, re, nexthop, display_vrfid, rn_family);
 }
 
 static void print_rnh(struct route_node *rn, struct vty *vty, json_object *json)

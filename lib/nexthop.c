@@ -1364,7 +1364,7 @@ void nexthop_json_helper(json_object *json_nexthop,
 /*
  * Helper for nexthop output
  */
-void nexthop_vty_helper(struct vty *vty, const struct nexthop *nexthop,
+void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const struct nexthop *nexthop,
 			bool display_vrfid, uint8_t rn_family)
 {
 	char buf[MPLS_LABEL_STRLEN];
@@ -1393,6 +1393,11 @@ void nexthop_vty_helper(struct vty *vty, const struct nexthop *nexthop,
 		break;
 
 	case NEXTHOP_TYPE_IFINDEX:
+		if (re && nexthop->nh_srv6
+			&& CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE)) {
+			vty_out(vty, " is directly connected, %s", nexthop->nh_srv6->seg6local_ctx.vrfName);
+			break;
+		}
 		vty_out(vty, " is directly connected, %s",
 			ifindex2ifname(nexthop->ifindex, nexthop->vrf_id));
 		break;
