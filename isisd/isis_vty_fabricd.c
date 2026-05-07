@@ -302,6 +302,7 @@ DEFUN (isis_bfd,
 		return CMD_SUCCESS;
 
 	circuit->bfd_config.enabled = true;
+	circuit->bfd_config.mode = ISIS_BFD_MODE_STANDARD;
 	isis_bfd_circuit_cmd(circuit);
 
 	return CMD_SUCCESS;
@@ -324,6 +325,7 @@ DEFUN (no_isis_bfd,
 		return CMD_SUCCESS;
 
 	circuit->bfd_config.enabled = false;
+	circuit->bfd_config.mode = ISIS_BFD_MODE_DISABLED;
 	isis_bfd_circuit_cmd(circuit);
 
 	return CMD_SUCCESS;

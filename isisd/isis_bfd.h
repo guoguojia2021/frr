@@ -12,5 +12,11 @@ struct event_loop;
 void isis_bfd_circuit_cmd(struct isis_circuit *circuit);
 void isis_bfd_init(struct event_loop *tm);
 
+/* RFC 6213: BFD mode helpers */
+struct isis_adjacency;
+void isis_bfd_adj_establish(struct isis_adjacency *adj);
+bool isis_bfd_adj_blocked(struct isis_adjacency *adj);
+void isis_bfd_recompute_negotiated_mode(struct isis_adjacency *adj);
+
 #endif
 

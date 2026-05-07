@@ -98,6 +98,11 @@ struct isis_adjacency {
 	struct listnode *snmp_list_node;
 
 	struct list *srv6_endx_sids; /* SRv6 End.X SIDs. */
+
+	/* BFD strict check - RFC 6213 */
+	bool bfd_enabled_received; /* Neighbor has BFD-enabled TLV */
+	bool bfd_strict_blocked;    /* Adjacency blocked by BFD strict check */
+	enum isis_bfd_mode bfd_negotiated_mode; /* Negotiated BFD mode with neighbor */
 };
 
 struct isis_threeway_adj;

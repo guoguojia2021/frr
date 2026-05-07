@@ -271,6 +271,30 @@ void isis_adj_process_threeway(struct isis_adjacency **padj,
 		return;
 	}
 
+	/* RFC 6213: BFD strict mode handling
+	 * In strict BFD mode, start the BFD session as early as
+	 * possible (before the adjacency UP check) so that BFD
+	 * can begin establishing. Then check whether BFD session
+	 * is UP before allowing the adjacency to transition.
+	 */
+	isis_bfd_adj_establish(adj);
+
+	if (isis_bfd_adj_blocked(adj)) {
+		const char *bfd_reason = "";
+		if (!adj->bfd_session)
+			bfd_reason = "BFD session not yet created";
+		else if (bfd_sess_status(adj->bfd_session) != BSS_UP)
+			bfd_reason = "BFD session not UP";
+		else if (adj->bfd_strict_blocked)
+			bfd_reason = "BFD strict-blocked after session down";
+		if (IS_DEBUG_BFD)
+			zlog_debug(
+				"ISIS-Adj (%s): Strict BFD mode blocking adjacency UP for neighbor %s (%s)",
+				circuit->area->area_tag, isis_adj_name(adj),
+				bfd_reason);
+		return;
+	}
+
 	if (next_tw_state == ISIS_THREEWAY_UP) {
 		if (adj->adj_state != ISIS_ADJ_UP) {
 			isis_adj_state_change(padj, ISIS_ADJ_UP, NULL);

@@ -3978,6 +3978,35 @@ int lib_interface_isis_bfd_monitoring_enabled_modify(
 
 
 /*
+ * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/mode
+ */
+int lib_interface_isis_bfd_monitoring_mode_modify(
+	struct nb_cb_modify_args *args)
+{
+	struct isis_circuit *circuit;
+	const char *mode_str;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	circuit = nb_running_get_entry(args->dnode, NULL, true);
+	mode_str = yang_dnode_get_string(args->dnode, NULL);
+
+	if (strcmp(mode_str, "strict") == 0) {
+		circuit->bfd_config.mode = ISIS_BFD_MODE_STRICT;
+		circuit->bfd_config.enabled = true;
+	} else if (strcmp(mode_str, "standard") == 0) {
+		circuit->bfd_config.mode = ISIS_BFD_MODE_STANDARD;
+		circuit->bfd_config.enabled = true;
+	} else {
+		circuit->bfd_config.mode = ISIS_BFD_MODE_DISABLED;
+		circuit->bfd_config.enabled = false;
+	}
+
+	return NB_OK;
+}
+
+/*
  * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/detection-multiplier
  */
 int lib_interface_isis_bfd_monitoring_multiplier_modify(

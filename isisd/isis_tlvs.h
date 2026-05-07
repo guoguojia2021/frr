@@ -415,6 +415,9 @@ struct isis_tlvs {
 	struct isis_router_cap *router_cap;
 	struct isis_spine_leaf *spine_leaf;
 	struct isis_mt_item_list srv6_locator;
+	/* BFD-enabled flags for RFC 6213 */
+	bool bfd_enabled_ipv4; /* BFD enabled for IPv4 */
+	bool bfd_enabled_ipv6; /* BFD enabled for IPv6 */
 };
 
 enum isis_tlv_context {
@@ -469,6 +472,7 @@ enum isis_tlv_type {
 	ISIS_TLV_EXTENDED_IP_REACH = 135,
 	ISIS_TLV_DYNAMIC_HOSTNAME = 137,
 	ISIS_TLV_TE_ROUTER_ID_IPV6 = 140,
+	ISIS_TLV_BFD_ENABLED = 148,
 	ISIS_TLV_SPINE_LEAF_EXT = 150,
 	ISIS_TLV_MT_REACH = 222,
 	ISIS_TLV_MT_ROUTER_INFO = 229,
@@ -875,6 +879,10 @@ void isis_tlvs_add_spine_leaf(struct isis_tlvs *tlvs, uint8_t tier,
 
 struct isis_mt_router_info *
 isis_tlvs_lookup_mt_router_info(struct isis_tlvs *tlvs, uint16_t mtid);
+
+/* BFD-enabled TLV functions for RFC 6213 */
+void isis_tlvs_set_bfd_enabled(struct isis_tlvs *tlvs, bool ipv4, bool ipv6);
+
 
 void isis_tlvs_set_purge_originator(struct isis_tlvs *tlvs,
 				    const uint8_t *generator,

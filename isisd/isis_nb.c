@@ -1006,6 +1006,12 @@ const struct frr_yang_module_info frr_isisd_info = {
 			}
 		},
 		{
+			.xpath = "/frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/mode",
+			.cbs = {
+				.modify = lib_interface_isis_bfd_monitoring_mode_modify,
+			}
+		},
+		{
 			.xpath = "/frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring/detection-multiplier",
 			.cbs = {
 				.modify = lib_interface_isis_bfd_monitoring_multiplier_modify,

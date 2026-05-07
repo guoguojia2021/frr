@@ -566,6 +566,25 @@ module frr-isisd {
         description
           "Monitor IS-IS peers on this circuit.";
       }
+      leaf mode {
+        type enumeration {
+          enum "disabled" {
+            description "BFD is not enabled";
+            value 0;
+          }
+          enum "standard" {
+            description "Standard BFD mode";
+            value 1;
+          }
+          enum "strict" {
+            description "Strict BFD mode (RFC 6213)";
+            value 2;
+          }
+        }
+        default "disabled";
+        description
+          "BFD mode for this circuit.";
+      }
       leaf profile {
         type string;
         description

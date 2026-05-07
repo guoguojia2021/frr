@@ -239,8 +239,67 @@ DEFPY_YANG(isis_bfd,
 		return CMD_SUCCESS;
 	}
 
-	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/enabled",
-			      NB_OP_MODIFY, no ? "false" : "true");
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/mode",
+			      NB_OP_MODIFY, no ? "disabled" : "standard");
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+/*
+ * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring
+ */
+DEFPY_YANG(isis_bfd_strict_mode,
+      isis_bfd_strict_mode_cmd,
+      "[no] isis bfd strict-mode",
+      NO_STR PROTO_HELP
+      "Enable BFD support\n"
+      "Enable BFD strict mode per RFC 6213\n")
+{
+	const struct lyd_node *dnode;
+
+	dnode = yang_dnode_getf(vty->candidate_config->dnode,
+				"%s/frr-isisd:isis", VTY_CURR_XPATH);
+	if (dnode == NULL) {
+		vty_out(vty, "ISIS is not enabled on this circuit\n");
+		return CMD_SUCCESS;
+	}
+
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/mode",
+			      NB_OP_MODIFY, no ? "disabled" : "strict");
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+/*
+ * XPath: /frr-interface:lib/interface/frr-isisd:isis/bfd-monitoring
+ */
+DEFPY_YANG(isis_bfd_strict_mode_param,
+      isis_bfd_strict_mode_param_cmd,
+      "[no] isis bfd strict-mode (2-255)$mul (50-60000)$rx (50-60000)$tx",
+      NO_STR PROTO_HELP
+      "Enable BFD support\n"
+      "Enable BFD strict mode per RFC 6213\n"
+      "Detect Multiplier\n"
+      "Required min receive interval\n"
+      "Desired min transmit interval\n")
+{
+	const struct lyd_node *dnode;
+
+	dnode = yang_dnode_getf(vty->candidate_config->dnode,
+				"%s/frr-isisd:isis", VTY_CURR_XPATH);
+	if (dnode == NULL) {
+		vty_out(vty, "ISIS is not enabled on this circuit\n");
+		return CMD_SUCCESS;
+	}
+
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/mode",
+			      NB_OP_MODIFY, no ? "disabled" : "strict");
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/detection-multiplier",
+			      NB_OP_MODIFY, mul_str);
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/required-receive-interval",
+			      NB_OP_MODIFY, rx_str);
+	nb_cli_enqueue_change(vty, "./frr-isisd:isis/bfd-monitoring/desired-transmission-interval",
+			      NB_OP_MODIFY, tx_str);
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -330,6 +389,11 @@ void cli_show_ip_isis_bfd_monitoring(struct vty *vty,
 			vty_out(vty, " %u", desired_tx);
 		}
 		vty_out(vty, "\n");
+	}
+	if (yang_dnode_exists(dnode, "mode")) {
+		const char *mode = yang_dnode_get_string(dnode, "mode");
+		if (strcmp(mode, "strict") == 0)
+			vty_out(vty, " isis bfd strict-mode\n");
 	}
 	if (yang_dnode_exists(dnode, "profile"))
 		vty_out(vty, " isis bfd profile %s\n",
