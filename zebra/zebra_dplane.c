@@ -7635,13 +7635,13 @@ static void dplane_thread_loop(struct event *event)
 	 * to reduce the number of lock/unlock cycles
 	 */
 	/* Call through to zebra main */
-	if (!dplane_ctx_list_empty(&error_list))
+	if (dplane_ctx_list_count(&error_list) != 0)
 		(zdplane_info.dg_results_cb)(&error_list);
 
 	dplane_ctx_list_init(&error_list);
 
 	/* Call through to zebra main */
-	if (!dplane_ctx_list_empty(&work_list))
+	if (dplane_ctx_list_count(&work_list) != 0)
 		(zdplane_info.dg_results_cb)(&work_list);
 
 	dplane_ctx_list_init(&work_list);
