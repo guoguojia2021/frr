@@ -1545,7 +1545,7 @@ void bgp_nht_register_nexthops(struct bgp *bgp)
 
 		frr_each (bgp_nexthop_cache, &bgp->import_check_table[afi],
 			  bic) {
-			register_zebra_rnh(bic, 1);
+			register_zebra_rnh(bic);
 		}
 	}
 
@@ -1558,14 +1558,15 @@ void bgp_nht_register_nexthops(struct bgp *bgp)
 		}
 	}
 
-	for (afi_t afi = AFI_IP; afi < AFI_MAX; afi++) {
-		struct bgp_nexthop_cache *bnc;
+	// XXX TODO
+	// for (afi_t afi = AFI_IP; afi < AFI_MAX; afi++) {
+	// 	struct bgp_nexthop_cache *bnc;
 
-		frr_each (bgp_nexthop_cache, &bgp->condition_track_table[afi],
-			  bnc) {
-			register_zebra_rnh(bnc);
-		}
-	}
+	// 	frr_each (bgp_nexthop_cache, &bgp->condition_track_table[afi],
+	// 		  bnc) {
+	// 		register_zebra_rnh(bnc);
+	// 	}
+	// }
 }
 
 void bgp_nht_reg_enhe_cap_intfs(struct peer *peer)
