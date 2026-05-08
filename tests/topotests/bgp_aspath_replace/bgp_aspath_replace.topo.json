@@ -1,0 +1,16 @@
+{
+    "r1": {
+        "links": {
+            "r1-link0": {"type": "stub", "ipv4": "10.0.0.1/24"}
+        }
+    },
+    "r2": {
+        "links": {
+            "r2-link0": {"type": "stub", "ipv4": "10.0.0.2/24"}
+        }
+    },
+    "s1": {
+        "type": "switch",
+        "links": ["r1-link0", "r2-link0"]
+    }
+}
