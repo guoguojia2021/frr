@@ -242,9 +242,12 @@ static void show_nexthop_detail_helper(struct vty *vty,
 		break;
 
 	case NEXTHOP_TYPE_IFINDEX:
-		vty_out(vty, " directly connected, %s",
-			ifindex2ifname(nexthop->ifindex,
-				       nexthop->vrf_id));
+		if (CHECK_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT))
+			vty_out(vty, " directly connected, %s", VRF_DEFAULT_NAME);
+		else
+			vty_out(vty, " directly connected, %s",
+				ifindex2ifname(nexthop->ifindex,
+					       nexthop->vrf_id));
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		vty_out(vty, " unreachable");

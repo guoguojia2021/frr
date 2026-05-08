@@ -1349,6 +1349,10 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 			vty_out(vty, " is directly connected, %s", nexthop->nh_srv6->seg6local_ctx.vrfName);
 			break;
 		}
+		if (CHECK_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT)) {
+			vty_out(vty, " is directly connected, %s", VRF_DEFAULT_NAME);
+			break;
+		}
 		vty_out(vty, " is directly connected, %s",
 			ifindex2ifname(nexthop->ifindex, nexthop->vrf_id));
 		break;
