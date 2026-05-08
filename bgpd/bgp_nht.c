@@ -33,6 +33,7 @@
 #include "bgpd/bgp_rd.h"
 #include "bgpd/bgp_mplsvpn.h"
 #include "bgpd/bgp_ecommunity.h"
+#include "bgpd/bgp_trace.h"
 
 extern struct zclient *zclient;
 
@@ -943,6 +944,14 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 	bgp = (struct bgp *)vrf->info;
 	afi = family2afi(match->family);
 	tree = &bgp->nexthop_cache_table[afi];
+
+	{
+		char match_buf[PREFIX_STRLEN];
+		prefix2str(match, match_buf, sizeof(match_buf));
+		frrtrace(5, frr_bgp, bgp_zebra_nh_update,
+			 vrf_id, match_buf, nhr.nexthop_num,
+			 nhr.metric, nhr.srte_color);
+	}
 
 	bnc_nhc = bnc_find(tree, match, nhr->srte_color, 0);
 	if (bnc_nhc)

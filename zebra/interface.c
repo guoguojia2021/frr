@@ -35,6 +35,7 @@
 #include "zebra/zebra_vxlan.h"
 #include "zebra/zebra_errors.h"
 #include "zebra/zebra_evpn_mh.h"
+#include "zebra/zebra_trace.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZINFO, "Zebra Interface Information");
 
@@ -919,6 +920,10 @@ void if_up(struct interface *ifp, bool install_connected)
 	zif->up_count++;
 	frr_timestamp(2, zif->up_last, sizeof(zif->up_last));
 
+	frrtrace(4, frr_zebra, zebra_if_up,
+		ifp->vrf->vrf_id, ifp->name,
+		(uint32_t)ifp->ifindex, (uint32_t)ifp->flags);
+
 	/* Notify the protocol daemons. */
 	if (ifp->ptm_enable && (ifp->ptm_status == ZEBRA_PTM_STATUS_DOWN)) {
 		flog_warn(EC_ZEBRA_PTM_NOT_READY,
@@ -986,6 +991,10 @@ void if_down(struct interface *ifp)
 	zif = ifp->info;
 	zif->down_count++;
 	frr_timestamp(2, zif->down_last, sizeof(zif->down_last));
+
+	frrtrace(4, frr_zebra, zebra_if_down,
+		ifp->vrf->vrf_id, ifp->name,
+		(uint32_t)ifp->ifindex, (uint32_t)ifp->flags);
 
 	if_down_nhg_dependents(ifp);
 
@@ -1252,6 +1261,19 @@ static void zebra_if_addr_update_ctx(struct zebra_dplane_ctx *ctx,
 		label = NULL;
 
 	metric = dplane_ctx_get_intf_metric(ctx);
+
+	// todo
+	// {
+	// 	char addr_buf[INET6_ADDRSTRLEN];
+	// 	if (addr)
+	// 		inet_ntop(ifa->ifa_family, addr, addr_buf, sizeof(addr_buf));
+	// 	else
+	// 		snprintf(addr_buf, sizeof(addr_buf), "(null)");
+	// 	frrtrace(5, frr_zebra, zebra_netlink_addr_change,
+	// 		 ns_id, ifp->name, addr_buf,
+	// 		 (uint32_t)ifa->ifa_prefixlen,
+	// 		 (h->nlmsg_type == RTM_NEWADDR));
+	// }
 
 	/* Register interface address to the interface. */
 	if (addr->family == AF_INET) {

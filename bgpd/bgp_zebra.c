@@ -221,7 +221,9 @@ static int bgp_ifp_up(struct interface *ifp)
 	was_up = if_is_operative(ifp);
 
 	bgp_mac_add_mac_entry(ifp);
-
+    
+	frrtrace(2, frr_bgp, bgp_zebra_intf_up, ifp->vrf->vrf_id, ifp->name);
+	
 	if (BGP_DEBUG(zebra, ZEBRA))
 		zlog_debug("Rx Intf up VRF %s IF %s%s", ifp->vrf->name,
 			   ifp->name,
@@ -263,6 +265,8 @@ static int bgp_ifp_down(struct interface *ifp)
 	bgp = ifp->vrf->info;
 
 	bgp_mac_del_mac_entry(ifp);
+
+	frrtrace(2, frr_bgp, bgp_zebra_intf_down, ifp->vrf->vrf_id, ifp->name);
 
 	if (BGP_DEBUG(zebra, ZEBRA))
 		zlog_debug("Rx Intf down VRF %s IF %s", ifp->vrf->name,
@@ -323,6 +327,13 @@ static int bgp_interface_address_add(ZAPI_CALLBACK_ARGS)
 
 	if (ifc == NULL)
 		return 0;
+
+	{
+		char addr_buf[PREFIX_STRLEN];
+		prefix2str(ifc->address, addr_buf, sizeof(addr_buf));
+		frrtrace(3, frr_bgp, bgp_zebra_addr_add,
+			 vrf_id, ifc->ifp->name, addr_buf);
+	}
 
 	if (bgp_debug_zebra(ifc->address))
 		zlog_debug("Rx Intf address add VRF %s IF %s addr %pFX",
@@ -1657,6 +1668,13 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 			   __func__, p, (allow_recursion ? "" : "NOT "));
 	}
 
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(6, frr_bgp, bgp_zebra_announce_actual,
+				bgp->vrf_id, pfx_buf, api.nexthop_num,
+				api.distance, api.metric, is_add);
+	}
 	return zclient_route_send(ZEBRA_ROUTE_ADD, zclient, &api);
 }
 
@@ -1748,6 +1766,12 @@ enum zclient_send_status bgp_zebra_withdraw_actual(struct bgp_dest *dest,
 	if (info->attr->rmap_table_id) {
 		SET_FLAG(api.message, ZAPI_MESSAGE_TABLEID);
 		api.tableid = info->attr->rmap_table_id;
+	}
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(2, frr_bgp, bgp_zebra_withdraw_actual,
+				bgp->vrf_id, pfx_buf);
 	}
 
 	if (bgp_debug_zebra(p))
@@ -3912,6 +3936,13 @@ static int bgp_zebra_process_srv6_locator_delete(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+static int bgp_zebra_opaque_msg_handler(ZAPI_CALLBACK_ARGS)
+{
+	return 0;
+}
+
+
+
 static zclient_handler *const bgp_handlers[] = {
 	[ZEBRA_ROUTER_ID_UPDATE] = bgp_router_id_update,
 	[ZEBRA_INTERFACE_ADDRESS_ADD] = bgp_interface_address_add,
@@ -3943,6 +3974,7 @@ static zclient_handler *const bgp_handlers[] = {
 	[ZEBRA_SRV6_MANAGER_GET_LOCATOR_CHUNK] =
 		bgp_zebra_process_srv6_locator_chunk,
 	[ZEBRA_SRV6_SID_NOTIFY] = bgp_zebra_srv6_sid_notify,
+	[ZEBRA_OPAQUE_MESSAGE] = bgp_zebra_opaque_msg_handler,
 };
 
 static int bgp_if_new_hook(struct interface *ifp)
@@ -4324,7 +4356,14 @@ void bgp_zebra_announce_default(struct bgp *bgp, struct nexthop *nh,
 		api_nh->type = NEXTHOP_TYPE_IFINDEX;
 		api_nh->ifindex = ifp->ifindex;
 	}
-
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(&p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(6, frr_bgp, bgp_zebra_announce_default,
+				bgp->vrf_id, pfx_buf, api.nexthop_num,
+				api.distance, api.metric, is_add);
+	}
+	
 	zclient_route_send(announce ? ZEBRA_ROUTE_ADD : ZEBRA_ROUTE_DELETE,
 			   zclient, &api);
 }

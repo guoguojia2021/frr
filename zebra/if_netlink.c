@@ -1317,6 +1317,11 @@ int netlink_link_change(struct nlmsghdr *h, ns_id_t ns_id, int startup)
 		return -1;
 	}
 
+	frrtrace(5, frr_zebra, zebra_netlink_link_change,
+		 ns_id, name, (uint32_t)ifi->ifi_index,
+		 (uint32_t)ifi->ifi_flags,
+		 (h->nlmsg_type == RTM_NEWLINK));
+
 	if (tb[IFLA_LINKINFO]) {
 		netlink_parse_rtattr_nested(linkinfo, IFLA_INFO_MAX,
 					    tb[IFLA_LINKINFO]);

@@ -1213,6 +1213,16 @@ static int netlink_route_change_read_unicast_internal(struct nlmsghdr *h,
 			distance);
 	}
 
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(&p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(6, frr_zebra, zebra_netlink_route_change,
+			 vrf_id, pfx_buf,
+			 nl_rtproto_to_str(rtm->rtm_protocol),
+			 (uint32_t)metric, (uint32_t)distance,
+			 (h->nlmsg_type == RTM_NEWROUTE));
+	}
+
 	if (h->nlmsg_type == RTM_NEWROUTE) {
 		struct route_entry *re;
 		struct nexthop_group *ng = NULL;
@@ -3670,6 +3680,9 @@ int netlink_nexthop_change(struct nlmsghdr *h, ns_id_t ns_id, int startup)
 			   nl_msg_type_to_str(h->nlmsg_type), id,
 			   nl_family_to_str(family), ns_id);
 
+	frrtrace(4, frr_zebra, zebra_netlink_nexthop_change,
+		 vrf_id, id, nl_family_to_str(family),
+		 (h->nlmsg_type == RTM_NEWNEXTHOP));
 
 	if (h->nlmsg_type == RTM_NEWNEXTHOP) {
 		struct nhg_resilience nhgr = {};

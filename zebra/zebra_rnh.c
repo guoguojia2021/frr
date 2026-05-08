@@ -34,6 +34,7 @@
 #include "zebra/zebra_srte.h"
 #include "zebra/interface.h"
 #include "zebra/zebra_errors.h"
+#include "zebra/zebra_trace.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, RNH, "Nexthop tracking object");
 
@@ -1150,8 +1151,8 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 {
 	struct stream *s = NULL;
 	struct route_entry *re;
-	unsigned long nump;
-	uint16_t num;
+	unsigned long nump = 0;
+	uint16_t num = 0;
 	struct nexthop *nh;
 	struct route_node *rn;
 	int ret;
@@ -1261,11 +1262,21 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 	stream_putw_at(s, 0, stream_get_endp(s));
 
 	client->nh_last_upd_time = monotime(NULL);
+	
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(&rn->p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(5, frr_zebra, zebra_nht_send_update,
+			 vrf_id, pfx_buf,
+			 zebra_route_string(client->proto),
+			 (uint32_t)num,
+			 re ? re->metric : 0);
+	}
 
 	if (IS_ZEBRA_DEBUG_NHT_DETAILED)
 	{
 		struct prefix *dp = &rnh->node->p;
-		zlog_debug("%s: (%pFX) re %p, num %d <nump %d>",__func__, dp, re, num, nump);
+		zlog_debug("%s: (%pFX) re %p, num %u <nump %lu>",__func__, dp, re, num, nump);
 	}
 
 	return zserv_send_message(client, s);

@@ -49,6 +49,7 @@
 #include "zebra/zebra_dplane.h"
 #include "zebra/zebra_evpn_mh.h"
 #include "zebra/zebra_script.h"
+#include "zebra/zebra_trace.h"
 
 DEFINE_MGROUP(ZEBRA, "zebra");
 
@@ -594,9 +595,19 @@ void rib_install_kernel(struct route_node *rn, struct route_entry *re,
 	struct rib_table_info *info = srcdest_rnode_table_info(rn);
 	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(re->vrf_id);
 	enum zebra_dplane_result ret;
+	const struct prefix *p, *src_p;
 
 	rib_dest_t *dest = rib_dest_from_rnode(rn);
 
+	srcdest_rnode_prefixes(rn, &p, &src_p);
+	{
+		char pfx_buf[PREFIX_STRLEN];
+		prefix2str(p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(4, frr_zebra, zebra_rib_install_kernel,
+			 re->vrf_id, pfx_buf,
+			 zebra_route_string(re->type),
+			 (old != NULL));
+	}
 	/*
 	 * Install the resolved nexthop object first.
 	 */
@@ -665,6 +676,15 @@ void rib_uninstall_kernel(struct route_node *rn, struct route_entry *re)
 {
 	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(re->vrf_id);
 
+	{
+		const struct prefix *p, *src_p;
+		char pfx_buf[PREFIX_STRLEN];
+		srcdest_rnode_prefixes(rn, &p, &src_p);
+		prefix2str(p, pfx_buf, sizeof(pfx_buf));
+		frrtrace(3, frr_zebra, zebra_rib_uninstall_kernel,
+			 re->vrf_id, pfx_buf,
+			 zebra_route_string(re->type));
+	}
 	/*
 	 * Make sure we update the FPM any time we send new information to
 	 * the dataplane.
