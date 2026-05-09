@@ -110,6 +110,10 @@ extern int ls_node_id_same(struct ls_node_id i1, struct ls_node_id i2);
 #define LS_NODE_MSD		0x0100
 #define LS_NODE_SRV6		0x0200
 #define LS_NODE_ISIS_AREA_ID	0x0400
+#define LS_NODE_MT_IDS		0x0800
+
+/* Maximum number of MT-IDs per node (matches BGP_LS_MAX_MT_ID) */
+#define LS_NODE_MT_IDS_MAX 16
 
 /* Link State Node structure */
 struct ls_node {
@@ -142,6 +146,8 @@ struct ls_node {
 		uint8_t max_h_encaps_msd;
 		uint8_t max_end_d_msd;
 	} srv6_msd;
+	uint8_t mt_id_count;		     /* Number of MT-IDs */
+	uint16_t mt_ids[LS_NODE_MT_IDS_MAX]; /* Multi-Topology IDs (RFC 9552 §5.2.1.4) */
 };
 
 /* Link State flags to indicate which Attribute parameters are valid */
