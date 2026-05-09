@@ -113,6 +113,7 @@ compile_commands.json
 refix
 .vscode
 .kitchen
+.qoder
 .emacs.desktop*
 
 /test-suite.log
