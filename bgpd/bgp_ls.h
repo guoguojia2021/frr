@@ -92,4 +92,24 @@ extern void bgp_ls_nlri_format(struct bgp_ls_nlri *nlri, char *buf, size_t buf_l
 extern void bgp_ls_init(struct bgp *bgp);
 extern void bgp_ls_cleanup(struct bgp *bgp);
 
+/*
+ * ===========================================================================
+ * Protocol-ID Predicate Helpers
+ * ===========================================================================
+ */
+static inline bool bgp_ls_protocol_is_isis(enum bgp_ls_protocol_id protocol_id)
+{
+	return protocol_id == BGP_LS_PROTO_ISIS_L1 || protocol_id == BGP_LS_PROTO_ISIS_L2;
+}
+
+static inline bool bgp_ls_protocol_is_direct_static(enum bgp_ls_protocol_id protocol_id)
+{
+	return protocol_id == BGP_LS_PROTO_DIRECT || protocol_id == BGP_LS_PROTO_STATIC;
+}
+
+static inline bool bgp_ls_protocol_is_ospf(enum bgp_ls_protocol_id protocol_id)
+{
+	return protocol_id == BGP_LS_PROTO_OSPFV2 || protocol_id == BGP_LS_PROTO_OSPFV3;
+}
+
 #endif /* _FRR_BGP_LS_H */
