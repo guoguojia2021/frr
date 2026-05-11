@@ -384,9 +384,8 @@ int bgp_ls_originate_node(struct bgp *bgp, uint8_t protocol_id, uint8_t *router_
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.node.local_node.igp_router_id_len = router_id_len;
-	memcpy(nlri.nlri_data.node.local_node.igp_router_id, router_id, router_id_len);
-	SET_FLAG(nlri.nlri_data.node.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.node.local_node.igp_router_id.raw, router_id, router_id_len);
+	SET_FLAG(nlri.nlri_data.node.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number if available */
 	if (CHECK_FLAG(vertex->node->flags, LS_NODE_AS_NUMBER)) {
@@ -456,9 +455,8 @@ int bgp_ls_withdraw_node(struct bgp *bgp, uint8_t protocol_id, uint8_t *router_i
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.node.local_node.igp_router_id_len = router_id_len;
-	memcpy(nlri.nlri_data.node.local_node.igp_router_id, router_id, router_id_len);
-	SET_FLAG(nlri.nlri_data.node.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.node.local_node.igp_router_id.raw, router_id, router_id_len);
+	SET_FLAG(nlri.nlri_data.node.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number if available */
 	if (CHECK_FLAG(vertex->node->flags, LS_NODE_AS_NUMBER)) {
@@ -527,9 +525,9 @@ int bgp_ls_originate_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_r
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.link.local_node.igp_router_id_len = local_router_id_len;
-	memcpy(nlri.nlri_data.link.local_node.igp_router_id, local_router_id, local_router_id_len);
-	SET_FLAG(nlri.nlri_data.link.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.link.local_node.igp_router_id.raw, local_router_id,
+	       local_router_id_len);
+	SET_FLAG(nlri.nlri_data.link.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number for Local Node if available */
 	if (edge->source && edge->source->node &&
@@ -541,7 +539,7 @@ int bgp_ls_originate_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_r
 
 	/* Set Remote Node Descriptor */
 	nlri.nlri_data.link.remote_node.igp_router_id_len = remote_router_id_len;
-	memcpy(nlri.nlri_data.link.remote_node.igp_router_id, remote_router_id,
+	memcpy(nlri.nlri_data.link.remote_node.igp_router_id.raw, remote_router_id,
 	       remote_router_id_len);
 	SET_FLAG(nlri.nlri_data.link.remote_node.present_tlvs,
 		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
@@ -684,9 +682,9 @@ int bgp_ls_withdraw_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_ro
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.link.local_node.igp_router_id_len = local_router_id_len;
-	memcpy(nlri.nlri_data.link.local_node.igp_router_id, local_router_id, local_router_id_len);
-	SET_FLAG(nlri.nlri_data.link.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.link.local_node.igp_router_id.raw, local_router_id,
+	       local_router_id_len);
+	SET_FLAG(nlri.nlri_data.link.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number for Local Node if available */
 	if (edge->source && edge->source->node &&
@@ -698,7 +696,7 @@ int bgp_ls_withdraw_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_ro
 
 	/* Set Remote Node Descriptor */
 	nlri.nlri_data.link.remote_node.igp_router_id_len = remote_router_id_len;
-	memcpy(nlri.nlri_data.link.remote_node.igp_router_id, remote_router_id,
+	memcpy(nlri.nlri_data.link.remote_node.igp_router_id.raw, remote_router_id,
 	       remote_router_id_len);
 	SET_FLAG(nlri.nlri_data.link.remote_node.present_tlvs,
 		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
@@ -845,9 +843,8 @@ int bgp_ls_originate_prefix(struct bgp *bgp, uint8_t protocol_id, uint8_t *route
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.prefix.local_node.igp_router_id_len = router_id_len;
-	memcpy(nlri.nlri_data.prefix.local_node.igp_router_id, router_id, router_id_len);
-	SET_FLAG(nlri.nlri_data.prefix.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.prefix.local_node.igp_router_id.raw, router_id, router_id_len);
+	SET_FLAG(nlri.nlri_data.prefix.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number if available */
 	if (subnet->vertex && subnet->vertex->node &&
@@ -955,9 +952,8 @@ int bgp_ls_withdraw_prefix(struct bgp *bgp, uint8_t protocol_id, uint8_t *router
 
 	/* Set Local Node Descriptor */
 	nlri.nlri_data.prefix.local_node.igp_router_id_len = router_id_len;
-	memcpy(nlri.nlri_data.prefix.local_node.igp_router_id, router_id, router_id_len);
-	SET_FLAG(nlri.nlri_data.prefix.local_node.present_tlvs,
-		       BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
+	memcpy(nlri.nlri_data.prefix.local_node.igp_router_id.raw, router_id, router_id_len);
+	SET_FLAG(nlri.nlri_data.prefix.local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT);
 
 	/* Set AS Number if available */
 	if (subnet->vertex && subnet->vertex->node &&
