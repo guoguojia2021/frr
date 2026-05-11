@@ -171,6 +171,7 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		rnh->node = rn;
 		*exists = false;
 
+		rn->info = rnh;
 		zebra_rnh_store_in_routing_table(rnh);
 	} else
 		*exists = true;
