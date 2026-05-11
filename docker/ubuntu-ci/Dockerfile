@@ -119,6 +119,7 @@ RUN cd ~/frr && \
        --localstatedir=/var \
        --sbindir=/usr/lib/frr \
        --enable-gcov \
+       --enable-werror \
        --enable-dev-build \
        --enable-mgmtd-test-be-client \
        --enable-rpki \
@@ -135,7 +136,7 @@ RUN cd ~/frr && \
     make -j $(nproc) && \
     sudo make install
 
-RUN cd ~/frr && make check || true
+RUN cd ~/frr && make check
 
 COPY docker/ubuntu-ci/docker-start /usr/sbin/docker-start
 CMD ["/usr/sbin/docker-start"]

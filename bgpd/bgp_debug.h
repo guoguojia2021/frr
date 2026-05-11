@@ -190,7 +190,7 @@ extern const char *bgp_debug_rdpfxpath2str(
 	struct bgp_route_evpn *overlay_index, char *str, int size);
 
 /* alibaba begin */
-extern int bgp_debug_update_strict(struct peer *peer, struct prefix *p,
+extern int bgp_debug_update_strict(const struct peer *peer, const struct prefix *p,
 			    struct update_group *updgrp, unsigned int inbound);
 /* alibaba end */
 

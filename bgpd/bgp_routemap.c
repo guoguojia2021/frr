@@ -4912,8 +4912,8 @@ static void bgp_route_map_event(const char *rmap_name)
 }
 
 
-static route_map_result_t
-route_set_aspath_overwrite (void *rule, struct prefix *dummy, void *object)
+static enum route_map_cmd_result_t
+route_set_aspath_overwrite (void *rule, const struct prefix *dummy, void *object)
 {
 	struct aspath *new_path;
   	struct bgp_path_info *path;

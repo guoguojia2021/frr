@@ -2886,7 +2886,7 @@ bool bgp_debug_update(const struct peer *peer, const struct prefix *p,
 
 
 /* alibaba begin */
-int bgp_debug_update_strict(struct peer *peer, struct prefix *p,
+int bgp_debug_update_strict(const struct peer *peer, const struct prefix *p,
 		     struct update_group *updgrp, unsigned int inbound)
 {
 	char *host = NULL;

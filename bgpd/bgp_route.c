@@ -731,10 +731,10 @@ bgp_static_check (struct bgp *bgp, struct bgp_path_info *pi,
 
 
 	if (debug) {
-		zlog_debug("%s(): %s/%d:nexthop %s",
+		zlog_debug("%s(): %s/%d:nexthop %pI4",
 			   __func__,
 			   inet_ntop (p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
-			   p->prefixlen, inet_ntoa (pi->attr->nexthop));
+			   p->prefixlen, &pi->attr->nexthop);
 	}
 
 	/* Not static, or not v4 */
@@ -749,10 +749,10 @@ bgp_static_check (struct bgp *bgp, struct bgp_path_info *pi,
 		bgp_dest_unlock_node(tmp_rn);
 		if(debug)
 		{
-			zlog_debug("%s(): %s/%d:nexthop %s, %s",
+			zlog_debug("%s(): %s/%d:nexthop %pI4, %s",
 				   __func__,
 				   inet_ntop(p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
-				   p->prefixlen, inet_ntoa (pi->attr->nexthop),
+				   p->prefixlen, &pi->attr->nexthop,
 				 nonconnected? "nonconnected type, ignore link state" : "connected type");
 		}
 		if(nonconnected)
@@ -771,10 +771,10 @@ bgp_static_check (struct bgp *bgp, struct bgp_path_info *pi,
 	}
 
 	if (debug) {
-		zlog_debug("%s(): %s/%d:nexthop %s, link is down",
+		zlog_debug("%s(): %s/%d:nexthop %pI4, link is down",
 			   __func__,
 			   inet_ntop(p->family, &p->u.prefix, buf, SU_ADDRSTRLEN),
-			   p->prefixlen, inet_ntoa (pi->attr->nexthop));
+			   p->prefixlen, &pi->attr->nexthop);
 	}
 
 	return 0;
