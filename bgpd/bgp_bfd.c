@@ -433,13 +433,9 @@ void bgp_bfd_peer_config_write(struct vty *vty, struct peer *peer, const char *a
 	if ((!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)
 	     && peer->bfd_config->manual)
 	    || CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
-#if HAVE_BFDD > 0
-		vty_out(vty, " neighbor %s bfd\n", addr);
-#else
 		vty_out(vty, " neighbor %s bfd %d %d %d\n", addr,
 			peer->bfd_config->detection_multiplier,
 			peer->bfd_config->min_rx, peer->bfd_config->min_tx);
-#endif /* HAVE_BFDD */
 	}
 
 	if (peer->bfd_config->profile[0])
@@ -486,7 +482,6 @@ DEFUN (neighbor_bfd,
 	return CMD_SUCCESS;
 }
 
-#if HAVE_BFDD == 0
 DEFUN(
        neighbor_bfd_param,
        neighbor_bfd_param_cmd,
@@ -525,48 +520,6 @@ DEFUN(
 
 	return CMD_SUCCESS;
 }
-#endif
-
-#if HAVE_BFDD > 0
-DEFUN_HIDDEN(
-       neighbor_bfd_param,
-       neighbor_bfd_param_cmd,
-       "neighbor <A.B.C.D|X:X::X:X|WORD> bfd (2-255) (50-60000) (50-60000)",
-       NEIGHBOR_STR
-       NEIGHBOR_ADDR_STR2
-       "Enables BFD support\n"
-       "Detect Multiplier\n"
-       "Required min receive interval\n"
-       "Desired min transmit interval\n")
-{
-	int idx_peer = 1;
-	int idx_number_1 = 3;
-	int idx_number_2 = 4;
-	int idx_number_3 = 5;
-	long detection_multiplier, min_rx, min_tx;
-	struct peer *peer;
-
-	peer = peer_and_group_lookup_vty(vty, argv[idx_peer]->arg);
-	if (!peer)
-		return CMD_WARNING_CONFIG_FAILED;
-
-	detection_multiplier = strtol(argv[idx_number_1]->arg, NULL, 10);
-	min_rx = strtol(argv[idx_number_2]->arg, NULL, 10);
-	min_tx = strtol(argv[idx_number_3]->arg, NULL, 10);
-
-	if (CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
-		bgp_group_configure_bfd(peer);
-	else
-		bgp_peer_configure_bfd(peer, true);
-
-	peer->bfd_config->detection_multiplier = detection_multiplier;
-	peer->bfd_config->min_rx = min_rx;
-	peer->bfd_config->min_tx = min_tx;
-	bgp_peer_config_apply(peer, peer->group);
-
-	return CMD_SUCCESS;
-}
-#endif
 
 DEFPY (neighbor_bfd_strict,
        neighbor_bfd_strict_cmd,

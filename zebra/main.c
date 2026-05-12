@@ -386,15 +386,14 @@ int main(int argc, char **argv)
 		    ,
 		    longopts,
 		    "  -b, --batch               Runs in batch mode\n"
+		    "  -L, --large_fib           Set the max fib size, which is 50K by default\n"
 		    "  -a, --allow_delete        Allow other processes to delete zebra routes\n"
 		    "  -z, --socket              Set path of zebra socket\n"
 		    "  -e, --ecmp                Specify ECMP to use.\n"
 		    "  -r, --retain              When program terminates, retain added route by zebra.\n"
+		    "  -K, --graceful_restart    Graceful restart at the kernel level, timer in seconds for expiration\n"
 		    "  -A, --asic-offload        FRR is interacting with an asic underneath the linux kernel\n"
 		    "      --v6-with-v4-nexthops Underlying dataplane supports v6 routes with v4 nexthops\n"
-
-			"  -L, --large_fib          Set the max fib size, which is 50K by default\n"
-			"  -K, --graceful_restart   Graceful restart at the kernel level, timer in seconds for expiration\n"
 #ifdef HAVE_NETLINK
 		    "  -s, --nl-bufsize          Set netlink receive buffer size\n"
 		    "  -n, --vrfwnetns           Use NetNS as VRF backend (deprecated, use -w)\n"
