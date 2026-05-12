@@ -788,28 +788,22 @@ void subgroup_announce_table(struct update_subgroup *subgrp,
 			subgrp_announce_addpath_best_selected(dest, subgrp);
 
 		for (ri = bgp_dest_get_bgp_path_info(dest); ri; ri = ri->next) {
-
-			if (!bgp_check_selected(ri, peer, addpath_capable, afi,
-						safi_rib))
-				continue;
-
-			/* If default originate is enabled for
-			 * the peer, do not send explicit
-			 * withdraw. This will prevent deletion
-			 * of default route advertised through
-			 * default originate
-			 */
-			if (CHECK_FLAG(peer->af_flags[afi][safi],
-				       PEER_FLAG_DEFAULT_ORIGINATE) &&
-			    is_default_prefix(bgp_dest_get_prefix(dest)))
-				break;
-
-			if (CHECK_FLAG(ri->flags, BGP_PATH_SELECTED))
-				subgroup_process_announce_selected(
-					subgrp, ri, dest, afi, safi_rib,
+			if (addpath_capable &&
+			    bgp_addpath_tx_path(peer->addpath_type[afi][safi],
+						ri))
+				subgroup_announce_action(
+					subgrp, dest, ri, 0,
 					bgp_addpath_id_for_peer(
 						peer, afi, safi_rib,
-						&ri->tx_addpath));
+						&ri->tx_addpath),
+					false, NULL);
+			else if (CHECK_FLAG(ri->flags, BGP_PATH_SELECTED))
+				subgroup_announce_action(
+					subgrp, dest, ri, 1,
+					bgp_addpath_id_for_peer(
+						peer, afi, safi_rib,
+						&ri->tx_addpath),
+					false, NULL);
 		}
 	}
 	UNSET_FLAG(subgrp->sflags, SUBGRP_STATUS_TABLE_REPARSING);
@@ -1019,7 +1013,7 @@ void subgroup_default_originate(struct update_subgroup *subgrp, bool withdraw)
 				if (subgroup_announce_check(dest, pi, subgrp,
 							    bgp_dest_get_prefix(
 								    dest),
-							    &attr, NULL)) {
+							    &attr, NULL, 1)) {
 					if (!bgp_adj_out_set_subgroup(dest,
 								      subgrp,
 								      &attr, pi))
