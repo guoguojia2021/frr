@@ -574,32 +574,6 @@ DEFUN (neighbor_bfd_check_controlplane_failure,
 	return CMD_SUCCESS;
  }
 
-#if HAVE_BFDD > 0
-DEFUN (no_neighbor_bfd,
-       no_neighbor_bfd_cmd,
-       "no neighbor <A.B.C.D|X:X::X:X|WORD> bfd",
-       NO_STR
-       NEIGHBOR_STR
-       NEIGHBOR_ADDR_STR2
-       "Disables BFD support\n")
- {
-	 int idx_peer = 2;
-	 struct peer *peer;
-
-	 peer = peer_and_group_lookup_vty(vty, argv[idx_peer]->arg);
-	 if (!peer)
-		 return CMD_WARNING_CONFIG_FAILED;
-
-	 if (CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
-		 bgp_group_remove_bfd(peer);
-	 else
-		 bgp_peer_remove_bfd(peer);
-
-	 return CMD_SUCCESS;
- }
-#endif
-
-#if HAVE_BFDD == 0
 DEFUN (no_neighbor_bfd,
        no_neighbor_bfd_cmd,
        "no neighbor <A.B.C.D|X:X::X:X|WORD> bfd [(2-255) (50-60000) (50-60000)]",
@@ -610,22 +584,21 @@ DEFUN (no_neighbor_bfd,
        "Detect Multiplier\n"
        "Required min receive interval\n"
        "Desired min transmit interval\n")
- {
-	 int idx_peer = 2;
-	 struct peer *peer;
+{
+	int idx_peer = 2;
+	struct peer *peer;
 
-	 peer = peer_and_group_lookup_vty(vty, argv[idx_peer]->arg);
-	 if (!peer)
-		 return CMD_WARNING_CONFIG_FAILED;
+	peer = peer_and_group_lookup_vty(vty, argv[idx_peer]->arg);
+	if (!peer)
+		return CMD_WARNING_CONFIG_FAILED;
 
-	 if (CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
-		 bgp_group_remove_bfd(peer);
-	 else
-		 bgp_peer_remove_bfd(peer);
+	if (CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
+		bgp_group_remove_bfd(peer);
+	else
+		bgp_peer_remove_bfd(peer);
 
-	 return CMD_SUCCESS;
+	return CMD_SUCCESS;
 }
-#endif
 
 #if HAVE_BFDD > 0
 DEFUN(neighbor_bfd_profile, neighbor_bfd_profile_cmd,
