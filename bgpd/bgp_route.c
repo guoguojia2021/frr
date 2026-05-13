@@ -2271,7 +2271,7 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 	struct peer *onlypeer;
 	struct bgp *bgp;
 	struct attr *piattr;
-	route_map_result_t ret;
+	route_map_result_t ret = RMAP_PERMITMATCH;
 	int transparent;
 	int ibgp_to_ibgp;
 	afi_t afi;
