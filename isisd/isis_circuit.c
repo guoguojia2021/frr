@@ -87,6 +87,15 @@ static void isis_area_circuit_set_high_metric(struct isis_area *area,
 		}
 	}
 
+	struct isis_area_mt_setting *mt6 =
+		area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
+	if (circuit->ipv6_router && mt6 && mt6->enabled && mt6->overload_advertise_high_metrics) {
+		if (mt6->overload_on_startup_time == 0
+		    || mt6->t_overload_on_startup_timer) {
+			should_set_high_metric = true;
+		}
+	}
+
 	if (should_set_high_metric) {
 		circuit->metric[0] = metric;
 		circuit->metric[1] = metric;
@@ -1505,8 +1514,11 @@ void isis_circuit_af_set(struct isis_circuit *circuit, bool ip_router,
 		if (IS_MPLS_TE(area->mta))
 			isis_mpls_te_circuit_ip_update(circuit);
 
-		lsp_regenerate_schedule(area, circuit->is_type, 0);
-	}
+		if (ip_router || ipv6_router) {
+			isis_area_circuit_set_high_metric(area, circuit);
+		}
+        lsp_regenerate_schedule(area, circuit->is_type, 0);
+    }
 }
 
 ferr_r isis_circuit_passive_set(struct isis_circuit *circuit, bool passive)
