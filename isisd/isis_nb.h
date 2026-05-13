@@ -24,6 +24,7 @@ int isis_instance_dynamic_hostname_modify(struct nb_cb_modify_args *args);
 int isis_instance_attached_send_modify(struct nb_cb_modify_args *args);
 int isis_instance_attached_receive_modify(struct nb_cb_modify_args *args);
 int isis_instance_attached_modify(struct nb_cb_modify_args *args);
+void isis_instance_overload_enabled_apply_finish(struct nb_cb_apply_finish_args *args);
 int isis_instance_overload_enabled_modify(struct nb_cb_modify_args *args);
 int isis_instance_overload_on_startup_modify(struct nb_cb_modify_args *args);
 int isis_instance_overload_advertise_high_metrics_modify(struct nb_cb_modify_args *args);
@@ -569,12 +570,6 @@ void cli_show_isis_attached_receive(struct vty *vty,
 				    bool show_defaults);
 void cli_show_isis_overload(struct vty *vty, const struct lyd_node *dnode,
 			    bool show_defaults);
-void cli_show_isis_overload_on_startup(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults);
-void cli_show_isis_overload_advertise_high_metrics(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults);
 void cli_show_advertise_high_metrics(struct vty *vty,
 				     const struct lyd_node *dnode,
 				     bool show_defaults);
