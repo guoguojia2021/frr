@@ -99,6 +99,25 @@ enum bmp_afi_state {
 	BMP_AFI_LIVE,
 };
 
+struct bmp_statistics {
+	uint64_t bmp_stat_initiation;
+	uint64_t bmp_stat_peer_up;
+	uint64_t bmp_stat_peer_down;
+	uint64_t bmp_stat_termination;
+	uint64_t bmp_stat_rm_update;
+	uint64_t bmp_stat_rm_withdraw;
+	uint64_t bmp_stat_rm_eor;
+	uint64_t bmp_stat_rm_adj_in_pre_policy;
+	uint64_t bmp_stat_rm_adj_out_post_policy;
+	uint64_t bmp_stat_rm_adj_in_post_policy;
+};
+
+struct bmp_vrf_sync {
+	vrf_id_t vrf_id;
+	struct bgp *bgp;
+	uint32_t diff;
+};
+
 PREDECL_LIST(bmp_session);
 
 struct bmp_active;
@@ -149,6 +168,10 @@ struct bmp {
 	afi_t syncafi;
 	safi_t syncsafi;
 	struct bgp *sync_bgp;
+
+	/* global BMP VRF sync state */
+	struct bmp_vrf_sync syncvrf;
+	struct bmp_statistics bmp_stat;
 };
 
 /* config & state for an active outbound connection.  When the connection
@@ -248,6 +271,8 @@ struct bmp_targets {
 	uint64_t cnt_accept, cnt_aclrefused;
 
 	bool stats_send_experimental;
+
+	union sockunion *update_source;
 
 	QOBJ_FIELDS;
 };

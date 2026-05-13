@@ -75,6 +75,32 @@ DEFINE_MTYPE_STATIC(BMP, BMP_IMPORTED_BGP, "BMP imported BGP instance");
 
 DEFINE_QOBJ_TYPE(bmp_targets);
 
+/* Global BMP state */
+static int global_bmp_enable;
+static struct bmp_bgp *global_bmpbgp;
+
+static bool is_gbmp_en(void)
+{
+	return global_bmp_enable == 1;
+}
+
+static void enable_gbmp(void)
+{
+	global_bmp_enable = 1;
+}
+
+static void unenable_gbmp(void)
+{
+	global_bmp_enable = 0;
+}
+
+/* forward declarations for global BMP functions defined after DECLARE macros */
+static struct bmp_bgp *global_bmp_get(void);
+static struct bmp_bgp *global_bmp_find(void);
+static void global_bmp_del(void);
+static void bmp_next_vrf_find_with_afi_safi(afi_t afi, safi_t safi,
+					    struct bmp_vrf_sync *sync);
+
 static int bmp_bgp_cmp(const struct bmp_bgp *a, const struct bmp_bgp *b)
 {
 	if (a->bgp < b->bgp)
@@ -148,6 +174,84 @@ static int bmp_targets_cmp(const struct bmp_targets *a,
 }
 
 DECLARE_SORTLIST_UNIQ(bmp_targets, struct bmp_targets, bti, bmp_targets_cmp);
+
+/* Global BMP function implementations */
+static struct bmp_bgp *global_bmp_get(void)
+{
+	if (global_bmpbgp)
+		return global_bmpbgp;
+
+	global_bmpbgp = XCALLOC(MTYPE_BMP, sizeof(*global_bmpbgp));
+	global_bmpbgp->mirror_qsizelimit = ~0UL;
+	bmp_targets_init(&global_bmpbgp->targets);
+	bmp_mirrorq_init(&global_bmpbgp->mirrorq);
+
+	return global_bmpbgp;
+}
+
+static struct bmp_bgp *global_bmp_find(void)
+{
+	return global_bmp_get();
+}
+
+static void global_bmp_del(void)
+{
+	struct bmp_targets *bt;
+
+	if (!global_bmpbgp)
+		return;
+
+	frr_each_safe (bmp_targets, &global_bmpbgp->targets, bt)
+		bmp_targets_put(bt);
+
+	bmp_mirrorq_fini(&global_bmpbgp->mirrorq);
+	XFREE(MTYPE_BMP, global_bmpbgp);
+	global_bmpbgp = NULL;
+}
+
+static void bmp_next_vrf_compare(struct bgp *bgp, struct bmp_vrf_sync *result)
+{
+	uint32_t diff = 0;
+
+	if (bgp->vrf_id == VRF_UNKNOWN)
+		return;
+
+	if (bgp->vrf_id < result->vrf_id)
+		return;
+
+	diff = bgp->vrf_id - result->vrf_id;
+	if (diff < result->diff) {
+		result->diff = diff;
+		result->bgp = bgp;
+	}
+}
+
+static void bmp_next_vrf_find_with_afi_safi(afi_t afi, safi_t safi,
+					    struct bmp_vrf_sync *sync)
+{
+	do {
+		struct bgp *bgp_temp = NULL;
+		struct listnode *node = NULL;
+
+		for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp_temp))
+			bmp_next_vrf_compare(bgp_temp, sync);
+
+		if (sync->bgp == NULL)
+			break;
+
+		sync->vrf_id = sync->bgp->vrf_id;
+		if (sync->bgp->rib[afi][safi])
+			break;
+
+		sync->diff = UINT32_MAX;
+		sync->vrf_id += 1;
+		sync->bgp = NULL;
+	} while (1);
+}
+
+/* global_bmp_targets_get and global_bmp_bgp_ins_del are defined after
+ * all DECLARE macros (bmp_qhash, bmp_actives, bmp_session, etc.)
+ */
 
 static int bmp_imported_bgps_cmp(const struct bmp_imported_bgp *a, const struct bmp_imported_bgp *b)
 {
@@ -236,6 +340,56 @@ static int bmp_active_cmp(const struct bmp_active *a,
 }
 
 DECLARE_SORTLIST_UNIQ(bmp_actives, struct bmp_active, bai, bmp_active_cmp);
+
+/* Global BMP functions that need all DECLARE macros above */
+static struct bmp_targets *global_bmp_targets_get(const char *name)
+{
+	struct bmp_targets *bt;
+	struct bmp_bgp *gbmp = global_bmp_get();
+	struct bmp_targets dummy = { .name = (char *)name };
+
+	bt = bmp_targets_find(&gbmp->targets, &dummy);
+	if (bt)
+		return bt;
+
+	bt = XCALLOC(MTYPE_BMP_TARGETS, sizeof(*bt));
+	bt->name = XSTRDUP(MTYPE_BMP_TARGETSNAME, name);
+	bt->bmpbgp = global_bmp_get();
+	bmp_session_init(&bt->sessions);
+	bmp_qhash_init(&bt->updhash);
+	bmp_qlist_init(&bt->updlist);
+	bmp_qhash_init(&bt->locupdhash);
+	bmp_qlist_init(&bt->locupdlist);
+	bmp_actives_init(&bt->actives);
+	bmp_listeners_init(&bt->listeners);
+	bmp_imported_bgps_init(&bt->imported_bgps);
+
+	QOBJ_REG(bt, bmp_targets);
+	bmp_targets_add(&gbmp->targets, bt);
+	return bt;
+}
+
+static void global_bmp_bgp_ins_del(struct bgp *bgp)
+{
+	struct bmp_targets *bt;
+	struct bmp *bmp;
+	struct bmp_bgp *gbmp;
+
+	if (!is_gbmp_en())
+		return;
+
+	gbmp = global_bmp_get();
+	if (gbmp == NULL)
+		return;
+
+	frr_each_safe (bmp_targets, &gbmp->targets, bt) {
+		frr_each (bmp_session, &bt->sessions, bmp) {
+			if (bmp->syncafi != AFI_MAX &&
+			    bmp->syncvrf.bgp == bgp)
+				bmp->syncvrf.bgp = NULL;
+		}
+	}
+}
 
 static struct bmp *bmp_new(struct bmp_targets *bt, int bmp_sock)
 {
@@ -644,6 +798,14 @@ static int bmp_send_peerup(struct bmp *bmp)
 {
 	struct bmp_imported_bgp *bib;
 	struct bgp *bgp;
+	struct listnode *node;
+
+	/* Global BMP: send peer up for ALL BGP instances */
+	if (is_gbmp_en()) {
+		for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp))
+			bmp_send_peerup_per_instance(bmp, bgp);
+		return 0;
+	}
 
 	bmp_send_peerup_per_instance(bmp, bmp->targets->bgp);
 	frr_each (bmp_imported_bgps, &bmp->targets->imported_bgps, bib) {
@@ -839,6 +1001,33 @@ static int bmp_mirror_packet(struct peer *peer, uint8_t type, bgp_size_t size,
 	qitem->tv = tv;
 	qitem->len = size;
 	memcpy(qitem->data, packet->data, size);
+
+	/* Global BMP: mirror to global targets */
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		if (bmpbgp) {
+			frr_each (bmp_targets, &bmpbgp->targets, bt) {
+				if (!bt->mirror)
+					continue;
+				frr_each (bmp_session, &bt->sessions, bmp) {
+					qitem->refcount++;
+					if (!bmp->mirrorpos)
+						bmp->mirrorpos = qitem;
+					pullwr_bump(bmp->pullwr);
+				}
+			}
+			if (qitem->refcount) {
+				bmpbgp->mirror_qsize += sizeof(*qitem) + size;
+				bmp_mirrorq_add_tail(&bmpbgp->mirrorq, qitem);
+				bmp_mirror_cull(bmpbgp);
+				bmpbgp->mirror_qsizemax = MAX(bmpbgp->mirror_qsizemax,
+							      bmpbgp->mirror_qsize);
+			}
+		}
+		if (qitem && qitem->refcount == 0)
+			XFREE(MTYPE_BMP_MIRRORQ, qitem);
+		return 0;
+	}
 
 	for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp_vrf)) {
 		bmpbgp = bmp_bgp_find(bgp_vrf);
@@ -1313,6 +1502,39 @@ static void bmp_eor_afi_safi(struct bmp *bmp, afi_t afi, safi_t safi, uint8_t pe
 {
 	struct bgp *sync_bgp;
 
+	/* Global BMP: transition to next VRF */
+	if (is_gbmp_en()) {
+		zlog_info("bmp[%s] %s %s table completed (EoR) (BGP vrf %u)",
+			  bmp->remote, afi2str(afi), safi2str(safi),
+			  (unsigned)bmp->syncvrf.vrf_id);
+
+		if (bmp->syncvrf.bgp) {
+			bmp_eor(bmp, afi, safi, BMP_PEER_FLAG_L, peer_type_flag,
+				bmp->syncvrf.bgp);
+			bmp_eor(bmp, afi, safi, 0, peer_type_flag,
+				bmp->syncvrf.bgp);
+		}
+
+		bmp->syncvrf.bgp = NULL;
+		bmp->syncvrf.vrf_id += 1;
+		bmp->syncvrf.diff = UINT32_MAX;
+		bmp_next_vrf_find_with_afi_safi(afi, safi, &bmp->syncvrf);
+		if (bmp->syncvrf.bgp) {
+			bmp->syncpeerid = 0;
+			memset(&bmp->syncpos, 0, sizeof(bmp->syncpos));
+			bmp->syncpos.family = afi2family(afi);
+			bmp->syncrdpos = NULL;
+			zlog_info("bmp[%s] %s %s sending bgp table (vrf %u)",
+				  bmp->remote, afi2str(afi), safi2str(safi),
+				  (unsigned)bmp->syncvrf.vrf_id);
+		} else {
+			bmp->afistate[afi][safi] = BMP_AFI_LIVE;
+			bmp->syncafi = AFI_MAX;
+			bmp->syncsafi = SAFI_MAX;
+		}
+		return;
+	}
+
 	zlog_info("bmp[%s] %s %s table completed (EoR) (BGP %s)", bmp->remote, afi2str(afi),
 		  safi2str(safi), bmp->sync_bgp->name_pretty);
 
@@ -1351,13 +1573,29 @@ static bool bmp_wrsync(struct bmp *bmp, struct pullwr *pullwr)
 			memset(&bmp->syncpos, 0, sizeof(bmp->syncpos));
 			bmp->syncpos.family = afi2family(afi);
 			bmp->syncrdpos = NULL;
-			bmp->sync_bgp = bmp_get_next_bgp(bmp->targets, NULL, afi, safi);
-			if (bmp->sync_bgp == NULL)
-				/* all BGP instances already synced*/
-				return true;
-			zlog_info("bmp[%s] %s %s sending table (BGP %s)", bmp->remote,
-				  afi2str(bmp->syncafi), safi2str(bmp->syncsafi),
-				  bmp->sync_bgp->name_pretty);
+
+			if (is_gbmp_en()) {
+				bmp->syncvrf.vrf_id = VRF_DEFAULT;
+				bmp->syncvrf.diff = UINT32_MAX;
+				bmp->syncvrf.bgp = NULL;
+				bmp_next_vrf_find_with_afi_safi(afi, safi,
+							       &bmp->syncvrf);
+				if (bmp->syncvrf.bgp == NULL)
+					return true;
+				bmp->sync_bgp = bmp->syncvrf.bgp;
+				zlog_info("bmp[%s] %s %s sending table (vrf %u)",
+					  bmp->remote, afi2str(afi),
+					  safi2str(safi),
+					  (unsigned)bmp->syncvrf.vrf_id);
+			} else {
+				bmp->sync_bgp = bmp_get_next_bgp(bmp->targets, NULL, afi, safi);
+				if (bmp->sync_bgp == NULL)
+					/* all BGP instances already synced*/
+					return true;
+				zlog_info("bmp[%s] %s %s sending table (BGP %s)", bmp->remote,
+					  afi2str(bmp->syncafi), safi2str(bmp->syncsafi),
+					  bmp->sync_bgp->name_pretty);
+			}
 			/* break does not work here, 2 loops... */
 			goto afibreak;
 		}
@@ -1371,12 +1609,17 @@ afibreak:
 
 	if (!bmp->targets->afimon[afi][safi]) {
 		/* shouldn't happen */
-		bmp_update_syncro_set(bmp, afi, safi, bmp->sync_bgp, BMP_AFI_INACTIVE);
+		if (!is_gbmp_en())
+			bmp_update_syncro_set(bmp, afi, safi, bmp->sync_bgp, BMP_AFI_INACTIVE);
 		bmp->sync_bgp = NULL;
 		return true;
 	}
 	if (bmp->sync_bgp == NULL) {
-		bmp->sync_bgp = bmp_get_next_bgp(bmp->targets, NULL, afi, safi);
+		if (is_gbmp_en()) {
+			bmp->sync_bgp = bmp->syncvrf.bgp;
+		} else {
+			bmp->sync_bgp = bmp_get_next_bgp(bmp->targets, NULL, afi, safi);
+		}
 		if (bmp->sync_bgp == NULL)
 			return true;
 	}
@@ -1858,6 +2101,29 @@ static int bmp_process(struct bgp *bgp, afi_t afi, safi_t safi,
 			 withdraw);
 	}
 
+	/* Global BMP: send updates to global targets */
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		if (bmpbgp) {
+			frr_each (bmp_targets, &bmpbgp->targets, bt) {
+				if (!CHECK_FLAG(bt->afimon[afi][safi], ~BMP_MON_LOC_RIB))
+					continue;
+
+				last_item = bmp_process_one(bt, &bt->updhash, &bt->updlist,
+							    bgp, afi, safi, bn, peer);
+				if (!last_item)
+					continue;
+
+				frr_each (bmp_session, &bt->sessions, bmp) {
+					if (!bmp->queuepos)
+						bmp->queuepos = last_item;
+					pullwr_bump(bmp->pullwr);
+				}
+			}
+		}
+		return 0;
+	}
+
 	for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp_vrf)) {
 		bmpbgp = bmp_bgp_find(bgp_vrf);
 		if (!bmpbgp)
@@ -2201,6 +2467,8 @@ static void bmp_bgp_put(struct bmp_bgp *bmpbgp)
 
 static int bmp_bgp_del(struct bgp *bgp)
 {
+	global_bmp_bgp_ins_del(bgp);
+
 	struct bmp_bgp *bmpbgp = bmp_bgp_find(bgp);
 
 	if (bmpbgp)
@@ -2451,6 +2719,17 @@ static void bmp_send_all_bgp(struct peer *peer, bool down)
 	s = bmp_peerstate(peer, down);
 	if (!s)
 		return;
+
+	/* Global BMP: send peer state to all global targets */
+	if (is_gbmp_en()) {
+		struct bmp_bgp *gbmp = global_bmp_find();
+		if (gbmp) {
+			frr_each (bmp_targets, &gbmp->targets, bt)
+				bmp_send_bt(bt, s);
+		}
+		stream_free(s);
+		return;
+	}
 
 	if (bmpbgp) {
 		frr_each (bmp_targets, &bmpbgp->targets, bt)
@@ -2788,6 +3067,50 @@ static void bmp_active_setup(struct bmp_active *ba)
 	}
 }
 
+static bool bmp_has_target(void)
+{
+	struct bmp_bgp *bmpbgp;
+	struct bmp_targets *bt;
+
+	frr_each (bmp_bgph, &bmp_bgph, bmpbgp) {
+		frr_each (bmp_targets, &bmpbgp->targets, bt)
+			return true;
+	}
+	return false;
+}
+
+static bool bmp_global_has_target(void)
+{
+	struct bmp_bgp *bmpbgp;
+	struct bmp_targets *bt;
+
+	if (!global_bmpbgp)
+		return false;
+
+	bmpbgp = global_bmp_get();
+	frr_each (bmp_targets, &bmpbgp->targets, bt)
+		return true;
+
+	return false;
+}
+
+static int gbmp_config_write(struct vty *vty);
+
+static struct cmd_node gbmp_node = {
+	.name = "gbmp",
+	.node = GBMP_NODE,
+	.parent_node = CONFIG_NODE,
+	.prompt = "%s(config-bmp)# ",
+	.config_write = gbmp_config_write
+};
+
+static struct cmd_node gbmpins_node = {
+	.name = "gbmp_targets",
+	.node = GBMPINS_NODE,
+	.parent_node = GBMP_NODE,
+	.prompt = "%s(config-bmp-target)# "
+};
+
 static struct cmd_node bmp_node = {
 	.name = "bmp",
 	.node = BMP_NODE,
@@ -2828,6 +3151,11 @@ DEFPY_NOSH(bmp_targets_main,
       "Create BMP target group\n"
       "Name of the BMP target group\n")
 {
+	if (is_gbmp_en()) {
+		vty_out(vty, "%% Global BMP was enabled, can't config BMP under BGP view.\n");
+		return CMD_WARNING;
+	}
+
 	VTY_DECLVAR_CONTEXT(bgp, bgp);
 	struct bmp_targets *bt;
 
@@ -2849,6 +3177,73 @@ DEFPY(no_bmp_targets_main,
 	struct bmp_targets *bt;
 
 	bt = bmp_targets_find1(bgp, bmptargets);
+	if (!bt) {
+		vty_out(vty, "%% BMP target group not found\n");
+		return CMD_WARNING;
+	}
+	bmp_targets_put(bt);
+	return CMD_SUCCESS;
+}
+
+DEFPY_NOSH(global_bmp_main,
+      global_bmp_cmd,
+      "bmp",
+      BMP_STR)
+{
+	if (bmp_has_target()) {
+		vty_out(vty, "%% BGP BMP was configured, can't config Global BMP.\n");
+		return CMD_WARNING;
+	}
+	enable_gbmp();
+	global_bmp_get();
+	VTY_PUSH_CONTEXT_NULL(GBMP_NODE);
+	return CMD_SUCCESS;
+}
+
+DEFPY(no_global_bmp_main,
+      no_global_bmp_cmd,
+      "no bmp",
+      NO_STR
+      BMP_STR)
+{
+	if (bmp_global_has_target()) {
+		vty_out(vty, "%% Need delete BMP target first.\n");
+		return CMD_WARNING;
+	}
+
+	global_bmp_del();
+	unenable_gbmp();
+	VTY_PUSH_CONTEXT_NULL(CONFIG_NODE);
+	return CMD_SUCCESS;
+}
+
+DEFPY_NOSH(gbmp_targets_main,
+      gbmp_targets_cmd,
+      "bmp targets BMPTARGETS",
+      BMP_STR
+      "Create global BMP target group\n"
+      "Name of the BMP target group\n")
+{
+	struct bmp_targets *bt;
+	bt = global_bmp_targets_get(bmptargets);
+
+	VTY_PUSH_CONTEXT_SUB(GBMPINS_NODE, bt);
+	return CMD_SUCCESS;
+}
+
+DEFPY(no_gbmp_targets_main,
+      no_gbmp_targets_cmd,
+      "no bmp targets BMPTARGETS",
+      NO_STR
+      BMP_STR
+      "Delete global BMP target group\n"
+      "Name of the BMP target group\n")
+{
+	struct bmp_targets *bt;
+	struct bmp_bgp *gbmp = global_bmp_get();
+	struct bmp_targets dummy = { .name = (char *)bmptargets };
+
+	bt = bmp_targets_find(&gbmp->targets, &dummy);
 	if (!bt) {
 		vty_out(vty, "%% BMP target group not found\n");
 		return CMD_WARNING;
@@ -3407,12 +3802,95 @@ static int bmp_config_write(struct bgp *bgp, struct vty *vty)
 	return 0;
 }
 
+static int gbmp_config_write(struct vty *vty)
+{
+	struct bmp_bgp *bmpbgp;
+	struct bmp_targets *bt;
+	struct bmp_listener *bl;
+	struct bmp_active *ba;
+	char buf[SU_ADDRSTRLEN];
+	afi_t afi;
+	safi_t safi;
+
+	if (!is_gbmp_en())
+		return 0;
+
+	vty_out(vty, "!\nbmp\n");
+
+	if (!global_bmpbgp)
+		return 0;
+
+	bmpbgp = global_bmp_find();
+	if (!bmpbgp)
+		return 0;
+
+	if (bmpbgp->mirror_qsizelimit != ~0UL)
+		vty_out(vty, "  bmp mirror buffer-limit %zu\n",
+			bmpbgp->mirror_qsizelimit);
+
+	frr_each (bmp_targets, &bmpbgp->targets, bt) {
+		vty_out(vty, "  bmp targets %s\n", bt->name);
+
+		if (bt->acl6_name)
+			vty_out(vty, "    ipv6 access-list %s\n", bt->acl6_name);
+		if (bt->acl_name)
+			vty_out(vty, "    ip access-list %s\n", bt->acl_name);
+
+		if (bt->stat_msec)
+			vty_out(vty, "    bmp stats interval %d\n",
+				bt->stat_msec);
+
+		if (bt->mirror)
+			vty_out(vty, "    bmp mirror\n");
+
+		FOREACH_AFI_SAFI (afi, safi) {
+			const char *afi_str = (afi == AFI_IP) ? "ipv4" : "ipv6";
+
+			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_PREPOLICY))
+				vty_out(vty, "    bmp monitor %s %s pre-policy\n",
+					afi_str, safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_POSTPOLICY))
+				vty_out(vty, "    bmp monitor %s %s post-policy\n",
+					afi_str, safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
+				vty_out(vty, "    bmp monitor %s %s loc-rib\n",
+					afi_str, safi2str(safi));
+		}
+
+		frr_each (bmp_listeners, &bt->listeners, bl)
+			vty_out(vty, "    bmp listener %s port %d\n",
+				sockunion2str(&bl->addr, buf, SU_ADDRSTRLEN),
+				bl->port);
+
+		frr_each (bmp_actives, &bt->actives, ba)
+			vty_out(vty, "    bmp connect %s port %u min-retry %u max-retry %u\n",
+				ba->hostname, ba->port, ba->minretry, ba->maxretry);
+
+		if (bt->update_source)
+			vty_out(vty, "    bmp update-source %s\n",
+				sockunion2str(bt->update_source, buf,
+					      SU_ADDRSTRLEN));
+	}
+	vty_out(vty, "!\n");
+	return 0;
+}
+
 static int bgp_bmp_init(struct event_loop *tm)
 {
 	install_node(&bmp_node);
 	install_default(BMP_NODE);
+	install_node(&gbmp_node);
+	install_default(GBMP_NODE);
+	install_node(&gbmpins_node);
+	install_default(GBMPINS_NODE);
 
 	cmd_variable_handler_register(bmp_targets_var_handlers);
+
+	install_element(CONFIG_NODE, &global_bmp_cmd);
+	install_element(CONFIG_NODE, &no_global_bmp_cmd);
+
+	install_element(GBMP_NODE, &gbmp_targets_cmd);
+	install_element(GBMP_NODE, &no_gbmp_targets_cmd);
 
 	install_element(BGP_NODE, &bmp_targets_cmd);
 	install_element(BGP_NODE, &no_bmp_targets_cmd);
@@ -3426,6 +3904,13 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(BMP_NODE, &bmp_monitor_cmd);
 	install_element(BMP_NODE, &bmp_mirror_cmd);
 	install_element(BMP_NODE, &bmp_import_vrf_cmd);
+
+	install_element(GBMPINS_NODE, &bmp_connect_cmd);
+	install_element(GBMPINS_NODE, &bmp_listener_cmd);
+	install_element(GBMPINS_NODE, &no_bmp_listener_cmd);
+	install_element(GBMPINS_NODE, &bmp_monitor_cmd);
+	install_element(GBMPINS_NODE, &bmp_stats_cmd);
+	install_element(GBMPINS_NODE, &bmp_mirror_cmd);
 
 	install_element(BGP_NODE, &bmp_mirror_limit_cmd);
 	install_element(BGP_NODE, &no_bmp_mirror_limit_cmd);
@@ -3454,6 +3939,19 @@ static int bmp_route_update(struct bgp *bgp, afi_t afi, safi_t safi,
 	if (!updated_route) {
 		zlog_warn("%s: no updated route found!", __func__);
 		return 0;
+	}
+
+	/* Global BMP: send loc-rib updates to global targets */
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		if (bmpbgp) {
+			frr_each (bmp_targets, &bmpbgp->targets, bt) {
+				if (!CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
+					continue;
+				ret = bmp_route_update_bgpbmp(bt, afi, safi, bn, old_route, new_route);
+			}
+		}
+		return ret;
 	}
 
 	for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp_vrf)) {
