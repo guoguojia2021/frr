@@ -51,6 +51,7 @@
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_srv6_vty.h"
+#include "zebra/zebra_db.h"
 
 #define ZEBRA_PTM_SUPPORT
 
@@ -492,6 +493,7 @@ int main(int argc, char **argv)
 
 	zrouter.master = frr_init();
 
+    zebra_db_init();
 	/* Zebra related initialize. */
 	libagentx_init();
 	zebra_router_init(asic_offload, notify_on_ack, v6_with_v4_nexthop);

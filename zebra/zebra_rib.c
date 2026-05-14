@@ -3348,7 +3348,7 @@ static void process_subq_early_route_delete(struct zebra_early_route *ere)
 				src_buf[0] = '\0';
 
 			zlog_debug("%s[%d]:%pRN%s%s doesn't exist in rib",
-				   vrf->name, ere->re->table, rn,
+				   vrf->aliasName, ere->re->table, rn,
 				   (src_buf[0] != '\0') ? " from " : "",
 				   src_buf);
 		}
@@ -4610,7 +4610,7 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 	zlog_debug("%s(%s): %s %s[%u] %svrf %s(%u) %s%s with flags %s%s%s%s%s%s%s%s%s",
 		   straddr, VRF_LOGNAME(re_vrf),
 		   (nexthop->rparent ? "  NH" : "NH"), nhname, nexthop->ifindex,
-		   label_str, vrf ? vrf->name : "Unknown", nexthop->vrf_id,
+		   label_str, vrf ? vrf->aliasName : "Unknown", nexthop->vrf_id,
 		   wgt_str, backup_str,
 		   (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE) ? "ACTIVE "
 								    : ""),

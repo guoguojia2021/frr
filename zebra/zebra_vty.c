@@ -470,7 +470,7 @@ static void vty_show_ip_route_detail(struct vty *vty, struct route_node *rn,
 			vty_out(vty, ", mtu %u", re->mtu);
 		if (re->vrf_id != VRF_DEFAULT) {
 			zvrf = zebra_vrf_lookup_by_id(re->vrf_id);
-			vty_out(vty, ", vrf %s", zvrf_name(zvrf));
+			vty_out(vty, ", vrf %s", zvrf_alias_name(zvrf));
 		}
 		if (CHECK_FLAG(re->flags, ZEBRA_FLAG_SELECTED))
 			vty_out(vty, ", best");
@@ -762,11 +762,11 @@ static void zebra_vty_display_vrf_header(struct vty *vty, struct zebra_vrf *zvrf
 					 afi_t afi, safi_t safi)
 {
 	if (!tableid)
-		vty_out(vty, "%s %s VRF %s:\n", afi2str(afi), safi2str(safi), zvrf_name(zvrf));
+		vty_out(vty, "%s %s VRF %s:\n", afi2str(afi), safi2str(safi), zvrf_alias_name(zvrf));
 	else {
 		if (vrf_is_backend_netns())
 			vty_out(vty, "%s %s VRF %s table %u:\n", afi2str(afi), safi2str(safi),
-				zvrf_name(zvrf), tableid);
+				zvrf_alias_name(zvrf), tableid);
 		else {
 			vrf_id_t vrf = zebra_vrf_lookup_by_table(tableid, zvrf->zns->ns_id);
 
@@ -777,7 +777,7 @@ static void zebra_vty_display_vrf_header(struct vty *vty, struct zebra_vrf *zvrf
 				struct zebra_vrf *zvrf2 = zebra_vrf_lookup_by_id(vrf);
 
 				vty_out(vty, "%s %s VRF %s table %u:\n", afi2str(afi),
-					safi2str(safi), zvrf_name(zvrf2), tableid);
+					safi2str(safi), zvrf_alias_name(zvrf2), tableid);
 			}
 		}
 	}
@@ -899,7 +899,7 @@ static void do_show_ip_route_all(struct vty *vty, struct zebra_vrf *zvrf, afi_t 
 		if (zrt->afi != afi || zrt->safi != safi)
 			continue;
 
-		do_show_ip_route(vty, zvrf_name(zvrf), afi, safi, use_fib, use_json, tag,
+		do_show_ip_route(vty, zvrf_alias_name(zvrf), afi, safi, use_fib, use_json, tag,
 				 longer_prefix_p, supernets_only, type, ospf_instance_id,
 				 zrt->tableid, show_ng, ctx);
 	}
@@ -994,7 +994,7 @@ DEFPY (show_ip_nht,
 					json_vrf = json_object_new_object();
 					json_nexthop = json_object_new_object();
 					json_object_object_add(json,
-							       zvrf_name(zvrf),
+							       zvrf_alias_name(zvrf),
 							       json_vrf);
 					json_object_object_add(json_vrf,
 							       (afi == AFI_IP)
@@ -1006,7 +1006,7 @@ DEFPY (show_ip_nht,
 								resolve_via_default);
 				} else {
 					vty_out(vty, "\nVRF %s:\n",
-						zvrf_name(zvrf));
+						zvrf_alias_name(zvrf));
 					vty_out(vty,
 						" Resolve via default: %s\n",
 						resolve_via_default ? "on"
@@ -1055,7 +1055,7 @@ DEFPY (show_ip_nht,
 		json_object_boolean_add(json_nexthop, "resolveViaDefault",
 					resolve_via_default);
 	} else {
-		vty_out(vty, "VRF %s:\n", zvrf_name(zvrf));
+		vty_out(vty, "VRF %s:\n", zvrf_alias_name(zvrf));
 		vty_out(vty, " Resolve via default: %s\n",
 			resolve_via_default ? "on" : "off");
 	}
@@ -1504,12 +1504,12 @@ DEFPY(show_nexthop_group,
 			if (uj)
 				json_vrf = json_object_new_object();
 			else
-				vty_out(vty, "VRF: %s\n", vrf->name);
+				vty_out(vty, "VRF: %s\n", vrf->aliasName);
 
 			show_nexthop_group_cmd_helper(vty, zvrf, afi, type,
 						      json_vrf);
 			if (uj)
-				json_object_object_add(json, vrf->name,
+				json_object_object_add(json, vrf->aliasName,
 						       json_vrf);
 		}
 
@@ -1687,14 +1687,14 @@ DEFPY (show_route,
 			if ((zvrf = vrf->info) == NULL || (zvrf->table[afi][safi] == NULL))
 				continue;
 			if (json)
-				vty_json_key(vty, zvrf_name(zvrf),
+				vty_json_key(vty, zvrf_alias_name(zvrf),
 					     &first_vrf_json);
 			if (table_all)
 				do_show_ip_route_all(vty, zvrf, afi, safi, !!fib, !!json, tag,
 						     prefix_str ? prefix : NULL, !!supernets_only,
 						     type, ospf_instance_id, !!ng, &ctx);
 			else
-				do_show_ip_route(vty, zvrf_name(zvrf), afi, safi, !!fib, !!json,
+				do_show_ip_route(vty, zvrf_alias_name(zvrf), afi, safi, !!fib, !!json,
 						 tag, prefix_str ? prefix : NULL, !!supernets_only,
 						 type, ospf_instance_id, table, !!ng, &ctx);
 		}
@@ -1718,7 +1718,7 @@ DEFPY (show_route,
 					     prefix_str ? prefix : NULL, !!supernets_only, type,
 					     ospf_instance_id, !!ng, &ctx);
 		else
-			do_show_ip_route(vty, vrf->name, afi, safi, !!fib, !!json, tag,
+			do_show_ip_route(vty, vrf->aliasName, afi, safi, !!fib, !!json, tag,
 					 prefix_str ? prefix : NULL, !!supernets_only, type,
 					 ospf_instance_id, table, !!ng, &ctx);
 	}
@@ -2554,7 +2554,7 @@ DEFUN (show_vrf,
 		if (zvrf_id(zvrf) == VRF_DEFAULT)
 			continue;
 
-		vty_out(vty, "vrf %s ", zvrf_name(zvrf));
+		vty_out(vty, "vrf %s ", zvrf_alias_name(zvrf));
 		if (zvrf_id(zvrf) == VRF_UNKNOWN || !zvrf_is_active(zvrf))
 			vty_out(vty, "inactive");
 		else if (zvrf_ns_name(zvrf))
@@ -3835,7 +3835,7 @@ DEFUN (show_zebra,
 		struct zebra_vrf *zvrf = vrf->info;
 
 		vty_out(vty, "%-25s %10" PRIu64 " %10" PRIu64 " %10" PRIu64" %10" PRIu64 " %10" PRIu64 "\n",
-			vrf->name, zvrf->installs, zvrf->removals,
+			vrf->aliasName, zvrf->installs, zvrf->removals,
 			zvrf->neigh_updates, zvrf->lsp_installs,
 			zvrf->lsp_removals);
 	}
@@ -4080,6 +4080,33 @@ static int config_write_forwarding(struct vty *vty)
 		vty_out(vty, "no ipv6 forwarding\n");
 	vty_out(vty, "!\n");
 	return 0;
+}
+
+DEFUN(zebra_vrfdevname,
+    zebra_vrfdevname_cmd,
+    "vrfnametodevname NAME",
+    "get devname by vrfname\n"
+    "vrf name\n")
+{
+    int idx_vrf = 1;
+    const char *vrfname = NULL;
+
+    argv_find(argv, argc, "NAME", &idx_vrf);
+    vrfname = argv[idx_vrf]->arg;
+    if (vrfname == NULL)
+    {
+        vty_out(vty, "%% devvrf name is invalid\n");
+        return CMD_WARNING;
+    }
+
+    struct vrf *vrf = vrf_lookup_by_name(vrfname);
+    if(NULL == vrf){
+        vty_out(vty, "%% VRF %s not found \n", vrfname);
+        return CMD_WARNING;
+    }
+
+    vty_out(vty, "%s\n", vrf->name);
+    return CMD_SUCCESS;
 }
 
 DEFUN_HIDDEN (show_frr,
@@ -4439,4 +4466,5 @@ void zebra_vty_init(void)
 	install_element(VIEW_NODE, &show_pending_list_cmd);
 	install_element(CONFIG_NODE, &set_fib_count_cmd);
 	install_element(VIEW_NODE, &show_fib_route_statistics_cmd);
+	install_element(VIEW_NODE, &zebra_vrfdevname_cmd);
 }
