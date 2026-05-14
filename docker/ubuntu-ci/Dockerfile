@@ -107,6 +107,12 @@ RUN mkdir -p /etc/apt/keyrings && \
         $(lsb_release -s -c) "frr-stable" > /etc/apt/sources.list.d/frr.list && \
     apt-get update && apt-get install -y librtr-dev libyang2-dev libyang2-tools
 
+# Install local deb dependencies
+COPY tests/topotests/docker/buster_dep /home
+RUN cd /home && \
+    dpkg -i *.deb || true && \
+    apt-get install -f -y
+
 USER frr:frr
 
 COPY --chown=frr:frr . /home/frr/frr/
