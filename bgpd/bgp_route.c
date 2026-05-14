@@ -580,7 +580,8 @@ void bgp_path_info_restore(struct bgp_dest *dest, struct bgp_path_info *pi)
 {
 	bgp_path_info_unset_flag(dest, pi, BGP_PATH_REMOVED);
 	/* unset of previous already took care of pcount */
-	SET_FLAG(pi->flags, BGP_PATH_VALID);
+	if (!CHECK_FLAG(pi->extFlags, BGP_PATH_SUPERNET))
+		SET_FLAG(pi->flags, BGP_PATH_VALID);
 }
 
 /* Adjust pcount as required */
@@ -5002,6 +5003,8 @@ struct bgp_path_info *info_make(int type, int sub_type, unsigned short instance,
 	new->attr = attr;
 	new->uptime = monotime(NULL);
 	new->net = dest;
+	new->flags = 0;
+	new->extFlags = 0;
 	return new;
 }
 
@@ -5199,7 +5202,8 @@ bgp_update_nexthop_reachability_check(struct bgp *bgp, struct peer *peer, struct
 			if (accept_own)
 				bgp_path_info_set_flag(dest, pi, BGP_PATH_ACCEPT_OWN);
 
-			bgp_path_info_set_flag(dest, pi, BGP_PATH_VALID);
+			if (!CHECK_FLAG(pi->extFlags, BGP_PATH_SUPERNET))
+				bgp_path_info_set_flag(dest, pi, BGP_PATH_VALID);
 		} else {
 			if (BGP_DEBUG(nht, NHT)) {
 				zlog_debug("%s(%pI4): NH unresolved for existing %pFX pi %p flags 0x%x",
@@ -5253,6 +5257,7 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 #endif
 	int same_attr = 0;
 	const struct prefix *bgp_nht_param_prefix;
+	struct prefix pNht;
 
 	/* Special case for BGP-LU - map LU safi to ordinary unicast safi */
 	if (orig_safi == SAFI_LABELED_UNICAST)
@@ -5580,6 +5585,16 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 
 		hook_call(bgp_process, bgp, afi, safi, dest, peer, true);
 
+		if (afi == AFI_IP && pi && CHECK_FLAG(attr->flag, ATTR_FLAG_BIT(BGP_ATTR_NEXT_HOP)))
+		{
+			pNht.family = AF_INET;
+			pNht.u.prefix4 = attr->nexthop;
+			pNht.prefixlen = IPV4_MAX_BITLEN;
+			if (prefix_match(&pNht, &dest->rn->p))
+				SET_FLAG(pi->extFlags, BGP_PATH_SUPERNET);
+			else
+				UNSET_FLAG(pi->extFlags, BGP_PATH_SUPERNET);
+		}
 		/* Same attribute comes in. */
 		if (!CHECK_FLAG(pi->flags, BGP_PATH_REMOVED) && same_attr &&
 		    (!bgp_labels.num_labels ||
@@ -5911,6 +5926,16 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 
 	/* Make new BGP info. */
 	new = info_make(type, sub_type, 0, peer, attr_new, dest);
+	if (afi == AFI_IP && new && CHECK_FLAG(attr->flag, ATTR_FLAG_BIT(BGP_ATTR_NEXT_HOP)))
+	{
+		pNht.family = AF_INET;
+		pNht.u.prefix4 = attr->nexthop;
+		pNht.prefixlen = IPV4_MAX_BITLEN;
+		if (prefix_match(&pNht, &dest->rn->p))
+			SET_FLAG(new->extFlags, BGP_PATH_SUPERNET);
+		else
+			UNSET_FLAG(new->extFlags, BGP_PATH_SUPERNET);
+	}
 
 	/* Update MPLS label */
 	bgp_path_info_extra_get(new);
