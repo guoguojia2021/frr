@@ -426,7 +426,7 @@ static void subgroup_coalesce_timer(struct event *thread)
 	}
 }
 
-static int update_group_announce_walkcb(struct update_group *updgrp, void *arg)
+int update_group_announce_walkcb(struct update_group *updgrp, void *arg)
 {
 	struct update_subgroup *subgrp;
 

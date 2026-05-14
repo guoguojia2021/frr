@@ -243,6 +243,63 @@ DECLARE_QOBJ_TYPE(bgp_master);
 #define BGP_HRMAP_VRF_NAME(af, saf, dir)       (bm->high_rmap.vrf_map[af][saf][dir].name)
 #define BGP_HRMAP_VRF(af, saf, dir)            (bm->high_rmap.vrf_map[af][saf][dir].map)
 
+#define BGP_DEFAULT_TTL         1
+#define BGP_GTSM_HOPS_DISABLED  0
+#define BGP_GTSM_HOPS_CONNECTED 1
+
+/* Advertise map */
+#define CONDITION_NON_EXIST	false
+#define CONDITION_EXIST		true
+
+enum update_type { UPDATE_TYPE_WITHDRAW, UPDATE_TYPE_ADVERTISE };
+
+#include "filter.h"
+
+/* BGP filter structure. */
+struct bgp_filter {
+	/* Distribute-list.  */
+	struct {
+		char *name;
+		struct access_list *alist;
+	} dlist[FILTER_MAX];
+
+	/* Prefix-list.  */
+	struct {
+		char *name;
+		struct prefix_list *plist;
+	} plist[FILTER_MAX];
+
+	/* Filter-list.  */
+	struct {
+		char *name;
+		struct as_list *aslist;
+	} aslist[FILTER_MAX];
+
+	/* Route-map.  */
+	struct {
+		char *name;
+		struct route_map *map;
+	} map[RMAP_MAX];
+
+	/* Unsuppress-map.  */
+	struct {
+		char *name;
+		struct route_map *map;
+	} usmap;
+
+	/* Advertise-map */
+	struct {
+		char *aname;
+		struct route_map *amap;
+
+		bool condition;
+
+		char *cname;
+		struct route_map *cmap;
+
+		enum update_type update_type;
+	} advmap;
+};
 struct bgp_redist {
 	unsigned short instance;
 
@@ -923,6 +980,8 @@ struct bgp {
 
 	struct zebra_l3_vni_item zl3vni;
 
+	/* route map for af + saf base bgp instance */
+	struct bgp_filter filter[AFI_MAX][SAFI_MAX];
 	QOBJ_FIELDS;
 };
 DECLARE_QOBJ_TYPE(bgp);
@@ -1013,63 +1072,7 @@ struct bgp_nexthop {
 
 #define BGP_ADDPATH_TX_ID_FOR_DEFAULT_ORIGINATE 1
 
-#define BGP_DEFAULT_TTL         1
-#define BGP_GTSM_HOPS_DISABLED  0
-#define BGP_GTSM_HOPS_CONNECTED 1
 
-/* Advertise map */
-#define CONDITION_NON_EXIST	false
-#define CONDITION_EXIST		true
-
-enum update_type { UPDATE_TYPE_WITHDRAW, UPDATE_TYPE_ADVERTISE };
-
-#include "filter.h"
-
-/* BGP filter structure. */
-struct bgp_filter {
-	/* Distribute-list.  */
-	struct {
-		char *name;
-		struct access_list *alist;
-	} dlist[FILTER_MAX];
-
-	/* Prefix-list.  */
-	struct {
-		char *name;
-		struct prefix_list *plist;
-	} plist[FILTER_MAX];
-
-	/* Filter-list.  */
-	struct {
-		char *name;
-		struct as_list *aslist;
-	} aslist[FILTER_MAX];
-
-	/* Route-map.  */
-	struct {
-		char *name;
-		struct route_map *map;
-	} map[RMAP_MAX];
-
-	/* Unsuppress-map.  */
-	struct {
-		char *name;
-		struct route_map *map;
-	} usmap;
-
-	/* Advertise-map */
-	struct {
-		char *aname;
-		struct route_map *amap;
-
-		bool condition;
-
-		char *cname;
-		struct route_map *cmap;
-
-		enum update_type update_type;
-	} advmap;
-};
 
 
 /* IBGP/EBGP identifier.  We also have a CONFED peer, which is to say,
@@ -2581,6 +2584,10 @@ extern int peer_aslist_unset(struct peer *, afi_t, safi_t, int);
 extern int peer_route_map_set(struct peer *peer, afi_t afi, safi_t safi, int,
 			      const char *name, struct route_map *route_map);
 extern int peer_route_map_unset(struct peer *, afi_t, safi_t, int);
+
+extern int bgp_route_map_set(struct bgp *bgp, afi_t afi, safi_t safi, int direct,
+		       const char *name, struct route_map *route_map);
+extern int bgp_route_map_unset(struct bgp *bgp, afi_t afi, safi_t safi, int direct);
 
 extern int peer_unsuppress_map_set(struct peer *peer, afi_t afi, safi_t safi,
 				   const char *name,
