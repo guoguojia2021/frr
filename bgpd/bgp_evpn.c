@@ -5571,6 +5571,7 @@ void bgp_evpn_advertise_type5_routes(struct bgp *bgp_vrf, afi_t afi,
 		 */
 		for (pi = bgp_dest_get_bgp_path_info(dest); pi; pi = pi->next) {
 			if (CHECK_FLAG(pi->flags, BGP_PATH_SELECTED)
+			    && !CHECK_FLAG(pi->flags, BGP_PATH_REMOVED)
 			    && is_route_injectable_into_evpn(pi)) {
 
 				/* apply the route-map */
