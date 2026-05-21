@@ -491,6 +491,8 @@ int main(int argc, char **argv)
 		}
 	}
 
+	zebra_config_fib_max = ZEBRA_TABLE_FIB_MAX;
+
 	zrouter.master = frr_init();
 
     zebra_db_init();
