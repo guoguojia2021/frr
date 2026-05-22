@@ -196,7 +196,8 @@ static void zebra_vrf_disable_update_vrfid(struct zebra_vrf *zvrf, afi_t afi, sa
 		 * even though they are not actually owned by it.
 		 */
 		RNODE_FOREACH_RE (rn, re)
-			nexthop_vrf_update(rn, re, VRF_DEFAULT);
+			if (!zebra_router_in_shutdown())
+				nexthop_vrf_update(rn, re, VRF_DEFAULT);
 
 		rn = route_next(rn);
 	}
