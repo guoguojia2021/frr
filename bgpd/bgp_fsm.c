@@ -1737,6 +1737,33 @@ enum bgp_fsm_state_progress bgp_stop(struct peer_connection *connection)
 					}
 					EVENT_OFF(gr_info->t_select_deferral);
 					gr_info->eor_received = 0;
+
+					/*
+					 * BUGFIX: Cancelling the selection
+					 * deferral timer alone leaves any routes
+					 * previously marked with
+					 * BGP_NODE_SELECT_DEFER stuck forever
+					 * (bgp_process_main_one() returns early
+					 * on that flag). When all peers reset
+					 * after t_startup has expired,
+					 * subsequent re-establishments will not
+					 * advertise the R-bit, so no new deferral
+					 * timer is armed and the deferred routes
+					 * can never participate in bestpath
+					 * selection. Process the deferred routes
+					 * here to clear gr_deferred and the per
+					 * dest BGP_NODE_SELECT_DEFER flag.
+					 */
+					if (gr_info->gr_deferred) {
+						if (BGP_DEBUG(update, UPDATE_OUT))
+							zlog_debug(
+								"%s: process %u deferred routes (afi %d safi %d) after cancelling select deferral timer",
+								peer->host,
+								gr_info->gr_deferred,
+								afi, safi);
+						bgp_best_path_select_defer(
+							bgp, afi, safi);
+					}
 				}
 			}
 		}
