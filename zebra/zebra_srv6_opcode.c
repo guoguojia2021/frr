@@ -116,22 +116,23 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 
 	listnode_add(g_opcode_sids, osid);
 
-	/*
-	 * TODO(iter1-backend): hand off to SID Manager and install RIB.
-	 *
-	 *   1. ret = get_srv6_sid(&osid->sm_sid, &osid->ctx,
-	 *                         &osid->value, locator->name);
-	 *      if (ret < 0) goto rollback;
-	 *   2. opcode_install_rib(osid);
-	 *      if (failed) {
-	 *          release_srv6_sid_internal(...);
-	 *          goto rollback;
-	 *      }
-	 *
-	 * For now we only register the entry so the CLI layer
-	 * (add/del/lookup/dedup/config_write) can be exercised before the
-	 * backend lands.
-	 */
+	/* Register the SID with the SID Manager (explicit allocation). */
+	{
+		struct zebra_srv6_sid *sm_sid = NULL;
+		int ret;
+
+		ret = get_srv6_sid(&sm_sid, &osid->ctx, &osid->value,
+				   locator->name);
+		if (ret < 0) {
+			snprintf(err, err_sz,
+				 "SID Manager rejected allocation under locator %s",
+				 locator->name);
+			listnode_delete(g_opcode_sids, osid);
+			opcode_sid_free(osid);
+			return -1;
+		}
+		osid->sm_sid = sm_sid;
+	}
 
 	return 0;
 }
@@ -158,10 +159,11 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 		return -1;
 	}
 
-	/*
-	 * TODO(iter1-backend): uninstall RIB + release SID Manager state
-	 * before freeing the local entry.
-	 */
+	/* Release SID Manager state before freeing the local entry. */
+	if (osid->sm_sid) {
+		release_srv6_sid_internal(osid->sm_sid->ctx);
+		osid->sm_sid = NULL;
+	}
 
 	listnode_delete(g_opcode_sids, osid);
 	opcode_sid_free(osid);
@@ -180,10 +182,11 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 		if (osid->locator != locator)
 			continue;
 
-		/*
-		 * TODO(iter1-backend): uninstall RIB + release SID Manager
-		 * state before unlinking the entry.
-		 */
+		/* Release SID Manager state before unlinking the entry. */
+		if (osid->sm_sid) {
+			release_srv6_sid_internal(osid->sm_sid->ctx);
+			osid->sm_sid = NULL;
+		}
 
 		listnode_delete(g_opcode_sids, osid);
 		opcode_sid_free(osid);

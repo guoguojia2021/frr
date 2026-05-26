@@ -2216,6 +2216,57 @@ int release_srv6_sid(struct zserv *client, struct zebra_srv6_sid_ctx *zctx)
 }
 
 /**
+ * Release SRv6 SID without a client context (zebra-internal path).
+ *
+ * Used by the opcode CLI subsystem which registers SIDs directly inside
+ * zebra (no struct zserv).  Skips the client_list ownership check and
+ * unconditionally frees the SID and its context.
+ *
+ * @param zctx Zebra SID context to release (obtained via sid->ctx)
+ * @return 0 on success, -1 on error
+ */
+int release_srv6_sid_internal(struct zebra_srv6_sid_ctx *zctx)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	char buf[256];
+
+	if (!zctx || !zctx->sid)
+		return -1;
+
+	if (IS_ZEBRA_DEBUG_SRV6)
+		zlog_debug("%s: releasing SRv6 SID %pI6 associated with ctx %s (internal)",
+			   __func__, &zctx->sid->value,
+			   srv6_sid_ctx2str(buf, sizeof(buf), &zctx->ctx));
+
+	if (!(zctx->sid->block->sid_format &&
+	      zctx->sid->block->sid_format->type ==
+		      SRV6_SID_FORMAT_TYPE_USID &&
+	      zctx->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END) &&
+	    !(!zctx->sid->block->sid_format &&
+	      zctx->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)) {
+		if (zctx->sid->alloc_mode ==
+		    SRV6_SID_ALLOC_MODE_EXPLICIT)
+			release_srv6_sid_func_explicit(zctx->sid->block,
+						       zctx->sid->func,
+						       zctx->sid->wide_func);
+		else if (zctx->sid->alloc_mode ==
+			 SRV6_SID_ALLOC_MODE_DYNAMIC)
+			release_srv6_sid_func_dynamic(zctx->sid->block,
+						      zctx->sid->func);
+		else
+			assert(0);
+	}
+
+	zebra_srv6_sid_free(zctx->sid);
+	zctx->sid = NULL;
+
+	listnode_delete(srv6->sids, zctx);
+	zebra_srv6_sid_ctx_free(zctx);
+
+	return 0;
+}
+
+/**
  * Handle a get SRv6 Locator request received from a client.
  *
  * It looks up the requested locator and send it to the client.
