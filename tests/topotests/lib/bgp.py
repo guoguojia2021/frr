@@ -264,7 +264,8 @@ def __create_bgp_global(tgen, input_dict, router, build=False):
 
     config_data.append("bgp log-neighbor-changes")
     config_data.append("no bgp network import-check")
-    config_data.append("timers bgp start-timer 0")
+    # TODO: uncomment when 'timers bgp start-timer' feature is merged into 10.3
+    # config_data.append("timers bgp start-timer 0")
     bgp_peer_grp_data = bgp_data.setdefault("peer-group", {})
 
     if "peer-group" in bgp_data and bgp_peer_grp_data:
