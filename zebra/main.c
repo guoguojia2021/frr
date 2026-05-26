@@ -78,7 +78,7 @@ int graceful_restart;
 
 unsigned long zebra_config_fib_max = 0;
 
-int ZEBRA_TABLE_FIB_MAX = 51200;
+unsigned long ZEBRA_TABLE_FIB_MAX = 51200;
 
 bool v6_rr_semantics = false;
 
