@@ -53,6 +53,11 @@
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_trace.h"
+#ifdef HAVE_NETLINK
+#include "zebra/rt_netlink.h"
+#include <linux/neighbour.h>
+#endif
+
 
 DEFINE_MTYPE_STATIC(ZEBRA, RE_OPAQUE, "Route Opaque Data");
 
