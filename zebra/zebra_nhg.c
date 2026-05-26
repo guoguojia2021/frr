@@ -2397,6 +2397,21 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 		assert(afi != AFI_IP && afi != AFI_IP6);
 		break;
 	}
+
+	if ((vrf_id == nexthop->vrf_id) && top
+	    && ((top->family == AF_INET && top->prefixlen == IPV4_MAX_BITLEN
+		 && nexthop->gate.ipv4.s_addr == top->u.prefix4.s_addr)
+		|| (top->family == AF_INET6 && top->prefixlen == IPV6_MAX_BITLEN
+		    && memcmp(&nexthop->gate.ipv6, &top->u.prefix6,
+			      IPV6_MAX_BYTELEN)
+			       == 0))) {
+		if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+			zlog_debug(
+				"        :%s: Attempting to install a max prefixlength route through itself",
+				__func__);
+		return 0;
+	}
+
 	/* Lookup table.  */
 	table = zebra_vrf_table(afi, SAFI_UNICAST, nexthop->vrf_id);
 	/* get zvrf */
