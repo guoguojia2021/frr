@@ -21,6 +21,7 @@
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_vrf.h"
 #include "zebra/zebra_srv6.h"
+#include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_srv6_vty.h"
 #include "zebra/zebra_rnh.h"
 #include "zebra/redistribute.h"
@@ -362,6 +363,11 @@ DEFUN (no_srv6_locator,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	/* alibgp opcode CLI: withdraw RIB routes & free per-locator opcode
+	 * SID state before the locator itself is deleted.
+	 */
+	zebra_srv6_opcode_cleanup_locator(locator);
+
 	for (ALL_LIST_ELEMENTS(srv6->sids, node, nnode, ctx)) {
 		if (!ctx->sid || ctx->sid->locator != locator)
 			continue;
@@ -605,6 +611,129 @@ DEFPY (no_locator_sid_format,
 		return CMD_SUCCESS;
 
 	zebra_srv6_locator_format_set(locator, NULL);
+
+	return CMD_SUCCESS;
+}
+
+/*
+ * alibgp extension: opcode CLI on top of SID Manager
+ * Iteration 1: end / end-dt4 / end-dt6 / end-dt46
+ * NOT in scope: End.X, sidmarking
+ */
+DEFPY (locator_opcode,
+       locator_opcode_cmd,
+       "opcode WORD$prefix_str \
+        <end \
+         | end-dt4 vrf VIEWVRFNAME$vrfname \
+         | end-dt6 vrf VIEWVRFNAME$vrfname \
+         | end-dt46 vrf VIEWVRFNAME$vrfname>",
+       "Configure SRv6 locator opcode (alibgp extension)\n"
+       "SID prefix in IPv6 form (e.g. fc00:0:1:1::/64)\n"
+       "Apply End behavior\n"
+       "Apply End.DT4 behavior\n"
+       "Specify the VRF\n"
+       "VRF name\n"
+       "Apply End.DT6 behavior\n"
+       "Specify the VRF\n"
+       "VRF name\n"
+       "Apply End.DT46 behavior\n"
+       "Specify the VRF\n"
+       "VRF name\n")
+{
+	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
+	struct prefix_ipv6 sid_pfx = {};
+	enum seg6local_action_t behavior = ZEBRA_SEG6_LOCAL_ACTION_UNSPEC;
+	vrf_id_t vrf_id = VRF_DEFAULT;
+	struct vrf *vrf = NULL;
+	uint16_t expected_prefixlen;
+	char err[128] = {};
+	int idx = 0;
+	int ret;
+
+	/* Step 1: parse SID prefix string. */
+	if (str2prefix_ipv6(prefix_str, &sid_pfx) != 1) {
+		vty_out(vty, "%% Malformed IPv6 prefix '%s'\n", prefix_str);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+	apply_mask_ipv6(&sid_pfx);
+
+	/* Step 2: behavior decode. */
+	if (argv_find(argv, argc, "end-dt4", &idx))
+		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT4;
+	else if (argv_find(argv, argc, "end-dt6", &idx))
+		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT6;
+	else if (argv_find(argv, argc, "end-dt46", &idx))
+		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+	else
+		behavior = ZEBRA_SEG6_LOCAL_ACTION_END;
+
+	/* Step 3: VRF resolution for DT-family behaviors. */
+	if (behavior != ZEBRA_SEG6_LOCAL_ACTION_END) {
+		vrf = vrf_lookup_by_name(vrfname);
+		if (!vrf) {
+			vty_out(vty, "%% VRF '%s' does not exist\n", vrfname);
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+		vrf_id = vrf->vrf_id;
+	}
+
+	/* Step 4: prefixlen sanity - must equal block + node + function bits. */
+	expected_prefixlen = locator->block_bits_length +
+			     locator->node_bits_length +
+			     locator->function_bits_length;
+	if (sid_pfx.prefixlen != expected_prefixlen) {
+		vty_out(vty,
+			"%% SID prefixlen %u does not match locator '%s' (expected %u = block %u + node %u + function %u)\n",
+			sid_pfx.prefixlen, locator->name, expected_prefixlen,
+			locator->block_bits_length,
+			locator->node_bits_length,
+			locator->function_bits_length);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	/* Step 5: ensure SID falls inside locator's prefix. */
+	if (!prefix_match((const struct prefix *)&locator->prefix,
+			  (const struct prefix *)&sid_pfx)) {
+		vty_out(vty,
+			"%% SID %pFX is outside locator '%s' prefix %pFX\n",
+			&sid_pfx, locator->name, &locator->prefix);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	/* Step 6: hand off to opcode subsystem. */
+	ret = zebra_srv6_opcode_add(locator, &sid_pfx.prefix, behavior, vrf_id,
+				    err, sizeof(err));
+	if (ret < 0) {
+		vty_out(vty, "%% Failed to add opcode SID: %s\n", err);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	return CMD_SUCCESS;
+}
+
+DEFPY (no_locator_opcode,
+       no_locator_opcode_cmd,
+       "no opcode WORD$prefix_str",
+       NO_STR
+       "Remove SRv6 locator opcode\n"
+       "SID prefix in IPv6 form (e.g. fc00:0:1:1::/64)\n")
+{
+	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
+	struct prefix_ipv6 sid_pfx = {};
+	char err[128] = {};
+	int ret;
+
+	if (str2prefix_ipv6(prefix_str, &sid_pfx) != 1) {
+		vty_out(vty, "%% Malformed IPv6 prefix '%s'\n", prefix_str);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+	apply_mask_ipv6(&sid_pfx);
+
+	ret = zebra_srv6_opcode_del(locator, &sid_pfx.prefix, err, sizeof(err));
+	if (ret < 0) {
+		vty_out(vty, "%% Failed to remove opcode SID: %s\n", err);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
 
 	return CMD_SUCCESS;
 }
@@ -992,6 +1121,7 @@ static int zebra_sr_config(struct vty *vty)
 				format = locator->sid_format;
 				vty_out(vty, "    format %s\n", format->name);
 			}
+			zebra_srv6_opcode_config_write(vty, locator);
 			vty_out(vty, "   exit\n");
 			vty_out(vty, "   !\n");
 		}
@@ -1093,6 +1223,9 @@ void zebra_srv6_vty_init(void)
 	install_element(SRV6_LOC_NODE, &locator_behavior_cmd);
 	install_element(SRV6_LOC_NODE, &locator_sid_format_cmd);
 	install_element(SRV6_LOC_NODE, &no_locator_sid_format_cmd);
+	/* alibgp opcode CLI extension */
+	install_element(SRV6_LOC_NODE, &locator_opcode_cmd);
+	install_element(SRV6_LOC_NODE, &no_locator_opcode_cmd);
 	install_element(SRV6_ENCAP_NODE, &srv6_src_addr_cmd);
 	install_element(SRV6_ENCAP_NODE, &no_srv6_src_addr_cmd);
 	install_element(SRV6_SID_FORMAT_USID_F3216_NODE,

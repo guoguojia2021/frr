@@ -16,6 +16,7 @@
 #include "zebra/zserv.h"
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_srv6.h"
+#include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_errors.h"
 #include "zebra/ge_netlink.h"
 
@@ -2456,6 +2457,9 @@ void zebra_srv6_terminate(void)
 
 		list_delete(&srv6.sid_formats);
 	}
+
+	/* alibgp opcode CLI subsystem */
+	zebra_srv6_opcode_finish();
 }
 
 void zebra_srv6_init(void)
@@ -2471,6 +2475,9 @@ void zebra_srv6_init(void)
 		      srv6_manager_release_sid_internal);
 	hook_register(srv6_manager_get_locator,
 		      srv6_manager_get_srv6_locator_internal);
+
+	/* alibgp opcode CLI subsystem */
+	zebra_srv6_opcode_init();
 }
 
 bool zebra_srv6_is_enable(void)
