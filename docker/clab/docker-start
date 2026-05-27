@@ -1,0 +1,14 @@
+#!/bin/bash
+if [ $(uname -a | grep -ci Ubuntu) -ge 1 ]; then
+    sudo modprobe mpls-router mpls-iptunnel vrf
+fi
+
+# Optional per-node pre-start hook: bind mount a script to this path to set up
+# VRFs / sysctls before FRR is launched. Useful when frr.conf references VRFs
+# that need to exist in zebra at config-load time.
+if [ -x /etc/frr/pre-start.sh ]; then
+    /etc/frr/pre-start.sh
+fi
+
+source /usr/lib/frr/frrcommon.sh
+/usr/lib/frr/watchfrr $(daemon_list)
