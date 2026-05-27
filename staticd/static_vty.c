@@ -1007,7 +1007,10 @@ DEFPY_YANG(ipv6_route_address_interface, ipv6_route_address_interface_cmd,
 	   "The SR-TE color to configure\n" BFD_INTEGRATION_STR
 		   BFD_INTEGRATION_MULTI_HOP_STR BFD_INTEGRATION_SOURCE_STR
 			   BFD_INTEGRATION_SOURCEV4_STR BFD_PROFILE_STR
-				   BFD_PROFILE_NAME_STR "Value of segs\n"
+				   BFD_PROFILE_NAME_STR
+				   "BFD session name\n"
+				   "BFD name value\n"
+				   "Value of segs\n"
 	   "Segs (SIDs)\n")
 {
 	struct static_route_args args = {
@@ -1072,7 +1075,10 @@ DEFPY_YANG(ipv6_route_address_interface_vrf,
 	   "The SR-TE color to configure\n" BFD_INTEGRATION_STR
 		   BFD_INTEGRATION_MULTI_HOP_STR BFD_INTEGRATION_SOURCE_STR
 			   BFD_INTEGRATION_SOURCEV4_STR BFD_PROFILE_STR
-				   BFD_PROFILE_NAME_STR "Value of segs\n"
+				   BFD_PROFILE_NAME_STR
+				   "BFD session name\n"
+				   "BFD name value\n"
+				   "Value of segs\n"
 	   "Segs (SIDs)\n")
 {
 	struct static_route_args args = {
@@ -1133,7 +1139,10 @@ DEFPY_YANG(ipv6_route, ipv6_route_cmd,
 	   "The SR-TE color to configure\n" BFD_INTEGRATION_STR
 		   BFD_INTEGRATION_MULTI_HOP_STR BFD_INTEGRATION_SOURCE_STR
 			   BFD_INTEGRATION_SOURCEV4_STR BFD_PROFILE_STR
-				   BFD_PROFILE_NAME_STR "Value of segs\n"
+				   BFD_PROFILE_NAME_STR
+				   "BFD session name\n"
+				   "BFD name value\n"
+				   "Value of segs\n"
 	   "Segs (SIDs)\n")
 {
 	struct static_route_args args = {
@@ -1193,7 +1202,10 @@ DEFPY_YANG(ipv6_route_vrf, ipv6_route_vrf_cmd,
 	   "The SR-TE color to configure\n" BFD_INTEGRATION_STR
 		   BFD_INTEGRATION_MULTI_HOP_STR BFD_INTEGRATION_SOURCE_STR
 			   BFD_INTEGRATION_SOURCEV4_STR BFD_PROFILE_STR
-				   BFD_PROFILE_NAME_STR "Value of segs\n"
+				   BFD_PROFILE_NAME_STR
+				   "BFD session name\n"
+				   "BFD name value\n"
+				   "Value of segs\n"
 	   "Segs (SIDs)\n")
 {
 	struct static_route_args args = {
