@@ -825,10 +825,6 @@ DEFUN (locator_opcode,
 	const char *endx_ifname = NULL;
 	const char *endx_nhp_str = NULL;
 	bool service_sid_marking = false;
-	uint8_t prefix_bits;
-	uint8_t locator_prefix_bytes;
-	uint8_t carry_byte_idx;
-	uint8_t carry_byte_bits;
 	int idx = 0;
 	int byte_idx;
 	char err[128] = {};
@@ -902,29 +898,34 @@ DEFUN (locator_opcode,
 		vrf_id = vrf ? vrf->vrf_id : VRF_UNKNOWN;
 	}
 
-	/* Step 5: validate WORD does not collide with the locator-prefix
-	 * portion of the address. The block + node bits of WORD MUST be
-	 * zero so that the OR with locator prefix produces a clean SID.
+	/* Step 5: validate WORD bits only exist within the function-bit
+	 * range. Bits outside [block+node, block+node+function) make the
+	 * OR with locator prefix produce a SID that is silently masked
+	 * away by the /prefixlen (which is block+node+function). Concretely
+	 * this rejects:
+	 *   - bits in the locator-prefix portion (would collide with
+	 *     locator's own block+node bits)
+	 *   - bits in the argument portion (would land past prefixlen and
+	 *     be dropped, leading to surprising duplicate SIDs)
 	 */
-	prefix_bits = locator->block_bits_length + locator->node_bits_length;
-	locator_prefix_bytes = prefix_bits / 8;
-	for (byte_idx = 0; byte_idx < locator_prefix_bytes; byte_idx++) {
-		if (opcode_value.s6_addr[byte_idx] != 0) {
-			vty_out(vty,
-				"%% opcode WORD must have zero bits in the locator-prefix portion (first %u bits)\n",
-				prefix_bits);
-			return CMD_WARNING_CONFIG_FAILED;
-		}
-	}
-	carry_byte_idx = locator_prefix_bytes;
-	carry_byte_bits = prefix_bits % 8;
-	if (carry_byte_bits) {
-		uint8_t mask = (uint8_t)(0xFF << (8 - carry_byte_bits));
+	{
+		uint16_t func_start = locator->block_bits_length +
+				      locator->node_bits_length;
+		uint16_t func_end = func_start +
+				    locator->function_bits_length;
+		uint16_t bit_idx;
 
-		if (opcode_value.s6_addr[carry_byte_idx] & mask) {
+		for (bit_idx = 0; bit_idx < 128; bit_idx++) {
+			uint8_t b = opcode_value.s6_addr[bit_idx / 8];
+			uint8_t mask = 0x80 >> (bit_idx % 8);
+
+			if (!(b & mask))
+				continue;
+			if (bit_idx >= func_start && bit_idx < func_end)
+				continue;
 			vty_out(vty,
-				"%% opcode WORD must have zero bits in the locator-prefix portion (first %u bits)\n",
-				prefix_bits);
+				"%% opcode WORD bit %u is outside the function-bit range [%u, %u); only the function bits are allowed to be non-zero\n",
+				bit_idx, func_start, func_end);
 			return CMD_WARNING_CONFIG_FAILED;
 		}
 	}

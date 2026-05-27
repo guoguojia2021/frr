@@ -16,10 +16,12 @@ Locator format used in the test:
   locator loc1 prefix fc00:0:1::/48 block-len 32 node-len 16
                 func-bits 16 argu-bits 64
 
-Opcode WORD encodes only the function bits; the full SID is
-locator-prefix OR WORD. Examples:
-  opcode ::1 end                       -> SID fc00:0:1:1::/64
-  opcode ::a end-dt46 vrf Vrf30        -> SID fc00:0:1:a::/64
+Opcode WORD encodes the function bits at the function bit position;
+the full SID is locator-prefix OR WORD. With block=32 node=16
+func=16 argu=64, function bits live in hextet 4 of the address, so
+WORD is written as "0:0:0:<func>::". Examples:
+  opcode 0:0:0:1:: end                 -> SID fc00:0:1:1::/64
+  opcode 0:0:0:a:: end-dt46 vrf Vrf30  -> SID fc00:0:1:a::/64
 
 Verifies:
   - C1~C4: Successful add for end / end-dt4 / end-dt6 / end-dt46
@@ -95,51 +97,51 @@ def _opcode_cmd(router, cmd):
 
 
 def test_c1_opcode_end():
-    """C1: opcode ::1 end -> full SID fc00:0:1:1::/64."""
+    """C1: opcode 0:0:0:1:: end -> full SID fc00:0:1:1::/64."""
     router = _get_router()
     logger.info("C1: add opcode end")
 
-    output = _opcode_cmd(router, "opcode ::1 end")
+    output = _opcode_cmd(router, "opcode 0:0:0:1:: end")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::1 end" in cfg
+    assert "opcode 0:0:0:1:: end" in cfg
 
 
 def test_c2_opcode_end_dt4():
-    """C2: opcode ::2 end-dt4 vrf Vrf10 -> full SID fc00:0:1:2::/64."""
+    """C2: opcode 0:0:0:2:: end-dt4 vrf Vrf10 -> full SID fc00:0:1:2::/64."""
     router = _get_router()
     logger.info("C2: add opcode end-dt4")
 
-    output = _opcode_cmd(router, "opcode ::2 end-dt4 vrf Vrf10")
+    output = _opcode_cmd(router, "opcode 0:0:0:2:: end-dt4 vrf Vrf10")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::2 end-dt4 vrf Vrf10" in cfg
+    assert "opcode 0:0:0:2:: end-dt4 vrf Vrf10" in cfg
 
 
 def test_c3_opcode_end_dt6():
-    """C3: opcode ::3 end-dt6 vrf Vrf20."""
+    """C3: opcode 0:0:0:3:: end-dt6 vrf Vrf20."""
     router = _get_router()
     logger.info("C3: add opcode end-dt6")
 
-    output = _opcode_cmd(router, "opcode ::3 end-dt6 vrf Vrf20")
+    output = _opcode_cmd(router, "opcode 0:0:0:3:: end-dt6 vrf Vrf20")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::3 end-dt6 vrf Vrf20" in cfg
+    assert "opcode 0:0:0:3:: end-dt6 vrf Vrf20" in cfg
 
 
 def test_c4_opcode_end_dt46():
-    """C4: opcode ::4 end-dt46 vrf Vrf30."""
+    """C4: opcode 0:0:0:4:: end-dt46 vrf Vrf30."""
     router = _get_router()
     logger.info("C4: add opcode end-dt46")
 
-    output = _opcode_cmd(router, "opcode ::4 end-dt46 vrf Vrf30")
+    output = _opcode_cmd(router, "opcode 0:0:0:4:: end-dt46 vrf Vrf30")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::4 end-dt46 vrf Vrf30" in cfg
+    assert "opcode 0:0:0:4:: end-dt46 vrf Vrf30" in cfg
 
 
 def test_c5_opcode_service_sid_marking():
@@ -148,12 +150,12 @@ def test_c5_opcode_service_sid_marking():
     logger.info("C5: end-dt46 with service-sid-marking")
 
     output = _opcode_cmd(
-        router, "opcode ::5 end-dt46 vrf Vrf30 service-sid-marking"
+        router, "opcode 0:0:0:5:: end-dt46 vrf Vrf30 service-sid-marking"
     )
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::5 end-dt46 vrf Vrf30 service-sid-marking" in cfg
+    assert "opcode 0:0:0:5:: end-dt46 vrf Vrf30 service-sid-marking" in cfg
 
 
 def test_c6_malformed_word():
@@ -180,11 +182,11 @@ def test_c8_vrf_not_exist_accepted():
     router = _get_router()
     logger.info("C8: VRF not exist (deferred)")
 
-    output = _opcode_cmd(router, "opcode ::8 end-dt4 vrf NoSuchVrf")
+    output = _opcode_cmd(router, "opcode 0:0:0:8:: end-dt4 vrf NoSuchVrf")
     assert "%" not in output, "Should accept config: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::8 end-dt4 vrf NoSuchVrf" in cfg
+    assert "opcode 0:0:0:8:: end-dt4 vrf NoSuchVrf" in cfg
 
 
 def test_c9_duplicate_sid():
@@ -192,20 +194,20 @@ def test_c9_duplicate_sid():
     router = _get_router()
     logger.info("C9: duplicate SID")
 
-    output = _opcode_cmd(router, "opcode ::1 end")
+    output = _opcode_cmd(router, "opcode 0:0:0:1:: end")
     assert "already configured" in output or "%" in output
 
 
 def test_c10_delete_sid():
-    """C10: no opcode ::4 -> deletes successfully."""
+    """C10: no opcode 0:0:0:4:: -> deletes successfully."""
     router = _get_router()
     logger.info("C10: delete opcode SID")
 
-    output = _opcode_cmd(router, "no opcode ::4")
+    output = _opcode_cmd(router, "no opcode 0:0:0:4::")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode ::4 end-dt46" not in cfg
+    assert "opcode 0:0:0:4:: end-dt46" not in cfg
 
 
 def test_c11_delete_nonexistent():
@@ -213,7 +215,7 @@ def test_c11_delete_nonexistent():
     router = _get_router()
     logger.info("C11: delete non-existent SID")
 
-    output = _opcode_cmd(router, "no opcode ::ff")
+    output = _opcode_cmd(router, "no opcode 0:0:0:ff::")
     assert "not configured" in output or "%" in output
 
 
@@ -223,7 +225,7 @@ def test_c12_locator_delete_cascade():
     logger.info("C12: locator delete cascade")
 
     cfg_before = _running_config(router)
-    assert "opcode ::1 end" in cfg_before
+    assert "opcode 0:0:0:1:: end" in cfg_before
 
     router.vtysh_cmd(
         "configure terminal\n"
@@ -235,9 +237,9 @@ def test_c12_locator_delete_cascade():
     )
 
     cfg_after = _running_config(router)
-    assert "opcode ::1" not in cfg_after
-    assert "opcode ::2" not in cfg_after
-    assert "opcode ::3" not in cfg_after
+    assert "opcode 0:0:0:1::" not in cfg_after
+    assert "opcode 0:0:0:2::" not in cfg_after
+    assert "opcode 0:0:0:3::" not in cfg_after
 
 
 def test_c13_readd_after_delete():
@@ -255,19 +257,19 @@ def test_c13_readd_after_delete():
         "end"
     )
 
-    output = _opcode_cmd(router, "opcode ::1 end")
+    output = _opcode_cmd(router, "opcode 0:0:0:1:: end")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
-    output = _opcode_cmd(router, "no opcode ::1")
+    output = _opcode_cmd(router, "no opcode 0:0:0:1::")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
-    output = _opcode_cmd(router, "opcode ::1 end")
+    output = _opcode_cmd(router, "opcode 0:0:0:1:: end")
     assert "%" not in output, "Re-add after delete should succeed: {}".format(
         output
     )
 
     cfg = _running_config(router)
-    assert "opcode ::1 end" in cfg
+    assert "opcode 0:0:0:1:: end" in cfg
 
 
 def test_c14_sid_manager_allocation():
@@ -287,7 +289,7 @@ def test_c14_sid_manager_allocation():
 
 
 def test_c15_rib_route_end():
-    """C15: verify RIB seg6local route installed for opcode ::1 end."""
+    """C15: verify RIB seg6local route installed for opcode 0:0:0:1:: end."""
     router = _get_router()
     logger.info("C15: RIB route for end SID")
 
@@ -317,7 +319,7 @@ def test_c16_rib_route_end_dt46():
     router = _get_router()
     logger.info("C16: RIB route for end-dt46 SID")
 
-    output = _opcode_cmd(router, "opcode ::a end-dt46 vrf Vrf30")
+    output = _opcode_cmd(router, "opcode 0:0:0:a:: end-dt46 vrf Vrf30")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     def _check():
