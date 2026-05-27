@@ -667,14 +667,13 @@ DEFPY (locator_opcode,
 	else
 		behavior = ZEBRA_SEG6_LOCAL_ACTION_END;
 
-	/* Step 3: VRF resolution for DT-family behaviors. */
+	/* Step 3: VRF resolution for DT-family behaviors.
+	 * Accept config even if the VRF does not yet exist - install will be
+	 * retried on VRF enable (see zebra_srv6_opcode_vrf_enable).
+	 */
 	if (behavior != ZEBRA_SEG6_LOCAL_ACTION_END) {
 		vrf = vrf_lookup_by_name(vrfname);
-		if (!vrf) {
-			vty_out(vty, "%% VRF '%s' does not exist\n", vrfname);
-			return CMD_WARNING_CONFIG_FAILED;
-		}
-		vrf_id = vrf->vrf_id;
+		vrf_id = vrf ? vrf->vrf_id : VRF_UNKNOWN;
 	}
 
 	/* Step 4: prefixlen sanity - must equal block + node + function bits. */
@@ -702,6 +701,9 @@ DEFPY (locator_opcode,
 
 	/* Step 6: hand off to opcode subsystem. */
 	ret = zebra_srv6_opcode_add(locator, &sid_pfx.prefix, behavior, vrf_id,
+				    (behavior != ZEBRA_SEG6_LOCAL_ACTION_END)
+					    ? vrfname
+					    : NULL,
 				    err, sizeof(err));
 	if (ret < 0) {
 		vty_out(vty, "%% Failed to add opcode SID: %s\n", err);

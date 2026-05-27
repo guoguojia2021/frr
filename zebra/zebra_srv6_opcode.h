@@ -21,13 +21,15 @@
 #include <netinet/in.h>
 
 #include "lib/srv6.h"
+#include "lib/vrf.h"
 #include "zebra/zebra_srv6.h"
 
 struct vty;
 
 struct zebra_srv6_opcode_sid {
 	struct srv6_locator *locator;	/* parent locator (back-ptr) */
-	struct srv6_sid_ctx ctx;	/* behavior + vrf_id */
+	struct srv6_sid_ctx ctx;	/* behavior + vrf_id (may be VRF_UNKNOWN) */
+	char vrfname[VRF_NAMSIZ];	/* VRF name kept for late resolution */
 	struct in6_addr value;		/* SID value (locator prefix + func) */
 	uint16_t prefixlen;		/* block + node + function bits */
 	struct zebra_srv6_sid *sm_sid;	/* handle returned by SID Manager */
@@ -44,7 +46,12 @@ void zebra_srv6_opcode_finish(void);
 int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value,
 			  enum seg6local_action_t behavior, vrf_id_t vrf_id,
-			  char *err, size_t err_sz);
+			  const char *vrfname, char *err, size_t err_sz);
+
+/* Retry install of all opcode SIDs that name this VRF (called from
+ * zebra_vrf_enable when a previously-unknown VRF becomes active).
+ */
+void zebra_srv6_opcode_vrf_enable(struct vrf *vrf);
 
 int zebra_srv6_opcode_del(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value, char *err,

@@ -29,6 +29,7 @@
 #include "zebra/interface.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_vxlan.h"
+#include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_netns_notify.h"
 #include "zebra/zebra_routemap.h"
 #include "zebra/zebra_vrf_clippy.c"
@@ -158,6 +159,9 @@ static int zebra_vrf_enable(struct vrf *vrf)
 
 	/* Kick off any VxLAN-EVPN processing. */
 	zebra_vxlan_vrf_enable(zvrf);
+
+	/* Retry install of opcode SIDs that were waiting for this VRF. */
+	zebra_srv6_opcode_vrf_enable(vrf);
 
 	return 0;
 }
