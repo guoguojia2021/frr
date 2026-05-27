@@ -89,6 +89,7 @@ RUN apt update && apt upgrade -y && \
     python3 -m pip install 'scapy>=2.4.5' && \
     python3 -m pip install xmltodict && \
     python3 -m pip install git+https://github.com/mininet/mininet.git && \
+    python3 -m pip install 'jinja2<3.1' && \
     python3 -m pip install git+https://github.com/Exa-Networks/exabgp@0659057837cd6c6351579e9f0fa47e9fb7de7311
 
 ARG UID=1010
