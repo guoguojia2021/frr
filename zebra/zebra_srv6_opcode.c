@@ -4,14 +4,10 @@
  *
  * See zebra/zebra_srv6_opcode.h for design notes.
  *
- * Iteration 1 status:
- *   - CLI plumbing (add/del/lookup/cleanup/config_write)  ... DONE
- *   - SID Manager hand-off (get_srv6_sid + release)         ... TODO
- *   - RIB install/uninstall (rib_add + dplane fan-out)      ... TODO
- *
- * The TODO sections are intentionally left as no-ops so the CLI layer
- * compiles & exercises end-to-end while the backend lands in a follow-up
- * patch (see iter1-backend-detail-design.md).
+ * Implementation status:
+ *   - CLI plumbing (add/del/lookup/cleanup/config_write)  ... DONE (iter 1)
+ *   - SID Manager hand-off (get_srv6_sid + release)         ... DONE (iter 2)
+ *   - RIB install/uninstall (rib_add + dplane fan-out)      ... DONE (iter 3)
  */
 
 #include <zebra.h>
@@ -27,6 +23,8 @@
 #include "zebra/zebra_vrf.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_srv6_opcode.h"
+#include "zebra/rib.h"
+#include "zebra/interface.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZSRV6_OPCODE, "SRv6 opcode SID");
 
@@ -58,6 +56,92 @@ opcode_sid_lookup(const struct srv6_locator *locator,
 			return osid;
 	}
 	return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Route install / uninstall                                          */
+/* ------------------------------------------------------------------ */
+
+static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
+{
+	struct prefix_ipv6 p = {};
+	struct route_entry *re;
+	struct nexthop nexthop = {};
+	struct nexthop_group ng = {};
+	struct seg6local_context ctx = {};
+	struct interface *ifp = NULL;
+	struct vrf *vrf;
+	int ret;
+
+	p.family = AF_INET6;
+	p.prefixlen = osid->prefixlen;
+	p.prefix = osid->value;
+
+	switch (osid->ctx.behavior) {
+	case ZEBRA_SEG6_LOCAL_ACTION_END:
+		ifp = if_lookup_by_name(DEFAULT_SRV6_IFNAME, VRF_DEFAULT);
+		break;
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+		vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
+		if (!vrf_is_enabled(vrf))
+			return -1;
+		ctx.table = vrf->data.l.table_id;
+		ifp = if_get_vrf_loopback(vrf->vrf_id);
+		break;
+	default:
+		return -1;
+	}
+
+	if (!ifp)
+		return -1;
+
+	ctx.block_len = osid->locator->block_bits_length;
+	ctx.node_len = osid->locator->node_bits_length;
+	ctx.function_len = osid->locator->function_bits_length;
+
+	nexthop.type = NEXTHOP_TYPE_IFINDEX;
+	nexthop.ifindex = ifp->ifindex;
+	nexthop_add_srv6_seg6local(&nexthop, osid->ctx.behavior, &ctx);
+	nexthop_group_add_sorted(&ng, &nexthop);
+
+	re = zebra_rib_route_entry_new(VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
+				       ZEBRA_FLAG_ALLOW_RECURSION, 0, 0, 0, 0,
+				       0, 0);
+	if (!re) {
+		nexthop_del_srv6_seg6local(&nexthop);
+		return -1;
+	}
+
+	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, (struct prefix *)&p,
+				NULL, re, &ng, false);
+
+	nexthop_del_srv6_seg6local(&nexthop);
+
+	if (ret < 0)
+		return -1;
+
+	osid->installed = true;
+	return 0;
+}
+
+static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
+{
+	struct prefix_ipv6 p = {};
+
+	if (!osid->installed)
+		return;
+
+	p.family = AF_INET6;
+	p.prefixlen = osid->prefixlen;
+	p.prefix = osid->value;
+
+	rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
+		   0, (const struct prefix *)&p, NULL, NULL, 0, 0, 0, 0,
+		   false);
+
+	osid->installed = false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -134,6 +218,11 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		osid->sm_sid = sm_sid;
 	}
 
+	/* Install seg6local route into RIB */
+	if (opcode_sid_install(osid) < 0)
+		zlog_warn("%s: route install failed for SID %pI6 under locator %s",
+			  __func__, &osid->value, locator->name);
+
 	return 0;
 }
 
@@ -159,6 +248,8 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 		return -1;
 	}
 
+	opcode_sid_uninstall(osid);
+
 	/* Release SID Manager state before freeing the local entry. */
 	if (osid->sm_sid) {
 		release_srv6_sid_internal(osid->sm_sid->ctx);
@@ -181,6 +272,8 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 	for (ALL_LIST_ELEMENTS(g_opcode_sids, node, nnode, osid)) {
 		if (osid->locator != locator)
 			continue;
+
+		opcode_sid_uninstall(osid);
 
 		/* Release SID Manager state before unlinking the entry. */
 		if (osid->sm_sid) {
