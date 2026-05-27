@@ -1746,9 +1746,40 @@ DEFUNSH(VTYSH_ZEBRA, srv6_locators, srv6_locators_cmd,
 }
 
 DEFUNSH(VTYSH_ZEBRA, srv6_locator, srv6_locator_cmd,
-	"locator WORD",
+	"locator WORD [prefix X:X::X:X/M [block-len (16-64)]"
+	" [node-len (16-64)] [func-bits (0-80)] [argu-bits (8-80)]]",
 	"Segment Routing SRv6 locator\n"
-	"Specify locator-name\n")
+	"Specify locator-name\n"
+	"Configure SRv6 locator prefix\n"
+	"Specify SRv6 locator prefix\n"
+	"Configure SRv6 locator block length in bits\n"
+	"Specify SRv6 locator block length in bits\n"
+	"Configure SRv6 locator node length in bits\n"
+	"Specify SRv6 locator node length in bits\n"
+	"Configure SRv6 locator function length in bits\n"
+	"Specify SRv6 locator function length in bits\n"
+	"Configure SRv6 locator argument length in bits\n"
+	"Specify SRv6 locator argument length in bits\n")
+{
+	vty->node = SRV6_LOC_NODE;
+	return CMD_SUCCESS;
+}
+
+DEFUNSH(VTYSH_ZEBRA, srv6_compress_locator, srv6_compress_locator_cmd,
+	"locator WORD prefix X:X::X:X/M compress-16 next"
+	" [block-len (16-64)] [node-len (16-64)] [func-bits (16-64)]",
+	"Segment Routing SRv6 locator\n"
+	"Specify locator-name\n"
+	"Configure SRv6 locator prefix\n"
+	"Specify SRv6 locator prefix\n"
+	"Configure SRv6 micro-sid\n"
+	"Specify SRv6 micro-sid flavor\n"
+	"Configure SRv6 locator block length in bits\n"
+	"Specify SRv6 locator block length in bits\n"
+	"Configure SRv6 locator node length in bits\n"
+	"Specify SRv6 locator node length in bits\n"
+	"Configure SRv6 locator function length in bits\n"
+	"Specify SRv6 locator function length in bits\n")
 {
 	vty->node = SRV6_LOC_NODE;
 	return CMD_SUCCESS;
@@ -5672,6 +5703,7 @@ void vtysh_init_vty(void)
 	install_element(SRV6_SIDS_NODE, &vtysh_end_all_cmd);
 
 	install_element(SRV6_LOCS_NODE, &srv6_locator_cmd);
+	install_element(SRV6_LOCS_NODE, &srv6_compress_locator_cmd);
 	install_element(SRV6_LOCS_NODE, &exit_srv6_locs_config_cmd);
 	install_element(SRV6_LOCS_NODE, &vtysh_end_all_cmd);
 

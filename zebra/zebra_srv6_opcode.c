@@ -8,6 +8,8 @@
  *   - CLI plumbing (add/del/lookup/cleanup/config_write)  ... DONE (iter 1)
  *   - SID Manager hand-off (get_srv6_sid + release)         ... DONE (iter 2)
  *   - RIB install/uninstall (rib_add + dplane fan-out)      ... DONE (iter 3)
+ *   - 8.2.2 CLI compatibility (bare WORD opcode, end-x,
+ *     service-sid-marking)                                  ... DONE (iter 4)
  */
 
 #include <zebra.h>
@@ -40,6 +42,7 @@ static void opcode_sid_free(void *arg)
 	XFREE(MTYPE_ZSRV6_OPCODE, arg);
 }
 
+/* Lookup non-end-x SID by full SID value. */
 static struct zebra_srv6_opcode_sid *
 opcode_sid_lookup(const struct srv6_locator *locator,
 		  const struct in6_addr *sid_value)
@@ -51,9 +54,41 @@ opcode_sid_lookup(const struct srv6_locator *locator,
 		return NULL;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
-		if (osid->locator == locator &&
-		    IPV6_ADDR_SAME(&osid->value, sid_value))
+		if (osid->locator != locator)
+			continue;
+		if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_X)
+			continue;
+		if (IPV6_ADDR_SAME(&osid->value, sid_value))
 			return osid;
+	}
+	return NULL;
+}
+
+/* Lookup end-x SID by full SID value + ifname + nexthop. */
+static struct zebra_srv6_opcode_sid *
+opcode_sid_endx_lookup(const struct srv6_locator *locator,
+		       const struct in6_addr *sid_value, const char *ifname,
+		       const struct ipaddr *nexthop)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids)
+		return NULL;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->locator != locator)
+			continue;
+		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+			continue;
+		if (!IPV6_ADDR_SAME(&osid->value, sid_value))
+			continue;
+		if (ifname && strncmp(osid->endx_ifname, ifname,
+				      sizeof(osid->endx_ifname)) != 0)
+			continue;
+		if (memcmp(&osid->endx_nexthop, nexthop, sizeof(*nexthop)) != 0)
+			continue;
+		return osid;
 	}
 	return NULL;
 }
@@ -106,8 +141,12 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		ifp = if_get_vrf_loopback(vrf->vrf_id);
 		break;
 	}
-	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X:
+		/* end-x is currently CLI-tracked only; do not install yet.
+		 * Datapath wiring lands in a follow-up iteration.
+		 */
+		return 0;
+	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_T:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX6:
@@ -204,21 +243,37 @@ void zebra_srv6_opcode_finish(void)
 
 int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value,
+			  const struct in6_addr *opcode_value,
+			  const char *opcode_str,
 			  enum seg6local_action_t behavior, vrf_id_t vrf_id,
-			  const char *vrfname, char *err, size_t err_sz)
+			  const char *vrfname, bool service_sid_marking,
+			  const char *endx_ifname,
+			  const struct ipaddr *endx_nexthop, char *err,
+			  size_t err_sz)
 {
 	struct zebra_srv6_opcode_sid *osid;
+	bool is_endx = (behavior == ZEBRA_SEG6_LOCAL_ACTION_END_X);
 
 	if (!g_opcode_sids) {
 		snprintf(err, err_sz, "opcode subsystem not initialized");
 		return -1;
 	}
 
-	if (opcode_sid_lookup(locator, sid_value)) {
-		snprintf(err, err_sz,
-			 "SID already configured under locator %s",
-			 locator->name);
-		return -1;
+	if (is_endx) {
+		if (opcode_sid_endx_lookup(locator, sid_value, endx_ifname,
+					   endx_nexthop)) {
+			snprintf(err, err_sz,
+				 "end-x SID with same iface/nexthop already configured under locator %s",
+				 locator->name);
+			return -1;
+		}
+	} else {
+		if (opcode_sid_lookup(locator, sid_value)) {
+			snprintf(err, err_sz,
+				 "SID already configured under locator %s",
+				 locator->name);
+			return -1;
+		}
 	}
 
 	osid = XCALLOC(MTYPE_ZSRV6_OPCODE, sizeof(*osid));
@@ -227,11 +282,23 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 	osid->ctx.vrf_id = vrf_id;
 	if (vrfname)
 		strlcpy(osid->vrfname, vrfname, sizeof(osid->vrfname));
+	if (opcode_str)
+		strlcpy(osid->opcode_str, opcode_str, sizeof(osid->opcode_str));
+	if (opcode_value)
+		osid->opcode_value = *opcode_value;
 	osid->value = *sid_value;
 	osid->prefixlen = locator->block_bits_length +
 			  locator->node_bits_length +
 			  locator->function_bits_length;
 	osid->installed = false;
+	osid->service_sid_marking = service_sid_marking;
+	if (is_endx) {
+		if (endx_ifname)
+			strlcpy(osid->endx_ifname, endx_ifname,
+				sizeof(osid->endx_ifname));
+		if (endx_nexthop)
+			osid->endx_nexthop = *endx_nexthop;
+	}
 
 	listnode_add(g_opcode_sids, osid);
 
@@ -244,7 +311,9 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 	 * and the second registration would be rejected. Resolution is
 	 * finished later by zebra_srv6_opcode_vrf_enable().
 	 */
-	if (behavior != ZEBRA_SEG6_LOCAL_ACTION_END) {
+	if (behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	    behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	    behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46) {
 		struct vrf *v = vrf_lookup_by_name(osid->vrfname);
 
 		if (v && vrf_is_enabled(v))
@@ -252,6 +321,10 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		else
 			return 0;
 	}
+
+	/* end-x is currently CLI-tracked only; skip SID Manager + install. */
+	if (is_endx)
+		return 0;
 
 	/* Register the SID with the SID Manager (explicit allocation). */
 	{
@@ -314,24 +387,53 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 	return 0;
 }
 
+int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
+			       const struct in6_addr *sid_value,
+			       const char *ifname,
+			       const struct ipaddr *nexthop, char *err,
+			       size_t err_sz)
+{
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids) {
+		snprintf(err, err_sz, "opcode subsystem not initialized");
+		return -1;
+	}
+
+	osid = opcode_sid_endx_lookup(locator, sid_value, ifname, nexthop);
+	if (!osid) {
+		char buf[INET6_ADDRSTRLEN];
+
+		inet_ntop(AF_INET6, sid_value, buf, sizeof(buf));
+		snprintf(err, err_sz,
+			 "end-x SID %s with iface %s not configured under locator %s",
+			 buf, ifname, locator->name);
+		return -1;
+	}
+
+	/* end-x is not installed in RIB yet; just unlink. */
+	listnode_delete(g_opcode_sids, osid);
+	opcode_sid_free(osid);
+	return 0;
+}
+
 void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 {
 	struct listnode *node;
 	struct zebra_srv6_opcode_sid *osid;
-	int n_total = 0, n_match = 0;
 
 	if (!g_opcode_sids || !vrf)
 		return;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
-		n_total++;
 		if (osid->installed)
 			continue;
-		if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
+		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT4 &&
+		    osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT6 &&
+		    osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
 			continue;
 		if (strncmp(osid->vrfname, vrf->name, VRF_NAMSIZ) != 0)
 			continue;
-		n_match++;
 
 		/* Pin the now-resolved VRF id into the SID context so that
 		 * each opcode SID has a unique ctx for the SID Manager.
@@ -355,9 +457,6 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 			zlog_warn("%s: retry install still failing for SID %pI6 (vrf %s)",
 				  __func__, &osid->value, osid->vrfname);
 	}
-
-	(void)n_total;
-	(void)n_match;
 }
 
 void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
@@ -385,12 +484,50 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 	}
 }
 
+/* Format the original 8.2.2-style "opcode WORD" string into a buffer.
+ * If the entry was created via the legacy 10.3 prefix-form, opcode_str
+ * may be empty; in that case fall back to printing the function bits
+ * carved out of the full SID value.
+ */
+static void opcode_str_format(const struct zebra_srv6_opcode_sid *osid,
+			      char *out, size_t out_sz)
+{
+	struct in6_addr opcode = {};
+
+	if (osid->opcode_str[0] != '\0') {
+		strlcpy(out, osid->opcode_str, out_sz);
+		return;
+	}
+
+	if (!IN6_IS_ADDR_UNSPECIFIED(&osid->opcode_value))
+		opcode = osid->opcode_value;
+	else {
+		uint8_t prefix_bits = osid->locator->block_bits_length +
+				      osid->locator->node_bits_length;
+		int byte_idx, bit_in_byte;
+
+		/* Re-derive function bits by zeroing the locator-prefix
+		 * leading portion of the full SID value.
+		 */
+		opcode = osid->value;
+		for (byte_idx = 0; byte_idx < (prefix_bits / 8); byte_idx++)
+			opcode.s6_addr[byte_idx] = 0;
+		bit_in_byte = prefix_bits % 8;
+		if (bit_in_byte)
+			opcode.s6_addr[byte_idx] &=
+				(uint8_t)(0xFF >> bit_in_byte);
+	}
+
+	inet_ntop(AF_INET6, &opcode, out, out_sz);
+}
+
 void zebra_srv6_opcode_config_write(struct vty *vty,
 				    const struct srv6_locator *locator)
 {
 	struct listnode *node;
 	struct zebra_srv6_opcode_sid *osid;
-	struct prefix_ipv6 sid_pfx;
+	char op_str[INET6_ADDRSTRLEN];
+	char nh_str[INET6_ADDRSTRLEN];
 	struct vrf *vrf;
 
 	if (!g_opcode_sids)
@@ -400,33 +537,62 @@ void zebra_srv6_opcode_config_write(struct vty *vty,
 		if (osid->locator != locator)
 			continue;
 
-		/* Re-build prefix_ipv6 so we can use the %pFX formatter. */
-		memset(&sid_pfx, 0, sizeof(sid_pfx));
-		sid_pfx.family = AF_INET6;
-		sid_pfx.prefixlen = osid->prefixlen;
-		sid_pfx.prefix = osid->value;
+		opcode_str_format(osid, op_str, sizeof(op_str));
 
 		switch (osid->ctx.behavior) {
 		case ZEBRA_SEG6_LOCAL_ACTION_END:
-			vty_out(vty, "    opcode %pFX end\n", &sid_pfx);
+			vty_out(vty, "    opcode %s end\n", op_str);
 			break;
 		case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
-			vty_out(vty, "    opcode %pFX end-dt4 vrf %s\n",
-				&sid_pfx, vrf ? vrf->name : "default");
+			vty_out(vty, "    opcode %s end-dt4 vrf %s%s\n",
+				op_str,
+				vrf ? vrf->name
+				    : (osid->vrfname[0] ? osid->vrfname
+							 : "default"),
+				osid->service_sid_marking
+					? " service-sid-marking"
+					: "");
 			break;
 		case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
-			vty_out(vty, "    opcode %pFX end-dt6 vrf %s\n",
-				&sid_pfx, vrf ? vrf->name : "default");
+			vty_out(vty, "    opcode %s end-dt6 vrf %s%s\n",
+				op_str,
+				vrf ? vrf->name
+				    : (osid->vrfname[0] ? osid->vrfname
+							 : "default"),
+				osid->service_sid_marking
+					? " service-sid-marking"
+					: "");
 			break;
 		case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
-			vty_out(vty, "    opcode %pFX end-dt46 vrf %s\n",
-				&sid_pfx, vrf ? vrf->name : "default");
+			vty_out(vty, "    opcode %s end-dt46 vrf %s%s\n",
+				op_str,
+				vrf ? vrf->name
+				    : (osid->vrfname[0] ? osid->vrfname
+							 : "default"),
+				osid->service_sid_marking
+					? " service-sid-marking"
+					: "");
+			break;
+		case ZEBRA_SEG6_LOCAL_ACTION_END_X:
+			if (osid->endx_nexthop.ipa_type == IPADDR_V4)
+				inet_ntop(AF_INET,
+					  &osid->endx_nexthop.ipaddr_v4,
+					  nh_str, sizeof(nh_str));
+			else if (osid->endx_nexthop.ipa_type == IPADDR_V6)
+				inet_ntop(AF_INET6,
+					  &osid->endx_nexthop.ipaddr_v6,
+					  nh_str, sizeof(nh_str));
+			else
+				strlcpy(nh_str, "0.0.0.0", sizeof(nh_str));
+
+			vty_out(vty,
+				"    opcode %s end-x interface %s nexthop %s\n",
+				op_str, osid->endx_ifname, nh_str);
 			break;
 		case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
-		case ZEBRA_SEG6_LOCAL_ACTION_END_X:
 		case ZEBRA_SEG6_LOCAL_ACTION_END_T:
 		case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
 		case ZEBRA_SEG6_LOCAL_ACTION_END_DX6:

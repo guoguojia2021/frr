@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * Zebra SRv6 opcode CLI - manages MySIDs configured via
- *   "opcode WORD <end | end-dt4|end-dt6|end-dt46 vrf VRF>"
+ *   "opcode WORD <end | end-dt4|end-dt6|end-dt46 vrf VRF [service-sid-marking]
+ *                | end-x interface IFNAME nexthop A.B.C.D|X:X::X:X>"
  *
  * alibgp extension that ports the 8.2.2 opcode CLI on top of the 10.3
  * SID Manager. Acts as a thin front-end:
@@ -11,8 +12,14 @@
  *      dplane_fpm_sonic provider encodes RTM_NEWSRV6LOCALSID and
  *      forwards it to fpmsyncd downstream.
  *
- * Iteration 1 scope: end / end-dt4 / end-dt6 / end-dt46
- * NOT in scope: End.X, sidmarking, BSID
+ * The first argument of the 8.2.2 "opcode WORD ..." CLI is a bare IPv6
+ * address that encodes ONLY the function bits (block + node bits are
+ * zero). The full SID prefix is computed by OR-ing the WORD into the
+ * locator prefix.
+ *
+ * Supported behaviors: end / end-dt4 / end-dt6 / end-dt46 / end-x.
+ * Tracking-only fields (no datapath effect yet): service_sid_marking,
+ * endx_ifname/endx_nexthop. Uplift to be done in follow-up iterations.
  */
 
 #ifndef _ZEBRA_SRV6_OPCODE_H
@@ -20,6 +27,8 @@
 
 #include <netinet/in.h>
 
+#include "lib/if.h"
+#include "lib/ipaddr.h"
 #include "lib/srv6.h"
 #include "lib/vrf.h"
 #include "zebra/zebra_srv6.h"
@@ -30,10 +39,15 @@ struct zebra_srv6_opcode_sid {
 	struct srv6_locator *locator;	/* parent locator (back-ptr) */
 	struct srv6_sid_ctx ctx;	/* behavior + vrf_id (may be VRF_UNKNOWN) */
 	char vrfname[VRF_NAMSIZ];	/* VRF name kept for late resolution */
-	struct in6_addr value;		/* SID value (locator prefix + func) */
+	char opcode_str[INET6_ADDRSTRLEN]; /* original "opcode WORD" hex form */
+	struct in6_addr opcode_value;	/* WORD parsed as IPv6 (function only) */
+	struct in6_addr value;		/* full SID = locator prefix OR opcode */
 	uint16_t prefixlen;		/* block + node + function bits */
 	struct zebra_srv6_sid *sm_sid;	/* handle returned by SID Manager */
 	bool installed;			/* true after rib_add succeeded */
+	bool service_sid_marking;	/* end-dt* option (tracking only) */
+	char endx_ifname[IFNAMSIZ];	/* end-x outgoing iface */
+	struct ipaddr endx_nexthop;	/* end-x nexthop address */
 };
 
 /* Lifecycle hooks (called from zebra_srv6_init/zebra_srv6_terminate). */
@@ -41,21 +55,42 @@ void zebra_srv6_opcode_init(void);
 void zebra_srv6_opcode_finish(void);
 
 /* Configuration entry-points called from VTY layer.
- * Both return 0 on success, -1 on failure with err filled in.
+ * All return 0 on success, -1 on failure with err filled in.
+ *
+ * sid_value : full SID (locator prefix OR opcode WORD)
+ * opcode_value : WORD parsed as IPv6 (function-only, used for config_write)
+ * opcode_str : original WORD string (for config_write fidelity)
+ * vrfname : VRF name for end-dt* behaviors (NULL for end / end-x)
+ * service_sid_marking : end-dt* "service-sid-marking" flag
+ * endx_ifname / endx_nexthop : end-x outgoing iface + nexthop (NULL/empty
+ *   for non-end-x behaviors)
  */
 int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value,
+			  const struct in6_addr *opcode_value,
+			  const char *opcode_str,
 			  enum seg6local_action_t behavior, vrf_id_t vrf_id,
-			  const char *vrfname, char *err, size_t err_sz);
+			  const char *vrfname, bool service_sid_marking,
+			  const char *endx_ifname,
+			  const struct ipaddr *endx_nexthop, char *err,
+			  size_t err_sz);
 
 /* Retry install of all opcode SIDs that name this VRF (called from
  * zebra_vrf_enable when a previously-unknown VRF becomes active).
  */
 void zebra_srv6_opcode_vrf_enable(struct vrf *vrf);
 
+/* Delete a non-end-x SID (matched by full SID value). */
 int zebra_srv6_opcode_del(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value, char *err,
 			  size_t err_sz);
+
+/* Delete a specific end-x SID (matched by SID + iface + nexthop). */
+int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
+			       const struct in6_addr *sid_value,
+			       const char *ifname,
+			       const struct ipaddr *nexthop, char *err,
+			       size_t err_sz);
 
 /* Cleanup all opcode SIDs that belong to a locator (called from
  * "no locator WORD" path before the locator is freed).

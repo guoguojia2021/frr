@@ -1864,30 +1864,30 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 					   ? SRV6_ENDPOINT_BEHAVIOR_END_DT6_USID
 					   : SRV6_ENDPOINT_BEHAVIOR_END_DT6);
 		static_attr.srv6_l3vpn->loc_block_len =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->block_bits_length;
+			locator->block_bits_length;
 		static_attr.srv6_l3vpn->loc_node_len =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->node_bits_length;
+			locator->node_bits_length;
 		static_attr.srv6_l3vpn->func_len =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->function_bits_length;
+			locator->function_bits_length;
 		static_attr.srv6_l3vpn->arg_len =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->argument_bits_length;
-		static_attr.srv6_l3vpn->transposition_len =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->function_bits_length;
-		static_attr.srv6_l3vpn->transposition_offset =
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->block_bits_length +
-			from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->node_bits_length;
-		;
+			locator->argument_bits_length;
+		/* alibgp 8.2.2-style on-wire SID: fold the auto-allocated
+		 * function value back into the SID (so the SID Sub-TLV
+		 * carries the complete 128-bit SID), and zero the
+		 * transposition fields so 8.2.2 peers do not attempt to
+		 * re-transpose from the BGP label.
+		 */
 		memcpy(&static_attr.srv6_l3vpn->sid,
-		       &from_bgp->vpn_policy[afi]
-				.tovpn_sid_locator->prefix.prefix,
+		       &locator->prefix.prefix,
 		       sizeof(struct in6_addr));
+		transpose_sid(&static_attr.srv6_l3vpn->sid,
+			      from_bgp->vpn_policy[afi]
+				      .tovpn_sid_transpose_label,
+			      locator->block_bits_length +
+				      locator->node_bits_length,
+			      locator->function_bits_length);
+		static_attr.srv6_l3vpn->transposition_len = 0;
+		static_attr.srv6_l3vpn->transposition_offset = 0;
 	} else if (from_bgp->tovpn_sid_locator) {
 		struct srv6_locator *locator = from_bgp->tovpn_sid_locator;
 
@@ -1901,21 +1901,27 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 				? SRV6_ENDPOINT_BEHAVIOR_END_DT46_USID
 				: SRV6_ENDPOINT_BEHAVIOR_END_DT46;
 		static_attr.srv6_l3vpn->loc_block_len =
-			from_bgp->tovpn_sid_locator->block_bits_length;
+			locator->block_bits_length;
 		static_attr.srv6_l3vpn->loc_node_len =
-			from_bgp->tovpn_sid_locator->node_bits_length;
+			locator->node_bits_length;
 		static_attr.srv6_l3vpn->func_len =
-			from_bgp->tovpn_sid_locator->function_bits_length;
+			locator->function_bits_length;
 		static_attr.srv6_l3vpn->arg_len =
-			from_bgp->tovpn_sid_locator->argument_bits_length;
-		static_attr.srv6_l3vpn->transposition_len =
-			from_bgp->tovpn_sid_locator->function_bits_length;
-		static_attr.srv6_l3vpn->transposition_offset =
-			from_bgp->tovpn_sid_locator->block_bits_length +
-			from_bgp->tovpn_sid_locator->node_bits_length;
+			locator->argument_bits_length;
+		/* alibgp 8.2.2-style on-wire SID: fold the auto-allocated
+		 * function value back into the SID and zero transposition
+		 * fields. See twin branch above for rationale.
+		 */
 		memcpy(&static_attr.srv6_l3vpn->sid,
-		       &from_bgp->tovpn_sid_locator->prefix.prefix,
+		       &locator->prefix.prefix,
 		       sizeof(struct in6_addr));
+		transpose_sid(&static_attr.srv6_l3vpn->sid,
+			      from_bgp->tovpn_sid_transpose_label,
+			      locator->block_bits_length +
+				      locator->node_bits_length,
+			      locator->function_bits_length);
+		static_attr.srv6_l3vpn->transposition_len = 0;
+		static_attr.srv6_l3vpn->transposition_offset = 0;
 	}
 
 

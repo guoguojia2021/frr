@@ -10,13 +10,24 @@
 
 """
 test_zebra_srv6_opcode.py:
-Test for SRv6 opcode CLI on zebra (iteration 3 — full RIB install).
+Test for SRv6 opcode CLI on zebra (alibgp 8.2.2-compatible CLI).
+
+Locator format used in the test:
+  locator loc1 prefix fc00:0:1::/48 block-len 32 node-len 16
+                func-bits 16 argu-bits 64
+
+Opcode WORD encodes only the function bits; the full SID is
+locator-prefix OR WORD. Examples:
+  opcode ::1 end                       -> SID fc00:0:1:1::/64
+  opcode ::a end-dt46 vrf Vrf30        -> SID fc00:0:1:a::/64
 
 Verifies:
   - C1~C4: Successful add for end / end-dt4 / end-dt6 / end-dt46
-  - C5~C8: Error handling (malformed prefix, prefixlen mismatch,
-            SID outside locator, VRF not exist)
-  - C9:    Duplicate SID rejection
+  - C5:    Service-sid-marking option accepted on end-dt46
+  - C6:    Malformed nexthop / address rejected
+  - C7:    Opcode WORD with non-zero locator-prefix bits is rejected
+  - C8:    VRF that does not exist is accepted (deferred install)
+  - C9:    Duplicate SID rejected
   - C10:   Successful deletion (releases SID Manager state)
   - C11:   Delete non-existent SID error
   - C12:   Locator deletion cascades opcode SID cleanup
@@ -84,116 +95,125 @@ def _opcode_cmd(router, cmd):
 
 
 def test_c1_opcode_end():
-    """C1: opcode fc00:0:1:1::/64 end — success."""
+    """C1: opcode ::1 end -> full SID fc00:0:1:1::/64."""
     router = _get_router()
     logger.info("C1: add opcode end")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:1::/64 end")
+    output = _opcode_cmd(router, "opcode ::1 end")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:1::/64 end" in cfg
+    assert "opcode ::1 end" in cfg
 
 
 def test_c2_opcode_end_dt4():
-    """C2: opcode fc00:0:1:2::/64 end-dt4 vrf Vrf10 — success."""
+    """C2: opcode ::2 end-dt4 vrf Vrf10 -> full SID fc00:0:1:2::/64."""
     router = _get_router()
     logger.info("C2: add opcode end-dt4")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:2::/64 end-dt4 vrf Vrf10")
+    output = _opcode_cmd(router, "opcode ::2 end-dt4 vrf Vrf10")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:2::/64 end-dt4 vrf Vrf10" in cfg
+    assert "opcode ::2 end-dt4 vrf Vrf10" in cfg
 
 
 def test_c3_opcode_end_dt6():
-    """C3: opcode fc00:0:1:3::/64 end-dt6 vrf Vrf20 — success."""
+    """C3: opcode ::3 end-dt6 vrf Vrf20."""
     router = _get_router()
     logger.info("C3: add opcode end-dt6")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:3::/64 end-dt6 vrf Vrf20")
+    output = _opcode_cmd(router, "opcode ::3 end-dt6 vrf Vrf20")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:3::/64 end-dt6 vrf Vrf20" in cfg
+    assert "opcode ::3 end-dt6 vrf Vrf20" in cfg
 
 
 def test_c4_opcode_end_dt46():
-    """C4: opcode fc00:0:1:4::/64 end-dt46 vrf Vrf30 — success."""
+    """C4: opcode ::4 end-dt46 vrf Vrf30."""
     router = _get_router()
     logger.info("C4: add opcode end-dt46")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:4::/64 end-dt46 vrf Vrf30")
+    output = _opcode_cmd(router, "opcode ::4 end-dt46 vrf Vrf30")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:4::/64 end-dt46 vrf Vrf30" in cfg
+    assert "opcode ::4 end-dt46 vrf Vrf30" in cfg
 
 
-def test_c5_malformed_prefix():
-    """C5: missing /M in prefix — error 'Malformed IPv6 prefix'."""
+def test_c5_opcode_service_sid_marking():
+    """C5: service-sid-marking option accepted on end-dt46."""
     router = _get_router()
-    logger.info("C5: malformed prefix (no /M)")
+    logger.info("C5: end-dt46 with service-sid-marking")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:5:: end")
-    assert "Malformed" in output or "%" in output
+    output = _opcode_cmd(
+        router, "opcode ::5 end-dt46 vrf Vrf30 service-sid-marking"
+    )
+    assert "%" not in output, "Unexpected error: {}".format(output)
+
+    cfg = _running_config(router)
+    assert "opcode ::5 end-dt46 vrf Vrf30 service-sid-marking" in cfg
 
 
-def test_c6_prefixlen_mismatch():
-    """C6: prefixlen /48 != expected /64 — error about prefixlen mismatch."""
+def test_c6_malformed_word():
+    """C6: opcode WORD that is not a valid IPv6 address is rejected."""
     router = _get_router()
-    logger.info("C6: prefixlen mismatch")
+    logger.info("C6: malformed WORD")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1::/48 end")
-    assert "prefixlen" in output or "does not match" in output
+    output = _opcode_cmd(router, "opcode notanaddress end")
+    assert "%" in output
 
 
-def test_c7_sid_outside_locator():
-    """C7: SID outside locator prefix — error 'outside locator'."""
+def test_c7_word_outside_function_bits():
+    """C7: opcode WORD with non-zero bits in locator-prefix portion."""
     router = _get_router()
-    logger.info("C7: SID outside locator")
+    logger.info("C7: WORD with bits in locator-prefix portion")
 
-    output = _opcode_cmd(router, "opcode fc00:0:2:1::/64 end")
-    assert "outside" in output or "%" in output
+    # fc00:: has bits set in the first 16 (block) of the locator prefix
+    output = _opcode_cmd(router, "opcode fc00:: end")
+    assert "%" in output
 
 
-def test_c8_vrf_not_exist():
-    """C8: VRF does not exist — error 'does not exist'."""
+def test_c8_vrf_not_exist_accepted():
+    """C8: VRF that does not exist is ACCEPTED (deferred install)."""
     router = _get_router()
-    logger.info("C8: VRF not exist")
+    logger.info("C8: VRF not exist (deferred)")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:8::/64 end-dt4 vrf NoSuchVrf")
-    assert "does not exist" in output or "%" in output
+    output = _opcode_cmd(router, "opcode ::8 end-dt4 vrf NoSuchVrf")
+    assert "%" not in output, "Should accept config: {}".format(output)
+
+    cfg = _running_config(router)
+    assert "opcode ::8 end-dt4 vrf NoSuchVrf" in cfg
 
 
 def test_c9_duplicate_sid():
-    """C9: duplicate SID — error 'already configured'."""
+    """C9: duplicate opcode -> error 'already configured'."""
     router = _get_router()
     logger.info("C9: duplicate SID")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:1::/64 end")
-    assert "already configured" in output or "Already" in output
+    output = _opcode_cmd(router, "opcode ::1 end")
+    assert "already configured" in output or "%" in output
 
 
 def test_c10_delete_sid():
-    """C10: no opcode fc00:0:1:4::/64 — deletes successfully."""
+    """C10: no opcode ::4 -> deletes successfully."""
     router = _get_router()
     logger.info("C10: delete opcode SID")
 
-    output = _opcode_cmd(router, "no opcode fc00:0:1:4::/64")
+    output = _opcode_cmd(router, "no opcode ::4")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:4::/64" not in cfg
+    assert "opcode ::4 end-dt46" not in cfg
 
 
 def test_c11_delete_nonexistent():
-    """C11: delete non-existent SID — error 'not configured'."""
+    """C11: delete non-existent opcode -> error 'not configured'."""
     router = _get_router()
     logger.info("C11: delete non-existent SID")
 
-    output = _opcode_cmd(router, "no opcode fc00:0:1:ff::/64")
+    output = _opcode_cmd(router, "no opcode ::ff")
     assert "not configured" in output or "%" in output
 
 
@@ -203,7 +223,7 @@ def test_c12_locator_delete_cascade():
     logger.info("C12: locator delete cascade")
 
     cfg_before = _running_config(router)
-    assert "opcode fc00:0:1:1::/64 end" in cfg_before
+    assert "opcode ::1 end" in cfg_before
 
     router.vtysh_cmd(
         "configure terminal\n"
@@ -215,11 +235,13 @@ def test_c12_locator_delete_cascade():
     )
 
     cfg_after = _running_config(router)
-    assert "opcode fc00:0:1:" not in cfg_after
+    assert "opcode ::1" not in cfg_after
+    assert "opcode ::2" not in cfg_after
+    assert "opcode ::3" not in cfg_after
 
 
 def test_c13_readd_after_delete():
-    """C13: re-add SID after deletion succeeds (SID Manager slot freed)."""
+    """C13: re-add SID after deletion succeeds."""
     router = _get_router()
     logger.info("C13: re-add after delete")
 
@@ -228,35 +250,34 @@ def test_c13_readd_after_delete():
         "segment-routing\n"
         "srv6\n"
         "locators\n"
-        "locator loc1\n"
-        "prefix fc00:0:1::/48 block-len 32 node-len 16 func-bits 16\n"
-        "behavior usid\n"
+        "locator loc1 prefix fc00:0:1::/48 block-len 32 node-len 16"
+        " func-bits 16 argu-bits 64\n"
         "end"
     )
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:1::/64 end")
+    output = _opcode_cmd(router, "opcode ::1 end")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
-    cfg = _running_config(router)
-    assert "opcode fc00:0:1:1::/64 end" in cfg
-
-    output = _opcode_cmd(router, "no opcode fc00:0:1:1::/64")
+    output = _opcode_cmd(router, "no opcode ::1")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:1::/64 end")
-    assert "%" not in output, "Re-add after delete should succeed: {}".format(output)
+    output = _opcode_cmd(router, "opcode ::1 end")
+    assert "%" not in output, "Re-add after delete should succeed: {}".format(
+        output
+    )
 
     cfg = _running_config(router)
-    assert "opcode fc00:0:1:1::/64 end" in cfg
+    assert "opcode ::1 end" in cfg
 
 
 def test_c14_sid_manager_allocation():
-    """C14: verify SID Manager allocation — add succeeds (proves get_srv6_sid ok)
-    and locator detail shows chunk ownership."""
+    """C14: SID Manager allocation - locator detail surfaces ownership."""
     router = _get_router()
     logger.info("C14: SID Manager allocation check via locator detail")
 
-    output = router.vtysh_cmd("show segment-routing srv6 locator loc1 detail")
+    output = router.vtysh_cmd(
+        "show segment-routing srv6 locator loc1 detail"
+    )
     assert "loc1" in output, (
         "Locator loc1 should appear in detail output: {}".format(output)
     )
@@ -266,12 +287,14 @@ def test_c14_sid_manager_allocation():
 
 
 def test_c15_rib_route_end():
-    """C15: verify RIB seg6local route installed for opcode end SID."""
+    """C15: verify RIB seg6local route installed for opcode ::1 end."""
     router = _get_router()
     logger.info("C15: RIB route for end SID")
 
     def _check():
-        output = json.loads(router.vtysh_cmd("show ipv6 route fc00:0:1:1::/64 json"))
+        output = json.loads(
+            router.vtysh_cmd("show ipv6 route fc00:0:1:1::/64 json")
+        )
         if not output:
             return "route not found"
         for prefix, routes in output.items():
@@ -279,7 +302,9 @@ def test_c15_rib_route_end():
                 if route.get("protocol") == "static":
                     nexthops = route.get("nexthops", [])
                     for nh in nexthops:
-                        if nh.get("seg6local", {}).get("action", "") == "End":
+                        if (
+                            nh.get("seg6local", {}).get("action", "") == "End"
+                        ):
                             return None
         return "seg6local End nexthop not found in: {}".format(output)
 
@@ -288,15 +313,17 @@ def test_c15_rib_route_end():
 
 
 def test_c16_rib_route_end_dt46():
-    """C16: verify RIB seg6local route installed for opcode end-dt46 SID."""
+    """C16: verify RIB seg6local route installed for opcode end-dt46."""
     router = _get_router()
     logger.info("C16: RIB route for end-dt46 SID")
 
-    output = _opcode_cmd(router, "opcode fc00:0:1:a::/64 end-dt46 vrf Vrf30")
+    output = _opcode_cmd(router, "opcode ::a end-dt46 vrf Vrf30")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     def _check():
-        output = json.loads(router.vtysh_cmd("show ipv6 route fc00:0:1:a::/64 json"))
+        output = json.loads(
+            router.vtysh_cmd("show ipv6 route fc00:0:1:a::/64 json")
+        )
         if not output:
             return "route not found"
         for prefix, routes in output.items():
@@ -318,11 +345,13 @@ def test_c17_rib_route_removed_after_delete():
     router = _get_router()
     logger.info("C17: RIB route removed after delete")
 
-    output = _opcode_cmd(router, "no opcode fc00:0:1:a::/64")
+    output = _opcode_cmd(router, "no opcode ::a")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     def _check():
-        output = json.loads(router.vtysh_cmd("show ipv6 route fc00:0:1:a::/64 json"))
+        output = json.loads(
+            router.vtysh_cmd("show ipv6 route fc00:0:1:a::/64 json")
+        )
         if not output:
             return None
         for prefix, routes in output.items():

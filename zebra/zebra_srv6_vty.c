@@ -323,23 +323,188 @@ DEFUN_NOSH (srv6_locators,
 	return CMD_SUCCESS;
 }
 
-DEFUN_NOSH (srv6_locator,
-            srv6_locator_cmd,
-            "locator WORD",
-            "Segment Routing SRv6 locator\n"
-            "Specify locator-name\n")
+/*
+ * alibgp 8.2.2 compatibility:
+ *   "locator WORD" alone           - enter locator sub-node (10.3 style)
+ *   "locator WORD prefix .. ..."   - one-liner that fills all fields and
+ *                                    enters the sub-node (8.2.2 style).
+ *
+ * The one-liner accepts an optional [argu-bits (8-80)] argument that is
+ * stored on the locator (its on-the-wire effect is wired up by the SAI
+ * layer in a follow-up iteration).
+ */
+DEFPY_NOSH (srv6_locator,
+	    srv6_locator_cmd,
+	    "locator WORD$name [prefix X:X::X:X/M$prefix [block-len (16-64)$block_bit_len] \
+	     [node-len (16-64)$node_bit_len] [func-bits (0-80)$func_bit_len] \
+	     [argu-bits (8-80)$argu_bit_len]]",
+	    "Segment Routing SRv6 locator\n"
+	    "Specify locator-name\n"
+	    "Configure SRv6 locator prefix\n"
+	    "Specify SRv6 locator prefix\n"
+	    "Configure SRv6 locator block length in bits\n"
+	    "Specify SRv6 locator block length in bits\n"
+	    "Configure SRv6 locator node length in bits\n"
+	    "Specify SRv6 locator node length in bits\n"
+	    "Configure SRv6 locator function length in bits\n"
+	    "Specify SRv6 locator function length in bits\n"
+	    "Configure SRv6 locator argument length in bits\n"
+	    "Specify SRv6 locator argument length in bits\n")
 {
 	struct srv6_locator *locator = NULL;
 
-	locator = zebra_srv6_locator_lookup(argv[1]->arg);
-	if (locator) {
-		VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
+	locator = zebra_srv6_locator_lookup(name);
+	if (!locator) {
+		locator = srv6_locator_alloc(name);
 		locator->status_up = true;
+	} else {
+		locator->status_up = true;
+		/* If no prefix on this re-entry line, just push context. */
+		if (!prefix_str) {
+			VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
+			return CMD_SUCCESS;
+		}
+	}
+
+	/* Sub-node only entry (no prefix on the line). */
+	if (!prefix_str) {
+		VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
+		vty->node = SRV6_LOC_NODE;
 		return CMD_SUCCESS;
 	}
 
-	locator = srv6_locator_alloc(argv[1]->arg);
-	locator->status_up = true;
+	/* 8.2.2 one-liner with prefix - fill all locator fields here. */
+	{
+		struct srv6_locator_chunk *chunk = NULL;
+		struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+		struct srv6_locator *other;
+		struct listnode *lnode;
+
+		locator->prefix = *prefix;
+
+		for (ALL_LIST_ELEMENTS_RO(srv6->locators, lnode, other)) {
+			if (other == locator)
+				continue;
+			if (prefix_same((struct prefix *)&other->prefix,
+					(struct prefix *)&locator->prefix)) {
+				vty_out(vty, "%% Duplicate locator prefix\n");
+				return CMD_WARNING_CONFIG_FAILED;
+			}
+		}
+
+		if (block_bit_len == 0 && node_bit_len == 0) {
+			block_bit_len = prefix->prefixlen -
+					ZEBRA_SRV6_LOCATOR_NODE_LENGTH;
+			node_bit_len = ZEBRA_SRV6_LOCATOR_NODE_LENGTH;
+		} else if (block_bit_len == 0) {
+			block_bit_len = prefix->prefixlen - node_bit_len;
+		} else if (node_bit_len == 0) {
+			node_bit_len = prefix->prefixlen - block_bit_len;
+		} else {
+			if (block_bit_len + node_bit_len != prefix->prefixlen) {
+				vty_out(vty,
+					"%% block-len + node-len must be equal to the prefix length %u\n",
+					prefix->prefixlen);
+				return CMD_WARNING_CONFIG_FAILED;
+			}
+		}
+
+		if (prefix->prefixlen + func_bit_len + argu_bit_len > 128) {
+			vty_out(vty,
+				"%% prefix-len + function-len + arg-len cannot be greater than 128\n");
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+
+		locator->block_bits_length = block_bit_len;
+		locator->node_bits_length = node_bit_len;
+		locator->function_bits_length = func_bit_len;
+		locator->argument_bits_length = argu_bit_len;
+
+		if (list_isempty(locator->chunks)) {
+			chunk = srv6_locator_chunk_alloc();
+			chunk->prefix = *prefix;
+			chunk->proto = 0;
+			listnode_add(locator->chunks, chunk);
+		}
+
+		zebra_srv6_locator_format_set(locator, locator->sid_format);
+	}
+
+	VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
+	vty->node = SRV6_LOC_NODE;
+	return CMD_SUCCESS;
+}
+
+/*
+ * 8.2.2 compressed locator (uSID): turns on SRV6_LOCATOR_USID flag and
+ * locks block/node/func to the f3216 format ratios.
+ */
+DEFPY_NOSH (srv6_compress_locator,
+	    srv6_compress_locator_cmd,
+	    "locator WORD$name prefix X:X::X:X/M$prefix compress-16 next \
+	     [block-len (16-64)$block_bit_len] [node-len (16-64)$node_bit_len] \
+	     [func-bits (16-64)$func_bit_len]",
+	    "Segment Routing SRv6 locator\n"
+	    "Specify locator-name\n"
+	    "Configure SRv6 locator prefix\n"
+	    "Specify SRv6 locator prefix\n"
+	    "Configure SRv6 micro-sid\n"
+	    "Specify SRv6 micro-sid flavor\n"
+	    "Configure SRv6 locator block length in bits\n"
+	    "Specify SRv6 locator block length in bits\n"
+	    "Configure SRv6 locator node length in bits\n"
+	    "Specify SRv6 locator node length in bits\n"
+	    "Configure SRv6 locator function length in bits\n"
+	    "Specify SRv6 locator function length in bits\n")
+{
+	struct srv6_locator *locator;
+	struct srv6_locator_chunk *chunk = NULL;
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct srv6_locator *other;
+	struct listnode *lnode;
+
+	locator = zebra_srv6_locator_lookup(name);
+	if (!locator) {
+		locator = srv6_locator_alloc(name);
+		locator->status_up = true;
+	} else {
+		locator->status_up = true;
+	}
+
+	SET_FLAG(locator->flags, SRV6_LOCATOR_USID);
+	locator->prefix = *prefix;
+
+	for (ALL_LIST_ELEMENTS_RO(srv6->locators, lnode, other)) {
+		if (other == locator)
+			continue;
+		if (prefix_same((struct prefix *)&other->prefix,
+				(struct prefix *)&locator->prefix)) {
+			vty_out(vty, "%% Duplicate locator prefix\n");
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+	}
+
+	if (prefix->prefixlen != 48 || (block_bit_len && block_bit_len != 32) ||
+	    (node_bit_len && node_bit_len != 16) ||
+	    (func_bit_len && func_bit_len != 16)) {
+		vty_out(vty,
+			"%% compress-16 next requires prefix /48 with block-len 32 node-len 16 func-bits 16\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	locator->block_bits_length = 32;
+	locator->node_bits_length = 16;
+	locator->function_bits_length = 16;
+	locator->argument_bits_length = 64;
+
+	if (list_isempty(locator->chunks)) {
+		chunk = srv6_locator_chunk_alloc();
+		chunk->prefix = *prefix;
+		chunk->proto = 0;
+		listnode_add(locator->chunks, chunk);
+	}
+
+	zebra_srv6_locator_format_set(locator, locator->sid_format);
 
 	VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
 	vty->node = SRV6_LOC_NODE;
@@ -396,7 +561,8 @@ DEFUN (no_srv6_locator,
 DEFPY (locator_prefix,
        locator_prefix_cmd,
        "prefix X:X::X:X/M$prefix [block-len (16-64)$block_bit_len]  \
-	        [node-len (16-64)$node_bit_len] [func-bits (0-64)$func_bit_len]",
+	        [node-len (16-64)$node_bit_len] [func-bits (0-80)$func_bit_len] \
+	        [argu-bits (8-80)$argu_bit_len]",
        "Configure SRv6 locator prefix\n"
        "Specify SRv6 locator prefix\n"
        "Configure SRv6 locator block length in bits\n"
@@ -404,7 +570,9 @@ DEFPY (locator_prefix,
        "Configure SRv6 locator node length in bits\n"
        "Specify SRv6 locator node length in bits\n"
        "Configure SRv6 locator function length in bits\n"
-       "Specify SRv6 locator function length in bits\n")
+       "Specify SRv6 locator function length in bits\n"
+       "Configure SRv6 locator argument length in bits\n"
+       "Specify SRv6 locator argument length in bits\n")
 {
 	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
 	struct srv6_locator_chunk *chunk = NULL;
@@ -454,30 +622,17 @@ DEFPY (locator_prefix,
 		}
 	}
 
-	if (prefix->prefixlen + func_bit_len + 0 > 128) {
+	if (prefix->prefixlen + func_bit_len + argu_bit_len > 128) {
 		vty_out(vty,
 			"%% prefix-len + function-len + arg-len (%ld) cannot be greater than 128\n",
-			prefix->prefixlen + func_bit_len + 0);
-		return CMD_WARNING_CONFIG_FAILED;
-	}
-
-	/*
-	 * Currently, the SID transposition algorithm implemented in bgpd
-	 * handles incorrectly the SRv6 locators with function length greater
-	 * than 20 bits. To prevent issues, we currently limit the function
-	 * length to 20 bits.
-	 * This limit will be removed when the bgpd SID transposition is fixed.
-	 */
-	if (func_bit_len > 20) {
-		vty_out(vty,
-			"%% currently func_bit_len > 20 is not supported\n");
+			prefix->prefixlen + func_bit_len + argu_bit_len);
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
 	locator->block_bits_length = block_bit_len;
 	locator->node_bits_length = node_bit_len;
 	locator->function_bits_length = func_bit_len;
-	locator->argument_bits_length = 0;
+	locator->argument_bits_length = argu_bit_len;
 
 	if (list_isempty(locator->chunks)) {
 		chunk = srv6_locator_chunk_alloc();
@@ -616,95 +771,181 @@ DEFPY (no_locator_sid_format,
 }
 
 /*
- * alibgp extension: opcode CLI on top of SID Manager
- * Iteration 1: end / end-dt4 / end-dt6 / end-dt46
- * NOT in scope: End.X, sidmarking
+ * alibgp 8.2.2-compatible opcode CLI.
+ *
+ * The first argument WORD is a bare IPv6 address (without /M) that
+ * encodes the function bits only - the block + node bits in WORD MUST
+ * be zero. The full SID is computed by OR-ing WORD into the locator
+ * prefix.
+ *
+ * Behaviors: end / end-dt4 / end-dt6 / end-dt46 / end-x
+ * Optional service-sid-marking (end-dt* only) is parsed and tracked but
+ * has no datapath effect yet.
  */
-DEFPY (locator_opcode,
+DEFUN (locator_opcode,
        locator_opcode_cmd,
-       "opcode WORD$prefix_str \
-        <end \
-         | end-dt4 vrf VIEWVRFNAME$vrfname \
-         | end-dt6 vrf VIEWVRFNAME$vrfname \
-         | end-dt46 vrf VIEWVRFNAME$vrfname>",
-       "Configure SRv6 locator opcode (alibgp extension)\n"
-       "SID prefix in IPv6 form (e.g. fc00:0:1:1::/64)\n"
+       "opcode WORD"
+       " <end"
+       "  | end-dt4 vrf VIEWVRFNAME [service-sid-marking]"
+       "  | end-dt6 vrf VIEWVRFNAME [service-sid-marking]"
+       "  | end-dt46 vrf VIEWVRFNAME [service-sid-marking]"
+       "  | end-x interface IFNAME nexthop <A.B.C.D|X:X::X:X>>",
+       "Configure SRv6 locator opcode\n"
+       "Specify SRv6 locator hex opcode\n"
        "Apply End behavior\n"
        "Apply End.DT4 behavior\n"
        "Specify the VRF\n"
        "VRF name\n"
+       "Service SID marking flag\n"
        "Apply End.DT6 behavior\n"
        "Specify the VRF\n"
        "VRF name\n"
+       "Service SID marking flag\n"
        "Apply End.DT46 behavior\n"
        "Specify the VRF\n"
-       "VRF name\n")
+       "VRF name\n"
+       "Service SID marking flag\n"
+       "Apply End.X behavior\n"
+       "Select an interface to configure\n"
+       "Interface's name\n"
+       "Nexthop\n"
+       "Nexthop IPv4 address\n"
+       "Nexthop IPv6 address\n")
 {
 	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
-	struct prefix_ipv6 sid_pfx = {};
+	struct prefix_ipv6 word_pfx = {};
+	struct in6_addr opcode_value = {};
+	struct in6_addr full_sid = {};
 	enum seg6local_action_t behavior = ZEBRA_SEG6_LOCAL_ACTION_UNSPEC;
 	vrf_id_t vrf_id = VRF_DEFAULT;
 	struct vrf *vrf = NULL;
-	uint16_t expected_prefixlen;
-	char err[128] = {};
+	struct ipaddr endx_nexthop = {};
+	const char *word_str = NULL;
+	const char *vrfname_str = NULL;
+	const char *endx_ifname = NULL;
+	const char *endx_nhp_str = NULL;
+	bool service_sid_marking = false;
+	uint8_t prefix_bits;
+	uint8_t locator_prefix_bytes;
+	uint8_t carry_byte_idx;
+	uint8_t carry_byte_bits;
 	int idx = 0;
+	int byte_idx;
+	char err[128] = {};
 	int ret;
 
-	/* Step 1: parse SID prefix string. */
-	if (str2prefix_ipv6(prefix_str, &sid_pfx) != 1) {
-		vty_out(vty, "%% Malformed IPv6 prefix '%s'\n", prefix_str);
+	/* Step 0: WORD is at argv[1] in this command. */
+	word_str = argv[1]->arg;
+
+	/* Step 1: parse WORD as a bare IPv6 address. */
+	if (str2prefix_ipv6(word_str, &word_pfx) != 1) {
+		vty_out(vty, "%% Malformed IPv6 address '%s'\n", word_str);
 		return CMD_WARNING_CONFIG_FAILED;
 	}
-	apply_mask_ipv6(&sid_pfx);
+	opcode_value = word_pfx.prefix;
 
-	/* Step 2: behavior decode. */
-	if (argv_find(argv, argc, "end-dt4", &idx))
-		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT4;
-	else if (argv_find(argv, argc, "end-dt6", &idx))
-		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT6;
-	else if (argv_find(argv, argc, "end-dt46", &idx))
+	/* Step 2: behavior decode by keyword search. */
+	idx = 0;
+	if (argv_find(argv, argc, "end-dt46", &idx)) {
 		behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
-	else
-		behavior = ZEBRA_SEG6_LOCAL_ACTION_END;
+		vrfname_str = argv[idx + 2]->arg;
+	} else {
+		idx = 0;
+		if (argv_find(argv, argc, "end-dt4", &idx)) {
+			behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT4;
+			vrfname_str = argv[idx + 2]->arg;
+		} else {
+			idx = 0;
+			if (argv_find(argv, argc, "end-dt6", &idx)) {
+				behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT6;
+				vrfname_str = argv[idx + 2]->arg;
+			} else {
+				idx = 0;
+				if (argv_find(argv, argc, "end-x", &idx)) {
+					behavior = ZEBRA_SEG6_LOCAL_ACTION_END_X;
+					endx_ifname = argv[idx + 2]->arg;
+					endx_nhp_str = argv[idx + 4]->arg;
+				} else {
+					behavior = ZEBRA_SEG6_LOCAL_ACTION_END;
+				}
+			}
+		}
+	}
 
-	/* Step 3: VRF resolution for DT-family behaviors.
-	 * Accept config even if the VRF does not yet exist - install will be
-	 * retried on VRF enable (see zebra_srv6_opcode_vrf_enable).
+	idx = 0;
+	if (argv_find(argv, argc, "service-sid-marking", &idx))
+		service_sid_marking = true;
+
+	/* Step 3: end-x nexthop parse. */
+	if (behavior == ZEBRA_SEG6_LOCAL_ACTION_END_X) {
+		if (inet_pton(AF_INET, endx_nhp_str,
+			      &endx_nexthop.ipaddr_v4) == 1)
+			endx_nexthop.ipa_type = IPADDR_V4;
+		else if (inet_pton(AF_INET6, endx_nhp_str,
+				   &endx_nexthop.ipaddr_v6) == 1)
+			endx_nexthop.ipa_type = IPADDR_V6;
+		else {
+			vty_out(vty, "%% Malformed nexthop address '%s'\n",
+				endx_nhp_str);
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+	}
+
+	/* Step 4: VRF resolution for DT-family behaviors. Accept config
+	 * even if the VRF does not yet exist - install will be retried on
+	 * VRF enable (see zebra_srv6_opcode_vrf_enable).
 	 */
-	if (behavior != ZEBRA_SEG6_LOCAL_ACTION_END) {
-		vrf = vrf_lookup_by_name(vrfname);
+	if (behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	    behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	    behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46) {
+		vrf = vrf_lookup_by_name(vrfname_str);
 		vrf_id = vrf ? vrf->vrf_id : VRF_UNKNOWN;
 	}
 
-	/* Step 4: prefixlen sanity - must equal block + node + function bits. */
-	expected_prefixlen = locator->block_bits_length +
-			     locator->node_bits_length +
-			     locator->function_bits_length;
-	if (sid_pfx.prefixlen != expected_prefixlen) {
-		vty_out(vty,
-			"%% SID prefixlen %u does not match locator '%s' (expected %u = block %u + node %u + function %u)\n",
-			sid_pfx.prefixlen, locator->name, expected_prefixlen,
-			locator->block_bits_length,
-			locator->node_bits_length,
-			locator->function_bits_length);
-		return CMD_WARNING_CONFIG_FAILED;
+	/* Step 5: validate WORD does not collide with the locator-prefix
+	 * portion of the address. The block + node bits of WORD MUST be
+	 * zero so that the OR with locator prefix produces a clean SID.
+	 */
+	prefix_bits = locator->block_bits_length + locator->node_bits_length;
+	locator_prefix_bytes = prefix_bits / 8;
+	for (byte_idx = 0; byte_idx < locator_prefix_bytes; byte_idx++) {
+		if (opcode_value.s6_addr[byte_idx] != 0) {
+			vty_out(vty,
+				"%% opcode WORD must have zero bits in the locator-prefix portion (first %u bits)\n",
+				prefix_bits);
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+	}
+	carry_byte_idx = locator_prefix_bytes;
+	carry_byte_bits = prefix_bits % 8;
+	if (carry_byte_bits) {
+		uint8_t mask = (uint8_t)(0xFF << (8 - carry_byte_bits));
+
+		if (opcode_value.s6_addr[carry_byte_idx] & mask) {
+			vty_out(vty,
+				"%% opcode WORD must have zero bits in the locator-prefix portion (first %u bits)\n",
+				prefix_bits);
+			return CMD_WARNING_CONFIG_FAILED;
+		}
 	}
 
-	/* Step 5: ensure SID falls inside locator's prefix. */
-	if (!prefix_match((const struct prefix *)&locator->prefix,
-			  (const struct prefix *)&sid_pfx)) {
-		vty_out(vty,
-			"%% SID %pFX is outside locator '%s' prefix %pFX\n",
-			&sid_pfx, locator->name, &locator->prefix);
-		return CMD_WARNING_CONFIG_FAILED;
-	}
+	/* Step 6: build full SID = locator prefix OR opcode WORD. */
+	full_sid = locator->prefix.prefix;
+	for (byte_idx = 0; byte_idx < 16; byte_idx++)
+		full_sid.s6_addr[byte_idx] |= opcode_value.s6_addr[byte_idx];
 
-	/* Step 6: hand off to opcode subsystem. */
-	ret = zebra_srv6_opcode_add(locator, &sid_pfx.prefix, behavior, vrf_id,
-				    (behavior != ZEBRA_SEG6_LOCAL_ACTION_END)
-					    ? vrfname
-					    : NULL,
-				    err, sizeof(err));
+	/* Step 7: hand off to opcode subsystem. */
+	ret = zebra_srv6_opcode_add(
+		locator, &full_sid, &opcode_value, word_str, behavior, vrf_id,
+		(behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+		 behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+		 behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+			? vrfname_str
+			: NULL,
+		service_sid_marking, endx_ifname,
+		(behavior == ZEBRA_SEG6_LOCAL_ACTION_END_X) ? &endx_nexthop
+							    : NULL,
+		err, sizeof(err));
 	if (ret < 0) {
 		vty_out(vty, "%% Failed to add opcode SID: %s\n", err);
 		return CMD_WARNING_CONFIG_FAILED;
@@ -713,25 +954,83 @@ DEFPY (locator_opcode,
 	return CMD_SUCCESS;
 }
 
-DEFPY (no_locator_opcode,
+DEFUN (no_locator_opcode,
        no_locator_opcode_cmd,
-       "no opcode WORD$prefix_str",
+       "no opcode WORD",
        NO_STR
        "Remove SRv6 locator opcode\n"
-       "SID prefix in IPv6 form (e.g. fc00:0:1:1::/64)\n")
+       "SID hex opcode (bare IPv6 form, e.g. ::FFF1:0EEE:0:0:0)\n")
 {
 	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
-	struct prefix_ipv6 sid_pfx = {};
+	struct prefix_ipv6 word_pfx = {};
+	struct in6_addr full_sid = {};
+	const char *word_str = argv[2]->arg;
 	char err[128] = {};
+	int byte_idx;
 	int ret;
 
-	if (str2prefix_ipv6(prefix_str, &sid_pfx) != 1) {
-		vty_out(vty, "%% Malformed IPv6 prefix '%s'\n", prefix_str);
+	if (str2prefix_ipv6(word_str, &word_pfx) != 1) {
+		vty_out(vty, "%% Malformed IPv6 address '%s'\n", word_str);
 		return CMD_WARNING_CONFIG_FAILED;
 	}
-	apply_mask_ipv6(&sid_pfx);
 
-	ret = zebra_srv6_opcode_del(locator, &sid_pfx.prefix, err, sizeof(err));
+	full_sid = locator->prefix.prefix;
+	for (byte_idx = 0; byte_idx < 16; byte_idx++)
+		full_sid.s6_addr[byte_idx] |= word_pfx.prefix.s6_addr[byte_idx];
+
+	ret = zebra_srv6_opcode_del(locator, &full_sid, err, sizeof(err));
+	if (ret < 0) {
+		vty_out(vty, "%% Failed to remove opcode SID: %s\n", err);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	return CMD_SUCCESS;
+}
+
+DEFUN (no_locator_endx_opcode,
+       no_locator_endx_opcode_cmd,
+       "no opcode WORD end-x interface IFNAME nexthop <A.B.C.D|X:X::X:X>",
+       NO_STR
+       "Remove SRv6 locator opcode\n"
+       "SID hex opcode (bare IPv6 form)\n"
+       "Apply End.X behavior\n"
+       "Select an interface to configure\n"
+       "Interface's name\n"
+       "Nexthop\n"
+       "Nexthop IPv4 address\n"
+       "Nexthop IPv6 address\n")
+{
+	VTY_DECLVAR_CONTEXT(srv6_locator, locator);
+	struct prefix_ipv6 word_pfx = {};
+	struct in6_addr full_sid = {};
+	struct ipaddr nexthop = {};
+	const char *word_str = argv[2]->arg;
+	const char *ifname = argv[5]->arg;
+	const char *nhp_str = argv[7]->arg;
+	char err[128] = {};
+	int byte_idx;
+	int ret;
+
+	if (str2prefix_ipv6(word_str, &word_pfx) != 1) {
+		vty_out(vty, "%% Malformed IPv6 address '%s'\n", word_str);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	full_sid = locator->prefix.prefix;
+	for (byte_idx = 0; byte_idx < 16; byte_idx++)
+		full_sid.s6_addr[byte_idx] |= word_pfx.prefix.s6_addr[byte_idx];
+
+	if (inet_pton(AF_INET, nhp_str, &nexthop.ipaddr_v4) == 1)
+		nexthop.ipa_type = IPADDR_V4;
+	else if (inet_pton(AF_INET6, nhp_str, &nexthop.ipaddr_v6) == 1)
+		nexthop.ipa_type = IPADDR_V6;
+	else {
+		vty_out(vty, "%% Malformed nexthop address '%s'\n", nhp_str);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	ret = zebra_srv6_opcode_endx_del(locator, &full_sid, ifname, &nexthop,
+					 err, sizeof(err));
 	if (ret < 0) {
 		vty_out(vty, "%% Failed to remove opcode SID: %s\n", err);
 		return CMD_WARNING_CONFIG_FAILED;
@@ -1099,11 +1398,21 @@ static int zebra_sr_config(struct vty *vty)
 	if (srv6 && zebra_srv6_is_enable()) {
 		vty_out(vty, "  locators\n");
 		for (ALL_LIST_ELEMENTS_RO(srv6->locators, node, locator)) {
-			inet_ntop(AF_INET6, &locator->prefix.prefix,
-				  str, sizeof(str));
-			vty_out(vty, "   locator %s\n", locator->name);
-			vty_out(vty, "    prefix %s/%u", str,
-				locator->prefix.prefixlen);
+			bool is_usid =
+				CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID);
+
+			inet_ntop(AF_INET6, &locator->prefix.prefix, str,
+				  sizeof(str));
+
+			/* alibgp 8.2.2 single-line locator form:
+			 *   locator NAME prefix X/M [compress-16 next]
+			 *     [block-len N] [node-len N] [func-bits N]
+			 *     [argu-bits N]
+			 */
+			vty_out(vty, "   locator %s prefix %s/%u",
+				locator->name, str, locator->prefix.prefixlen);
+			if (is_usid)
+				vty_out(vty, " compress-16 next");
 			if (locator->block_bits_length)
 				vty_out(vty, " block-len %u",
 					locator->block_bits_length);
@@ -1113,12 +1422,10 @@ static int zebra_sr_config(struct vty *vty)
 			if (locator->function_bits_length)
 				vty_out(vty, " func-bits %u",
 					locator->function_bits_length);
-			if (locator->argument_bits_length)
-				vty_out(vty, " arg-len %u",
+			if (!is_usid && locator->argument_bits_length)
+				vty_out(vty, " argu-bits %u",
 					locator->argument_bits_length);
 			vty_out(vty, "\n");
-			if (CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID))
-				vty_out(vty, "    behavior usid\n");
 			if (locator->sid_format) {
 				format = locator->sid_format;
 				vty_out(vty, "    format %s\n", format->name);
@@ -1211,6 +1518,7 @@ void zebra_srv6_vty_init(void)
 	install_element(SRV6_NODE, &srv6_encap_cmd);
 	install_element(SRV6_NODE, &srv6_sid_formats_cmd);
 	install_element(SRV6_LOCS_NODE, &srv6_locator_cmd);
+	install_element(SRV6_LOCS_NODE, &srv6_compress_locator_cmd);
 	install_element(SRV6_LOCS_NODE, &no_srv6_locator_cmd);
 	install_element(SRV6_SID_FORMATS_NODE, &srv6_sid_format_f3216_usid_cmd);
 	install_element(SRV6_SID_FORMATS_NODE,
@@ -1228,6 +1536,7 @@ void zebra_srv6_vty_init(void)
 	/* alibgp opcode CLI extension */
 	install_element(SRV6_LOC_NODE, &locator_opcode_cmd);
 	install_element(SRV6_LOC_NODE, &no_locator_opcode_cmd);
+	install_element(SRV6_LOC_NODE, &no_locator_endx_opcode_cmd);
 	install_element(SRV6_ENCAP_NODE, &srv6_src_addr_cmd);
 	install_element(SRV6_ENCAP_NODE, &no_srv6_src_addr_cmd);
 	install_element(SRV6_SID_FORMAT_USID_F3216_NODE,
