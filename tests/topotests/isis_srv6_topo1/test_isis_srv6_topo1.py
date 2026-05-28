@@ -78,7 +78,7 @@ from lib.common_config import (
     create_interface_in_kernel,
 )
 
-pytestmark = [pytest.mark.isisd, pytest.mark.sharpd]
+pytestmark = [pytest.mark.isisd, pytest.mark.sharpd, pytest.mark.srv6]
 
 
 def build_topo(tgen):

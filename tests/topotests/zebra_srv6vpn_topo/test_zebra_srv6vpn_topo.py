@@ -32,6 +32,8 @@ import pytest
 import json
 import re
 import time
+
+pytestmark = [pytest.mark.srv6]
 import functools
 from lib import topotest
 from lib.topogen import Topogen, TopoRouter, get_topogen

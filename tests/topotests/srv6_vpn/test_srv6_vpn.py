@@ -29,7 +29,7 @@ sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "../")
 
 from lib.ltemplate import *
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.ospfd, pytest.mark.esr]
+pytestmark = [pytest.mark.bgpd, pytest.mark.ospfd, pytest.mark.esr, pytest.mark.srv6]
 
 
 def SKIP_test_check_vpn_sid():
