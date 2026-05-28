@@ -1584,8 +1584,7 @@ int zapi_route_decode(struct stream *s, struct zapi_route *api)
 	struct zapi_nexthop *api_nh;
 	int i;
 
-	memset(api, 0, sizeof(*api));
-
+	zapi_route_init(api);
 	/* Type, flags, message. */
 	STREAM_GETC(s, api->type);
 	if (api->type >= ZEBRA_ROUTE_MAX) {
@@ -1671,7 +1670,8 @@ int zapi_route_decode(struct stream *s, struct zapi_route *api)
 				 __func__, api->nexthop_num);
 			return -1;
 		}
-
+		memset(api->nexthops, 0,
+		       sizeof(struct zapi_nexthop) * api->nexthop_num);
 		for (i = 0; i < api->nexthop_num; i++) {
 			api_nh = &api->nexthops[i];
 
@@ -1691,7 +1691,8 @@ int zapi_route_decode(struct stream *s, struct zapi_route *api)
 				 __func__, api->backup_nexthop_num);
 			return -1;
 		}
-
+		memset(api->backup_nexthops, 0,
+		       sizeof(struct zapi_nexthop) * api->backup_nexthop_num);
 		for (i = 0; i < api->backup_nexthop_num; i++) {
 			api_nh = &api->backup_nexthops[i];
 
@@ -5407,4 +5408,31 @@ struct connected *zebra_interface_address_read_when_up(int type, struct stream *
 
 	return ifc;
 
+}
+
+void zapi_route_init(struct zapi_route *api)
+{
+	api->type = 0;
+	api->instance = 0;
+	api->flags = 0;
+	api->message = 0;
+	api->safi = SAFI_UNICAST;
+
+	memset(&api->prefix, 0, sizeof(api->prefix));
+	memset(&api->src_prefix, 0, sizeof(api->src_prefix));
+
+	api->nexthop_num = 0;
+	api->backup_nexthop_num = 0;
+
+	api->nhgid = 0;
+	api->distance = 0;
+	api->metric = 0;
+	api->tag = 0;
+	api->mtu = 0;
+	api->vrf_id = VRF_DEFAULT;
+	api->tableid = 0;
+	api->srte_color = 0;
+
+	api->opaque.length = 0;
+	memset(api->opaque.data, 0, ZAPI_MESSAGE_OPAQUE_LENGTH);
 }

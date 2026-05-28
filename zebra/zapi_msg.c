@@ -529,7 +529,7 @@ int zsend_redistribute_route(int cmd, struct zserv *client, const struct route_n
 		MAX(ZEBRA_MAX_PACKET_SIZ, sizeof(struct zapi_route));
 
 	srcdest_rnode_prefixes(rn, &p, &src_p);
-	memset(&api, 0, sizeof(api));
+	zapi_route_init(&api);
 	api.vrf_id = re->vrf_id;
 	api.type = re->type;
 	api.safi = SAFI_UNICAST;
