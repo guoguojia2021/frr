@@ -1060,14 +1060,12 @@ static void zebra_nhg_set_valid(struct nhg_hash_entry *nhe, bool valid)
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_VALID);
 	else {
 		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_VALID);
-
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 		/* If we're in shutdown, this interface event needs to clean
 		 * up installed NHGs, so don't clear that flag directly.
 		 */
-		/*
 		if (!zebra_router_in_shutdown())
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
-			*/
 	}
 
 	/* Update validity of nexthops depending on it */
@@ -3475,6 +3473,7 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			break;
 		}
+		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 	}
 }
 
@@ -3490,7 +3489,8 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 	 * main pthread ).
 	 */
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) ||
-	    CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED)) {
+	    CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED) ||
+	    CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM)) {
 		int ret = dplane_nexthop_delete(nhe);
 
 		switch (ret) {
@@ -3547,6 +3547,7 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_FPM);
+			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 		}
 		/* We already free'd the data, nothing to do */
 	} else if (op == DPLANE_OP_NH_INSTALL || op == DPLANE_OP_NH_UPDATE) {
