@@ -8273,14 +8273,29 @@ int bgp_neighbor_high_route_map_set(int inst_type, afi_t afi, safi_t safi, int d
 		route_map_counter_increment(route_map);
 	}
 
+	/*
+	 * Only re-announce instances whose HRMAP bucket was actually touched:
+	 *   inst_type == DEFAULT -> only the default BGP instance
+	 *   inst_type == VRF     -> only VRF BGP instances
+	 *   inst_type == -1      -> both buckets were written, walk all (legacy
+	 *                           CLI without the `instance` keyword)
+	 * VIEW instances are never covered by HRMAP storage, so skip them to
+	 * avoid pointless full-RIB walks (e.g. ISOLATE-v6 out on a 130k v6 RIB
+	 * was observed at 6-9s of CPU HOG on 21.135.171.178; filtering here
+	 * removes the per-non-matching-instance walk entirely).
+	 */
 	if (direct == RMAP_IN) {
 		for (ALL_LIST_ELEMENTS(bm->bgp, mnode, mnnode, bgp)) {
+			if (inst_type != -1 && (int)bgp->inst_type != inst_type)
+				continue;
 			for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
 				peer_on_policy_change(peer, afi, safi, 0);
 			}
 		}
 	} else {
 		for (ALL_LIST_ELEMENTS(bm->bgp, mnode, mnnode, bgp)) {
+			if (inst_type != -1 && (int)bgp->inst_type != inst_type)
+				continue;
 			update_group_af_walk(bgp, afi, safi, update_group_announce_walkcb, NULL);
 		}
 	}
@@ -8319,14 +8334,22 @@ int bgp_neighbor_high_route_map_unset(int inst_type, afi_t afi, safi_t safi, int
 		BGP_HRMAP_VRF(afi, safi, direct) = NULL;
 	}
 
+	/* Same instance-scoping rationale as bgp_neighbor_high_route_map_set:
+	 * a `no` on a single bucket must not trigger a re-announce of the other
+	 * bucket's instances (would re-evaluate the entire RIB for no reason).
+	 */
 	if (direct == RMAP_IN) {
 		for (ALL_LIST_ELEMENTS(bm->bgp, mnode, mnnode, bgp)) {
+			if (inst_type != -1 && (int)bgp->inst_type != inst_type)
+				continue;
 			for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
 				peer_on_policy_change(peer, afi, safi, 0);
 			}
 		}
 	} else {
 		for (ALL_LIST_ELEMENTS(bm->bgp, mnode, mnnode, bgp)) {
+			if (inst_type != -1 && (int)bgp->inst_type != inst_type)
+				continue;
 			update_group_af_walk(bgp, afi, safi, update_group_announce_walkcb, NULL);
 		}
 	}
