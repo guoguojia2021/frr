@@ -163,6 +163,40 @@ int pathd_srte_segment_list_segment_sid_value_destroy(
 }
 
 
+int pathd_srte_segment_list_segment_v6_sid_value_modify(
+	struct nb_cb_modify_args *args)
+{
+	struct srte_segment_entry *segment;
+	struct ipaddr sid_value;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	segment = nb_running_get_entry(args->dnode, NULL, true);
+	yang_dnode_get_ip(&sid_value, args->dnode, NULL);
+	segment->sid_type = SRTE_SEGMENT_SID_TYPE_V6;
+	segment->srv6_sid_value = sid_value;
+	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+
+	return NB_OK;
+}
+
+int pathd_srte_segment_list_segment_v6_sid_value_destroy(
+	struct nb_cb_destroy_args *args)
+{
+	struct srte_segment_entry *segment;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	segment = nb_running_get_entry(args->dnode, NULL, true);
+	segment->sid_type = SRTE_SEGMENT_SID_TYPE_UNDEFINED;
+	memset(&segment->srv6_sid_value, 0, sizeof(struct ipaddr));
+	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+
+	return NB_OK;
+}
+
 int pathd_srte_segment_list_segment_nai_destroy(struct nb_cb_destroy_args *args)
 {
 	struct srte_segment_entry *segment;
@@ -242,6 +276,22 @@ void pathd_srte_segment_list_segment_nai_apply_finish(
 			 F_SEGMENT_LIST_SID_CONFLICT);
 }
 
+extern bool srv6_tepolicy_hot_standby;
+
+void pathd_create_one_hidden_candidate(struct srte_policy *policy)
+{
+	struct srte_candidate *candidate;
+	struct srte_segment_list *segment_list;
+
+	segment_list = srte_segment_list_new();
+	strlcpy(segment_list->name, "hidden-segment", sizeof(segment_list->name));
+	candidate = srte_candidate_add(policy, 0, SRTE_ORIGIN_LOCAL, NULL);
+	strlcpy(candidate->name, "hidden", sizeof(candidate->name));
+	candidate->weight = 1;
+	candidate->segment_list = segment_list;
+	SET_FLAG(candidate->flags, F_CANDIDATE_HIDDEN);
+}
+
 /*
  * XPath: /frr-pathd:pathd/srte/policy
  */
@@ -249,14 +299,27 @@ int pathd_srte_policy_create(struct nb_cb_create_args *args)
 {
 	struct srte_policy *policy;
 	uint32_t color;
-	struct ipaddr endpoint;
+	struct prefix endpoint = {};
 
 	if (args->event != NB_EV_APPLY)
 		return NB_OK;
 
 	color = yang_dnode_get_uint32(args->dnode, "color");
-	yang_dnode_get_ip(&endpoint, args->dnode, "endpoint");
+	yang_dnode_get_prefix(&endpoint, args->dnode, "endpoint");
+
+	if (endpoint.family == AF_INET
+	    && endpoint.u.prefix4.s_addr == INADDR_ANY
+	    && endpoint.prefixlen == IPV4_MAX_BITLEN)
+		endpoint.prefixlen = 0;
+
+	if (endpoint.family == AF_INET6
+	    && IPV6_ADDR_SAME(&endpoint.u.prefix6, &in6addr_any)
+	    && endpoint.prefixlen == IPV6_MAX_BITLEN)
+		endpoint.prefixlen = 0;
+
 	policy = srte_policy_add(color, &endpoint, SRTE_ORIGIN_LOCAL, NULL);
+	if (srv6_tepolicy_hot_standby)
+		pathd_create_one_hidden_candidate(policy);
 
 	nb_running_set_entry(args->dnode, policy);
 	SET_FLAG(policy->flags, F_POLICY_NEW);
@@ -360,6 +423,86 @@ int pathd_srte_policy_binding_sid_destroy(struct nb_cb_destroy_args *args)
 	policy = nb_running_get_entry(args->dnode, NULL, true);
 	srte_policy_update_binding_sid(policy, MPLS_LABEL_NONE);
 	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/binding-v6-sid
+ */
+int pathd_srte_policy_binding_v6_sid_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	struct ipaddr binding_sid;
+
+	yang_dnode_get_ip(&binding_sid, args->dnode, NULL);
+
+	switch (args->event) {
+	case NB_EV_VALIDATE:
+	case NB_EV_PREPARE:
+	case NB_EV_ABORT:
+		break;
+	case NB_EV_APPLY:
+		policy = nb_running_get_entry(args->dnode, NULL, true);
+		policy->binding_v6_sid = binding_sid;
+		policy->binding_sid_valid = true;
+		SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
+		break;
+	}
+
+	return NB_OK;
+}
+
+int pathd_srte_policy_binding_v6_sid_destroy(struct nb_cb_destroy_args *args)
+{
+	struct srte_policy *policy;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+	memset(&policy->binding_v6_sid, 0, sizeof(struct ipaddr));
+	policy->binding_sid_valid = false;
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/binding-locator
+ */
+int pathd_srte_policy_binding_locator_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	const char *name;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+	name = yang_dnode_get_string(args->dnode, NULL);
+
+	if (policy->binding_locator[0] &&
+	    strcmp(policy->binding_locator, name) == 0)
+		return NB_OK;
+
+	strlcpy(policy->binding_locator, name, sizeof(policy->binding_locator));
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
+
+	return NB_OK;
+}
+
+int pathd_srte_policy_binding_locator_destroy(struct nb_cb_destroy_args *args)
+{
+	struct srte_policy *policy;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+	policy->binding_locator[0] = '\0';
+	policy->binding_sid_valid = false;
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 
 	return NB_OK;
 }
@@ -702,9 +845,17 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
 	segment_list_name = yang_dnode_get_string(args->dnode, NULL);
 
+	if (candidate->segment_list) {
+		refcounter_decrease(candidate->segment_list);
+		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
+	}
+
 	candidate->segment_list = srte_segment_list_find(segment_list_name);
 	candidate->lsp->segment_list = candidate->segment_list;
 	assert(candidate->segment_list);
+
+	refcounter_increase(candidate->segment_list);
+	SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
 
 	return NB_OK;
@@ -719,6 +870,12 @@ int pathd_srte_policy_candidate_path_segment_list_name_destroy(
 		return NB_OK;
 
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (candidate->segment_list) {
+		refcounter_decrease(candidate->segment_list);
+		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
+	}
+
 	candidate->segment_list = NULL;
 	candidate->lsp->segment_list = NULL;
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
@@ -755,5 +912,63 @@ int pathd_srte_policy_candidate_path_bandwidth_destroy(
 	assert(args->context != NULL);
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
 	srte_candidate_unset_bandwidth(candidate);
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/candidate-path/weight
+ */
+int pathd_srte_policy_candidate_path_weight_modify(
+	struct nb_cb_modify_args *args)
+{
+	struct srte_candidate *candidate;
+	uint32_t weight;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	candidate = nb_running_get_entry(args->dnode, NULL, true);
+	weight = yang_dnode_get_uint32(args->dnode, NULL);
+	candidate->weight = weight;
+
+	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/candidate-path/bfd-name
+ */
+int pathd_srte_policy_candidate_path_bfd_name_modify(
+	struct nb_cb_modify_args *args)
+{
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	candidate = nb_running_get_entry(args->dnode, NULL, true);
+	strlcpy(candidate->bfd_name,
+		yang_dnode_get_string(args->dnode, NULL),
+		sizeof(candidate->bfd_name));
+
+	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
+	return NB_OK;
+}
+
+int pathd_srte_policy_candidate_path_bfd_name_destroy(
+	struct nb_cb_destroy_args *args)
+{
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	candidate = nb_running_get_entry(args->dnode, NULL, true);
+	candidate->bfd_name[0] = '\0';
+
+	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 	return NB_OK;
 }

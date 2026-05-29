@@ -235,6 +235,12 @@ struct nexthop_srv6 {
 	struct seg6_seg_stack *seg6_segs;
 };
 
+enum srv6_format {
+	SRV6_FORMAT_F1 = 0,
+	SRV6_FORMAT_USID_3216,
+	SRV6_FORMAT_MAX,
+};
+
 /* SID format type */
 enum srv6_sid_format_type {
 	SRV6_SID_FORMAT_TYPE_UNSPEC = 0,

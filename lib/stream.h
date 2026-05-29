@@ -188,6 +188,7 @@ extern int stream_put_prefix_addpath(struct stream *s, const struct prefix *p,
 				     bool addpath_capable,
 				     uint32_t addpath_tx_id);
 extern int stream_put_prefix(struct stream *s, const struct prefix *p);
+extern bool stream_get_prefix6(struct stream *s, struct prefix *p);
 extern int stream_put_labeled_prefix(struct stream *, const struct prefix *,
 				     mpls_label_t *, bool addpath_capable,
 				     uint32_t addpath_tx_id);
@@ -465,6 +466,12 @@ static inline uint8_t *ptr_get_be16(uint8_t *ptr, uint16_t *out)
 #define STREAM_GET_IPADDR(S, P)                                                \
 	do {                                                                   \
 		if (!stream_get_ipaddr((S), (P)))                              \
+			goto stream_failure;                                   \
+	} while (0)
+
+#define STREAM_GET_PREFIX6(S, P)                                                \
+	do {                                                                   \
+		if (!stream_get_prefix6((S), (P)))                             \
 			goto stream_failure;                                   \
 	} while (0)
 

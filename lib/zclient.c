@@ -4006,8 +4006,15 @@ int tm_release_table_chunk(struct zclient *zclient, uint32_t start,
 enum zclient_send_status zebra_send_sr_policy(struct zclient *zclient, int cmd,
 					      struct zapi_sr_policy *zp)
 {
-	if (zapi_sr_policy_encode(zclient->obuf, cmd, zp) < 0)
-		return ZCLIENT_SEND_FAILURE;
+	if (cmd == ZEBRA_SR_POLICY_SET || cmd == ZEBRA_SR_POLICY_DELETE) {
+		if (zapi_sr_policy_encode(zclient->obuf, cmd, zp) < 0)
+			return ZCLIENT_SEND_FAILURE;
+	} else if (cmd == ZEBRA_SRV6_POLICY_SET
+		   || cmd == ZEBRA_SRV6_POLICY_DELETE) {
+		if (zapi_srv6_policy_encode(zclient->obuf, cmd, zp) < 0)
+			return ZCLIENT_SEND_FAILURE;
+	}
+
 	return zclient_send_message(zclient);
 }
 
@@ -4019,7 +4026,7 @@ int zapi_sr_policy_encode(struct stream *s, int cmd, struct zapi_sr_policy *zp)
 
 	zclient_create_header(s, cmd, VRF_DEFAULT);
 	stream_putl(s, zp->color);
-	stream_put_ipaddr(s, &zp->endpoint);
+	stream_put_prefix(s, &zp->endpoint);
 	stream_write(s, &zp->name, SRTE_POLICY_NAME_MAX_LENGTH);
 
 	stream_putc(s, zt->type);
@@ -4050,7 +4057,7 @@ int zapi_sr_policy_decode(struct stream *s, struct zapi_sr_policy *zp)
 	struct zapi_srte_tunnel *zt = &zp->segment_list;
 
 	STREAM_GETL(s, zp->color);
-	STREAM_GET_IPADDR(s, &zp->endpoint);
+	STREAM_GET_PREFIX6(s, &zp->endpoint);
 	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
 
 	/* segment list of active candidate path */
@@ -4073,13 +4080,92 @@ stream_failure:
 	return -1;
 }
 
+int zapi_srv6_policy_encode(struct stream *s, int cmd,
+			    struct zapi_sr_policy *zp)
+{
+	struct zapi_srv6te_tunnel *zt = &zp->srv6_tunnel;
+
+	stream_reset(s);
+
+	zclient_create_header(s, cmd, VRF_DEFAULT);
+	stream_putl(s, zp->color);
+	stream_putc(s, zp->endpoint.family);
+	stream_put_prefix(s, &zp->endpoint);
+	stream_write(s, &zp->name, SRTE_POLICY_NAME_MAX_LENGTH);
+
+	stream_putc(s, zp->tunnel_type);
+
+	stream_putc(s, zt->path_num);
+
+	for (uint32_t i = 0; i < zt->path_num; i++) {
+		stream_write(s, &zt->sidlists[i].sidlist_name,
+			     SRTE_SEGMENTLIST_NAME_MAX_LENGTH);
+		stream_putl(s, zt->sidlists[i].flags);
+		stream_putl(s, zt->sidlists[i].my_discriminator);
+		stream_putc(s, zt->sidlists[i].weight);
+	}
+
+	stream_putw(s, zp->bsid.sid_v6.ipa_type);
+	stream_write(s, (uint8_t *)&zp->bsid.sid_v6.ipaddr_v6,
+		     sizeof(struct in6_addr));
+	stream_putc(s, zp->bsid.block_bits_length);
+	stream_putc(s, zp->bsid.node_bits_length);
+	stream_putc(s, zp->bsid.function_bits_length);
+	stream_putc(s, zp->bsid.argument_bits_length);
+	stream_putc(s, zp->bsid.format);
+	stream_putc(s, zp->bsid.compress);
+
+	/* Put length at the first point of the stream. */
+	stream_putw_at(s, 0, stream_get_endp(s));
+
+	return 0;
+}
+
+int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp)
+{
+	memset(zp, 0, sizeof(*zp));
+	struct zapi_srv6te_tunnel *zt;
+
+	zt = &zp->srv6_tunnel;
+
+	STREAM_GETL(s, zp->color);
+	STREAM_GETC(s, zp->endpoint.family);
+	stream_get_prefix6(s, &zp->endpoint);
+	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
+
+	STREAM_GETC(s, zp->tunnel_type);
+
+	STREAM_GETC(s, zp->srv6_tunnel.path_num);
+	for (uint32_t i = 0; i < zt->path_num; i++) {
+		STREAM_GET(&zt->sidlists[i].sidlist_name, s,
+			   SRTE_SEGMENTLIST_NAME_MAX_LENGTH);
+		STREAM_GETL(s, zt->sidlists[i].flags);
+		STREAM_GETL(s, zt->sidlists[i].my_discriminator);
+		STREAM_GETC(s, zt->sidlists[i].weight);
+	}
+
+	STREAM_GETW(s, zp->bsid.sid_v6.ipa_type);
+	STREAM_GET(&zp->bsid.sid_v6.ipaddr_v6, s, sizeof(struct in6_addr));
+	STREAM_GETC(s, zp->bsid.block_bits_length);
+	STREAM_GETC(s, zp->bsid.node_bits_length);
+	STREAM_GETC(s, zp->bsid.function_bits_length);
+	STREAM_GETC(s, zp->bsid.argument_bits_length);
+	STREAM_GETC(s, zp->bsid.format);
+	STREAM_GETC(s, zp->bsid.compress);
+
+	return 0;
+
+stream_failure:
+	return -1;
+}
+
 int zapi_sr_policy_notify_status_decode(struct stream *s,
 					struct zapi_sr_policy *zp)
 {
 	memset(zp, 0, sizeof(*zp));
 
 	STREAM_GETL(s, zp->color);
-	STREAM_GET_IPADDR(s, &zp->endpoint);
+	STREAM_GET_PREFIX6(s, &zp->endpoint);
 	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
 	STREAM_GETL(s, zp->status);
 

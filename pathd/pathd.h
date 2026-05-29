@@ -12,6 +12,7 @@
 #include "lib/srte.h"
 #include "lib/hook.h"
 #include "lib/prefix.h"
+#include "lib/srv6.h"
 
 #define PATH_SID_ERROR 1
 #define PATH_SID_NO_ERROR 0
@@ -153,6 +154,18 @@ enum affinity_filter_type {
 };
 #define MAX_AFFINITY_FILTER_TYPE 3
 
+enum srte_segment_sid_type {
+	SRTE_SEGMENT_SID_TYPE_UNDEFINED = 0,
+	SRTE_SEGMENT_SID_TYPE_V6 = 1,
+	SRTE_SEGMENT_SID_TYPE_MPLS = 2,
+};
+
+enum detection_status {
+	SRTE_DETECT_DOWN,
+	SRTE_DETECT_UP,
+	SRTE_DETECT_NONE,
+};
+
 struct srte_segment_list;
 
 struct srte_segment_entry {
@@ -164,8 +177,14 @@ struct srte_segment_entry {
 	/* Index of the Label. */
 	uint32_t index;
 
+	/* SID type */
+	enum srte_segment_sid_type sid_type;
+
 	/* Label Value. */
 	mpls_label_t sid_value;
+
+	/* SRv6 SID */
+	struct ipaddr srv6_sid_value;
 
 	/* NAI Type */
 	enum srte_segment_nai_type nai_type;
@@ -201,12 +220,19 @@ struct srte_segment_list {
 	/* Nexthops. */
 	struct srte_segment_entry_head segments;
 
+	/* Reference count (number of candidates using this list) */
+	uint16_t refcount;
+
+	/* is current sidlist installed to db */
+	bool installed;
+
 	/* Status flags. */
 	uint16_t flags;
 #define F_SEGMENT_LIST_NEW 0x0002
 #define F_SEGMENT_LIST_MODIFIED 0x0004
 #define F_SEGMENT_LIST_DELETED 0x0008
 #define F_SEGMENT_LIST_SID_CONFLICT 0x0010
+#define F_SEGMENT_LIST_REF 0x0020
 };
 RB_HEAD(srte_segment_list_head, srte_segment_list);
 RB_PROTOTYPE(srte_segment_list_head, srte_segment_list, entry,
@@ -295,6 +321,7 @@ struct srte_candidate {
 #define F_CANDIDATE_HAS_EXCLUDE_ANY 0x1000
 #define F_CANDIDATE_HAS_INCLUDE_ANY 0x2000
 #define F_CANDIDATE_HAS_INCLUDE_ALL 0x4000
+#define F_CANDIDATE_HIDDEN 0x8000
 
 	/* Metrics Configured Values */
 	struct srte_metric metrics[MAX_METRIC_TYPE];
@@ -310,12 +337,68 @@ struct srte_candidate {
 
 	/* Hooks delaying timer */
 	struct event *hook_timer;
+
+	/* RB entry for candidate_group's pref tree */
+	RB_ENTRY(srte_candidate) perf_entry;
+
+	/* Backpointer to candidate group */
+	struct srte_candidate_group *group;
+
+	/* Detection status */
+	enum detection_status detect_status;
+
+	/* Weight for ECMP */
+	uint32_t weight;
+
+	/* BFD session name (placeholder, not implemented) */
+	char bfd_name[64];
+
+	/* BFD discriminator */
+	uint32_t my_discriminator;
+
+	/* Time of last status change */
+	time_t status_change_time;
 };
 
 RB_HEAD(srte_candidate_head, srte_candidate);
 RB_PROTOTYPE(srte_candidate_head, srte_candidate, entry, srte_candidate_compare)
 
-#define ENDPOINT_STR_LENGTH IPADDR_STRING_SIZE
+RB_HEAD(srte_candidate_pref_head, srte_candidate);
+RB_PROTOTYPE(srte_candidate_pref_head, srte_candidate, perf_entry,
+	     srte_candidate_compare)
+
+struct srte_candidate_group {
+	RB_ENTRY(srte_candidate_group) entry;
+
+	/* Backpointer to policy */
+	struct srte_policy *policy;
+
+	/* Preference value (all candidates in group share this) */
+	uint32_t preference;
+
+	/* Candidate paths in this group */
+	struct srte_candidate_pref_head candidate_paths;
+
+	/* Number of UP candidate paths */
+	uint32_t up_cpath_num;
+
+	/* Group detection status */
+	enum detection_status status;
+
+	/* Flags */
+	uint32_t flags;
+#define F_CPATH_GROUP_BEST 0x00000001
+#define F_CPATH_GROUP_BACKUP 0x00000002
+#define F_CPATH_GROUP_MODIFIED 0x00000004
+#define F_CPATH_GROUP_STATE_CHANGE 0x00000008
+#define F_CPATH_GROUP_HIDDEN 0x00000010
+};
+
+RB_HEAD(srte_candidate_group_head, srte_candidate_group);
+RB_PROTOTYPE(srte_candidate_group_head, srte_candidate_group, entry,
+	     srte_candidate_group_compare)
+
+#define ENDPOINT_STR_LENGTH PREFIX2STR_BUFFER
 
 struct srte_policy {
 	RB_ENTRY(srte_policy) entry;
@@ -324,13 +407,18 @@ struct srte_policy {
 	uint32_t color;
 
 	/* Endpoint */
-	struct ipaddr endpoint;
+	struct prefix endpoint;
 
 	/* Name */
 	char name[64];
 
 	/* Binding SID */
 	mpls_label_t binding_sid;
+
+	/* SRv6 Binding SID */
+	struct ipaddr binding_v6_sid;
+	bool binding_sid_valid;
+	char binding_locator[SRV6_LOCNAME_SIZE];
 
 	/* The Protocol-Origin. */
 	enum srte_protocol_origin protocol_origin;
@@ -344,13 +432,27 @@ struct srte_policy {
 	/* Best candidate path. */
 	struct srte_candidate *best_candidate;
 
+	/* Best/Backup candidate groups (SRv6) */
+	struct srte_candidate_group *best_candidate_group;
+	struct srte_candidate_group *backup_candidate_group;
+
 	/* Candidate Paths */
 	struct srte_candidate_head candidate_paths;
+
+	/* Candidate Groups (grouped by preference) */
+	struct srte_candidate_group_head candidate_groups;
+	uint32_t up_cpath_group_num;
+
 	/* Status flags. */
 	uint16_t flags;
 #define F_POLICY_NEW 0x0002
 #define F_POLICY_MODIFIED 0x0004
 #define F_POLICY_DELETED 0x0008
+#define F_POLICY_BINDING_SID_MODIFIED 0x0010
+
+	/* Last update time */
+	time_t updatetime;
+
 	/* SRP id for PcInitiated support */
 	int srp_id;
 };
@@ -372,6 +474,8 @@ extern struct zebra_privs_t pathd_privs;
 extern struct event_loop *master;
 
 /* pathd.c */
+struct srte_segment_list *srte_segment_list_new(void);
+void srte_segment_list_free(struct srte_segment_list *segment_list);
 struct srte_segment_list *srte_segment_list_add(const char *name);
 void srte_segment_list_del(struct srte_segment_list *segment_list);
 struct srte_segment_list *srte_segment_list_find(const char *name);
@@ -386,17 +490,25 @@ int srte_segment_entry_set_nai(struct srte_segment_entry *segment,
 void srte_segment_set_local_modification(struct srte_segment_list *s_list,
 					 struct srte_segment_entry *s_entry,
 					 uint32_t ted_sid);
-struct srte_policy *srte_policy_add(uint32_t color, struct ipaddr *endpoint,
+struct srte_policy *srte_policy_add(uint32_t color, struct prefix *endpoint,
 				    enum srte_protocol_origin origin,
 				    const char *originator);
 void srte_policy_del(struct srte_policy *policy);
-struct srte_policy *srte_policy_find(uint32_t color, struct ipaddr *endpoint);
+struct srte_policy *srte_policy_find(uint32_t color, struct prefix *endpoint);
 int srte_policy_update_ted_sid(void);
 void srte_policy_update_binding_sid(struct srte_policy *policy,
 				    uint32_t binding_sid);
+struct srte_policy *srte_policy_find_by_name(const char *name);
 void srte_apply_changes(void);
 void srte_clean_zebra(void);
 void srte_policy_apply_changes(struct srte_policy *policy);
+void srv6_policy_apply_changes(struct srte_policy *policy);
+struct srte_candidate_group *srte_candidate_group_add(
+	struct srte_policy *policy, uint32_t preference);
+struct srte_candidate_group *srte_candidate_group_find(
+	struct srte_policy *policy, uint32_t preference);
+void srte_candidate_add_group(struct srte_policy *policy,
+			      struct srte_candidate *candidate);
 struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 					  uint32_t preference,
 					  enum srte_protocol_origin origin,
@@ -435,6 +547,10 @@ void srte_candidate_status_update(struct srte_candidate *candidate, int status);
 void srte_candidate_unset_segment_list(const char *originator, bool force);
 const char *srte_origin2str(enum srte_protocol_origin origin);
 void pathd_shutdown(void);
+void refcounter_init(struct srte_segment_list *segment_list);
+void refcounter_increase(struct srte_segment_list *segment_list);
+void refcounter_decrease(struct srte_segment_list *segment_list);
+bool is_refcounter_retain(struct srte_segment_list *segment_list);
 
 /* path_cli.c */
 void path_cli_init(void);

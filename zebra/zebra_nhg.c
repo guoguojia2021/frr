@@ -2334,17 +2334,19 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 	 * the corresponding SR policy object.
 	 */
 	if (nexthop->srte_color) {
-		struct ipaddr endpoint = {0};
+		struct prefix endpoint = {};
 		struct zebra_sr_policy *policy;
 
 		switch (afi) {
 		case AFI_IP:
-			endpoint.ipa_type = IPADDR_V4;
-			endpoint.ipaddr_v4 = *ipv4;
+			endpoint.family = AF_INET;
+			endpoint.prefixlen = IPV4_MAX_BITLEN;
+			endpoint.u.prefix4 = *ipv4;
 			break;
 		case AFI_IP6:
-			endpoint.ipa_type = IPADDR_V6;
-			endpoint.ipaddr_v6 = nexthop->gate.ipv6;
+			endpoint.family = AF_INET6;
+			endpoint.prefixlen = IPV6_MAX_BITLEN;
+			endpoint.u.prefix6 = nexthop->gate.ipv6;
 			break;
 		case AFI_UNSPEC:
 		case AFI_L2VPN:
@@ -2356,6 +2358,9 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 		}
 
 		policy = zebra_sr_policy_find(nexthop->srte_color, &endpoint);
+		if (!policy || policy->status != ZEBRA_SR_POLICY_UP)
+			policy = zebra_sr_policy_match_by_prefix(
+				&endpoint, nexthop->srte_color);
 		if (policy && policy->status == ZEBRA_SR_POLICY_UP) {
 			resolved = 0;
 			frr_each_safe (nhlfe_list, &policy->lsp->nhlfe_list,

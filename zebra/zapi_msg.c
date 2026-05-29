@@ -2760,7 +2760,73 @@ static void zread_sr_policy_delete(ZAPI_HANDLER_ARGS)
 	zebra_sr_policy_del(policy);
 }
 
-int zsend_sr_policy_notify_status(uint32_t color, struct ipaddr *endpoint,
+static void zread_srv6_policy_set(ZAPI_HANDLER_ARGS)
+{
+	struct stream *s;
+	struct zapi_sr_policy zp;
+	struct zapi_srv6te_tunnel *zt;
+	struct zebra_sr_policy *policy;
+	bool new_flag = false;
+
+	s = msg;
+	if (zapi_srv6_policy_decode(s, &zp) < 0) {
+		if (IS_ZEBRA_DEBUG_RECV)
+			zlog_debug("%s: Unable to decode zapi_srv6_policy sent",
+				   __func__);
+		return;
+	}
+
+	zt = &zp.srv6_tunnel;
+	if (zt->path_num < 1 || zt->path_num > ZEBRA_SID_LIST_MAX_NUM) {
+		if (IS_ZEBRA_DEBUG_RECV)
+			zlog_debug(
+				"%s: SR-TE tunnel must contain at least one path and at most %d paths",
+				__func__, ZEBRA_SID_LIST_MAX_NUM);
+		return;
+	}
+
+	/* SRv6 policies use hash+route_table for LPM (color-only) support */
+	policy = zebra_sr_policy_lookup_by_prefix(&zp.endpoint, zp.color);
+	if (!policy) {
+		policy = zebra_sr_policy_add_by_prefix(&zp.endpoint, zp.color,
+						       zp.name);
+		if (!policy) {
+			zlog_err("%s: failed to add SRv6 policy color %u",
+				 __func__, zp.color);
+			return;
+		}
+		policy->sock = client->sock;
+		new_flag = true;
+	}
+	policy->zvrf = zvrf;
+	policy->status = ZEBRA_SR_POLICY_UP;
+
+	zebra_srv6_policy_validate(policy, &zp, new_flag);
+}
+
+static void zread_srv6_policy_delete(ZAPI_HANDLER_ARGS)
+{
+	struct stream *s;
+	struct zapi_sr_policy zp;
+	struct zebra_sr_policy *policy;
+
+	s = msg;
+	if (zapi_srv6_policy_decode(s, &zp) < 0) {
+		if (IS_ZEBRA_DEBUG_RECV)
+			zlog_debug("%s: Unable to decode zapi_srv6_policy sent",
+				   __func__);
+		return;
+	}
+
+	/* SRv6 policies use hash+route_table */
+	policy = zebra_sr_policy_lookup_by_prefix(&zp.endpoint, zp.color);
+	if (!policy)
+		return;
+
+	zebra_sr_policy_delete_by_prefix(policy);
+}
+
+int zsend_sr_policy_notify_status(uint32_t color, struct prefix *endpoint,
 				  char *name, int status)
 {
 	struct zserv *client;
@@ -2787,7 +2853,7 @@ int zsend_sr_policy_notify_status(uint32_t color, struct ipaddr *endpoint,
 
 	zclient_create_header(s, ZEBRA_SR_POLICY_NOTIFY_STATUS, VRF_DEFAULT);
 	stream_putl(s, color);
-	stream_put_ipaddr(s, endpoint);
+	stream_put_prefix(s, endpoint);
 	stream_write(s, name, SRTE_POLICY_NAME_MAX_LENGTH);
 	stream_putl(s, status);
 
@@ -4168,6 +4234,8 @@ void (*const zserv_handlers[])(ZAPI_HANDLER_ARGS) = {
 	[ZEBRA_INTERFACE_DISABLE_RADV] = zebra_interface_radv_disable,
 	[ZEBRA_SR_POLICY_SET] = zread_sr_policy_set,
 	[ZEBRA_SR_POLICY_DELETE] = zread_sr_policy_delete,
+	[ZEBRA_SRV6_POLICY_SET] = zread_srv6_policy_set,
+	[ZEBRA_SRV6_POLICY_DELETE] = zread_srv6_policy_delete,
 	[ZEBRA_MPLS_LABELS_ADD] = zread_mpls_labels_add,
 	[ZEBRA_MPLS_LABELS_DELETE] = zread_mpls_labels_delete,
 	[ZEBRA_MPLS_LABELS_REPLACE] = zread_mpls_labels_replace,

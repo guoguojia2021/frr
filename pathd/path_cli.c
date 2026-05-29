@@ -84,6 +84,15 @@ static struct cmd_node srte_candidate_dyn_node = {
 	.prompt = "%s(config-sr-te-candidate)# ",
 };
 
+static struct cmd_node srv6_node = {
+	.name = "srv6",
+	.node = SRV6_NODE,
+	.parent_node = SEGMENT_ROUTING_NODE,
+	.prompt = "%s(config-srv6)# ",
+};
+
+extern bool srv6_tepolicy_hot_standby;
+
 
 /*
  * Show SR-TE info
@@ -116,7 +125,7 @@ DEFPY(show_srte_policy,
 		char endpoint[ENDPOINT_STR_LENGTH];
 		char binding_sid[16] = "-";
 
-		ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+		prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 		if (policy->binding_sid != MPLS_LABEL_NONE)
 			snprintf(binding_sid, sizeof(binding_sid), "%u",
 				 policy->binding_sid);
@@ -139,6 +148,82 @@ DEFPY(show_srte_policy,
 }
 
 
+static void srte_policy_detail_display(struct srte_policy *policy,
+				       struct vty *vty)
+{
+	struct srte_candidate *candidate, *safe_cp;
+	struct srte_candidate_group *cpath_group, *safe_cpg;
+	char endpoint[ENDPOINT_STR_LENGTH];
+	char binding_sid[46] = "-";
+	time_t updatetime;
+	char up_str[MONOTIME_STRLEN];
+	time_t status_change_time;
+	char status_change_str[MONOTIME_STRLEN];
+
+	updatetime = monotime(NULL);
+	updatetime -= policy->updatetime;
+	frrtime_to_interval(updatetime, up_str, sizeof(up_str));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	if (policy->binding_sid != MPLS_LABEL_NONE)
+		snprintf(binding_sid, sizeof(binding_sid), "%u",
+			 policy->binding_sid);
+
+	if (!IS_IPADDR_NONE(&policy->binding_v6_sid))
+		ipaddr2str(&policy->binding_v6_sid, binding_sid,
+			   sizeof(binding_sid));
+
+	vty_out(vty,
+		"Endpoint: %s  Color: %u  Name: %s  BSID: %s  Status: %s  UpdateTime: %s\n",
+		endpoint, policy->color, policy->name, binding_sid,
+		policy->status == SRTE_POLICY_STATUS_UP ? "Active" : "Inactive",
+		up_str);
+
+	RB_FOREACH_SAFE (cpath_group, srte_candidate_group_head,
+			 &policy->candidate_groups, safe_cpg) {
+		vty_out(vty,
+			"  %s Preference: %d  ActiveMembers: %d  Status: %s\n",
+			CHECK_FLAG(cpath_group->flags, F_CPATH_GROUP_BEST)
+				? "*"
+				: " ",
+			cpath_group->preference, cpath_group->up_cpath_num,
+			cpath_group->status == SRTE_DETECT_UP ? "UP" : "DOWN");
+
+		RB_FOREACH_SAFE (candidate, srte_candidate_pref_head,
+				 &cpath_group->candidate_paths, safe_cp) {
+			char binding_bfd[64] = "-";
+
+			if (candidate->bfd_name[0])
+				snprintf(binding_bfd, sizeof(binding_bfd), "%s",
+					 candidate->bfd_name);
+
+			memset(status_change_str, 0, sizeof(status_change_str));
+			status_change_time = monotime(NULL);
+			status_change_time -= candidate->status_change_time;
+			frrtime_to_interval(status_change_time,
+					    status_change_str,
+					    sizeof(status_change_str));
+			vty_out(vty,
+				"       CandidateName: %s  SegmentList: %s  BindingBFD: %s  Status: %s  %s\n",
+				candidate->name,
+				candidate->segment_list
+					? candidate->segment_list->name
+					: "-",
+				binding_bfd,
+				candidate->bfd_name[0]
+					? (candidate->detect_status
+							   == SRTE_DETECT_UP
+						   ? "UP"
+						   : (candidate->detect_status
+								      == SRTE_DETECT_NONE
+							      ? "NONE"
+							      : "DOWN"))
+					: "UP",
+				status_change_str);
+		}
+	}
+	vty_out(vty, "\n");
+}
+
 /*
  * Show detailed SR-TE info
  */
@@ -159,54 +244,72 @@ DEFPY(show_srte_policy_detail,
 
 	vty_out(vty, "\n");
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
-		struct srte_candidate *candidate;
-		char endpoint[ENDPOINT_STR_LENGTH];
-		char binding_sid[16] = "-";
-		char *segment_list_info;
-		static char undefined_info[] = "(undefined)";
-		static char created_by_pce_info[] = "(created by PCE)";
-
-
-		ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
-		if (policy->binding_sid != MPLS_LABEL_NONE)
-			snprintf(binding_sid, sizeof(binding_sid), "%u",
-				 policy->binding_sid);
-		vty_out(vty,
-			"Endpoint: %s  Color: %u  Name: %s  BSID: %s  Status: %s\n",
-			endpoint, policy->color, policy->name, binding_sid,
-			policy->status == SRTE_POLICY_STATUS_UP ? "Active"
-								: "Inactive");
-
-		RB_FOREACH (candidate, srte_candidate_head,
-			    &policy->candidate_paths) {
-			struct srte_segment_list *segment_list;
-
-			segment_list = candidate->lsp->segment_list;
-			if (segment_list == NULL)
-				segment_list_info = undefined_info;
-			else if (segment_list->protocol_origin
-				 == SRTE_ORIGIN_PCEP)
-				segment_list_info = created_by_pce_info;
-			else
-				segment_list_info =
-					candidate->lsp->segment_list->name;
-
-			vty_out(vty,
-				"  %s Preference: %d  Name: %s  Type: %s  Segment-List: %s  Protocol-Origin: %s\n",
-				CHECK_FLAG(candidate->flags, F_CANDIDATE_BEST)
-					? "*"
-					: " ",
-				candidate->preference, candidate->name,
-				candidate->type == SRTE_CANDIDATE_TYPE_EXPLICIT
-					? "explicit"
-					: "dynamic",
-				segment_list_info,
-				srte_origin2str(
-					candidate->lsp->protocol_origin));
-		}
-
-		vty_out(vty, "\n");
+		srte_policy_detail_display(policy, vty);
 	}
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(show_srte_filter_policy_detail,
+      show_srte_filter_policy_detail_cmd,
+      "show sr-te policy color (0-4294967295)$num endpoint <X:X::X:X|X:X::X:X/M>$addr detail",
+      SHOW_STR
+      "SR-TE info\n"
+      "SR-TE Policy\n"
+      "SR Policy color\n"
+      "SR Policy color value\n"
+      "SR Policy endpoint\n"
+      "SR Policy endpoint IPv6 address\n"
+      "SR Policy endpoint IPv6 prefix\n"
+      "Show a detailed summary\n")
+{
+	struct srte_policy *policy;
+	struct prefix endpoint;
+
+	(void)str2prefix(addr, &endpoint);
+
+	if (endpoint.family == AF_INET
+	    && endpoint.u.prefix4.s_addr == INADDR_ANY
+	    && endpoint.prefixlen == IPV4_MAX_BITLEN)
+		endpoint.prefixlen = 0;
+
+	if (endpoint.family == AF_INET6
+	    && IPV6_ADDR_SAME(&endpoint.u.prefix6, &in6addr_any)
+	    && endpoint.prefixlen == IPV6_MAX_BITLEN)
+		endpoint.prefixlen = 0;
+
+	policy = srte_policy_find(num, &endpoint);
+	if (!policy) {
+		vty_out(vty, "No Matched SR Policies to display.\n\n");
+		return CMD_SUCCESS;
+	}
+
+	vty_out(vty, "\n");
+	srte_policy_detail_display(policy, vty);
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(show_srte_policy_by_name_detail,
+      show_srte_policy_by_name_detail_cmd,
+      "show sr-te policy name WORD$name detail",
+      SHOW_STR
+      "SR-TE info\n"
+      "SR-TE Policy\n"
+      "SR Policy name\n"
+      "SR Policy name\n"
+      "Show a detailed summary\n")
+{
+	struct srte_policy *policy;
+
+	policy = srte_policy_find_by_name(name);
+	if (!policy) {
+		vty_out(vty, "No Matched SR Policies to display.\n\n");
+		return CMD_SUCCESS;
+	}
+
+	vty_out(vty, "\n");
+	srte_policy_detail_display(policy, vty);
 
 	return CMD_SUCCESS;
 }
@@ -542,11 +645,33 @@ DEFPY(srte_segment_list_no_segment,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
+DEFPY_YANG(srv6te_segment_list_segment, srv6te_segment_list_segment_cmd,
+      "index (0-4294967295)$index ipv6-address X:X::X:X$ipv6_addr",
+      "Index\n"
+      "Index Value\n"
+      "IPv6 address\n"
+      "IPv6 address\n")
+{
+	char xpath[XPATH_MAXLEN];
+
+	snprintf(xpath, sizeof(xpath), "./segment[index='%s']", index_str);
+	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
+
+	snprintf(xpath, sizeof(xpath), "./segment[index='%s']/srv6-sid-value",
+		 index_str);
+	nb_cli_enqueue_change(vty, xpath, NB_OP_MODIFY, ipv6_addr_str);
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 void cli_show_srte_segment_list_segment(struct vty *vty,
 					const struct lyd_node *dnode,
 					bool show_defaults)
 {
-	vty_out(vty, "   index %s", yang_dnode_get_string(dnode, "index"));
+	vty_out(vty, "   index %s ", yang_dnode_get_string(dnode, "index"));
+	if (yang_dnode_exists(dnode, "srv6-sid-value")) {
+		vty_out(vty, "ipv6-address %s",
+			yang_dnode_get_string(dnode, "srv6-sid-value"));
+	}
 	if (yang_dnode_exists(dnode, "sid-value")) {
 		vty_out(vty, " mpls label %s",
 			yang_dnode_get_string(dnode, "sid-value"));
@@ -610,20 +735,21 @@ void cli_show_srte_segment_list_segment(struct vty *vty,
 DEFPY_NOSH(
 	srte_policy,
 	srte_policy_cmd,
-	"policy color (0-4294967295)$num endpoint <A.B.C.D|X:X::X:X>$endpoint",
+	"policy color (0-4294967295)$num endpoint <A.B.C.D|X:X::X:X|X:X::X:X/M>$endpoint",
 	"Segment Routing Policy\n"
 	"SR Policy color\n"
 	"SR Policy color value\n"
 	"SR Policy endpoint\n"
 	"SR Policy endpoint IPv4 address\n"
-	"SR Policy endpoint IPv6 address\n")
+	"SR Policy endpoint IPv6 address\n"
+	"SR Policy endpoint IPv6 prefix\n")
 {
 	char xpath[XPATH_POLICY_BASELEN];
 	int ret;
 
 	snprintf(xpath, sizeof(xpath),
 		 "/frr-pathd:pathd/srte/policy[color='%s'][endpoint='%s']",
-		 num_str, endpoint_str);
+		 num_str, endpoint);
 	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
 
 	ret = nb_cli_apply_changes(vty, NULL);
@@ -635,20 +761,21 @@ DEFPY_NOSH(
 
 DEFPY(srte_no_policy,
       srte_no_policy_cmd,
-      "no policy color (0-4294967295)$num endpoint <A.B.C.D|X:X::X:X>$endpoint",
+      "no policy color (0-4294967295)$num endpoint <A.B.C.D|X:X::X:X|X:X::X:X/M>$endpoint",
       NO_STR
       "Segment Routing Policy\n"
       "SR Policy color\n"
       "SR Policy color value\n"
       "SR Policy endpoint\n"
       "SR Policy endpoint IPv4 address\n"
-      "SR Policy endpoint IPv6 address\n")
+      "SR Policy endpoint IPv6 address\n"
+      "SR Policy endpoint IPv6 prefix\n")
 {
 	char xpath[XPATH_POLICY_BASELEN];
 
 	snprintf(xpath, sizeof(xpath),
 		 "/frr-pathd:pathd/srte/policy[color='%s'][endpoint='%s']",
-		 num_str, endpoint_str);
+		 num_str, endpoint);
 	nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
 
 	return nb_cli_apply_changes(vty, NULL);
@@ -714,6 +841,17 @@ DEFPY(srte_policy_binding_sid,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
+DEFPY_YANG(srte_policy_binding_v6_sid,
+      srte_policy_binding_v6_sid_cmd,
+      "binding-sid X:X::X:X$v6_sid",
+      "Segment Routing Policy Binding-SID\n"
+      "SR Policy Binding-SID v6 sid\n")
+{
+	nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_CREATE, v6_sid_str);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 DEFPY(srte_policy_no_binding_sid,
       srte_policy_no_binding_sid_cmd,
       "no binding-sid [(16-1048575)]",
@@ -726,6 +864,18 @@ DEFPY(srte_policy_no_binding_sid,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
+DEFPY_YANG(srte_policy_no_binding_v6_sid,
+      srte_policy_no_binding_v6_sid_cmd,
+      "no binding-sid [X:X::X:X$v6_sid]",
+      NO_STR
+      "Segment Routing Policy Binding-SID\n"
+      "SR Policy Binding-SID v6 sid\n")
+{
+	nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_DESTROY, NULL);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 void cli_show_srte_policy_binding_sid(struct vty *vty,
 				      const struct lyd_node *dnode,
 				      bool show_defaults)
@@ -733,13 +883,52 @@ void cli_show_srte_policy_binding_sid(struct vty *vty,
 	vty_out(vty, "   binding-sid %s\n", yang_dnode_get_string(dnode, NULL));
 }
 
+void cli_show_srte_policy_binding_v6_sid(struct vty *vty,
+					 const struct lyd_node *dnode,
+					 bool show_defaults)
+{
+	vty_out(vty, "   binding-sid %s\n", yang_dnode_get_string(dnode, NULL));
+}
+
+void cli_show_srte_policy_binding_locator(struct vty *vty,
+					  const struct lyd_node *dnode,
+					  bool show_defaults)
+{
+	vty_out(vty, "   binding-locator %s\n",
+		yang_dnode_get_string(dnode, NULL));
+}
+
+DEFPY_YANG(srte_policy_binding_locator,
+      srte_policy_binding_locator_cmd,
+      "binding-locator WORD$name",
+      "locator for binding-sid of Policy\n"
+      "locator name\n")
+{
+	nb_cli_enqueue_change(vty, "./binding-locator", NB_OP_CREATE, name);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+DEFPY_YANG(srte_policy_no_binding_locator,
+      srte_policy_no_binding_locator_cmd,
+      "no binding-locator [WORD]",
+      NO_STR
+      "locator for binding-sid of Policy\n"
+      "locator name\n")
+{
+	nb_cli_enqueue_change(vty, "./binding-locator", NB_OP_DESTROY, NULL);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+
 /*
  * XPath: /frr-pathd:pathd/srte/policy/candidate-path
  */
-DEFPY(srte_policy_candidate_exp,
+DEFPY_YANG(srte_policy_candidate_exp,
       srte_policy_candidate_exp_cmd,
-      "candidate-path preference (0-4294967295)$preference name WORD$name \
-	 explicit segment-list WORD$list_name",
+      "candidate-path preference (1-4294967295)$preference name WORD$name \
+	 explicit segment-list WORD$list_name [weight$has_weight (1-4294967295)$weight_val] [bfd-name WORD$bfd_name]",
       "Segment Routing Policy Candidate Path\n"
       "Segment Routing Policy Candidate Path Preference\n"
       "Administrative Preference\n"
@@ -747,23 +936,45 @@ DEFPY(srte_policy_candidate_exp,
       "Symbolic Name\n"
       "Explicit Path\n"
       "List of SIDs\n"
-      "Name of the Segment List\n")
+      "Name of the Segment List\n"
+      "Set Weight of Candidate Path\n"
+      "Weight Value\n"
+      "Specify bfd session name\n"
+      "bfd session name\n")
 {
-	nb_cli_enqueue_change(vty, ".", NB_OP_CREATE, preference_str);
-	nb_cli_enqueue_change(vty, "./name", NB_OP_MODIFY, name);
+	char xpath[XPATH_MAXLEN + XPATH_CANDIDATE_BASELEN];
+
+	snprintf(xpath, sizeof(xpath),
+		 "%s/candidate-path[preference='%s'][name='%s']",
+		 VTY_CURR_XPATH, preference_str, name);
+
+	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
 	nb_cli_enqueue_change(vty, "./protocol-origin", NB_OP_MODIFY, "local");
 	nb_cli_enqueue_change(vty, "./originator", NB_OP_MODIFY, "config");
 	nb_cli_enqueue_change(vty, "./type", NB_OP_MODIFY, "explicit");
 	nb_cli_enqueue_change(vty, "./segment-list-name", NB_OP_MODIFY,
 			      list_name);
-	return nb_cli_apply_changes(vty, "./candidate-path[preference='%s']",
-				    preference_str);
+	if (has_weight != NULL)
+		nb_cli_enqueue_change(vty, "./weight", NB_OP_MODIFY,
+				      weight_val_str);
+	else
+		nb_cli_enqueue_change(vty, "./weight", NB_OP_MODIFY, "1");
+
+	if (bfd_name)
+		nb_cli_enqueue_change(vty, "./bfd-name", NB_OP_MODIFY,
+				      bfd_name);
+	else
+		nb_cli_enqueue_change(vty, "./bfd-name", NB_OP_DESTROY, NULL);
+
+	return nb_cli_apply_changes(vty,
+				    "./candidate-path[preference='%s'][name='%s']",
+				    preference_str, name);
 }
 
 DEFPY_NOSH(
 	srte_policy_candidate_dyn,
 	srte_policy_candidate_dyn_cmd,
-	"candidate-path preference (0-4294967295)$preference name WORD$name dynamic",
+	"candidate-path preference (1-4294967295)$preference name WORD$name dynamic",
 	"Segment Routing Policy Candidate Path\n"
 	"Segment Routing Policy Candidate Path Preference\n"
 	"Administrative Preference\n"
@@ -948,7 +1159,7 @@ DEFPY(srte_candidate_no_metric,
 DEFPY(srte_policy_no_candidate,
       srte_policy_no_candidate_cmd,
       "no candidate-path\
-	preference (0-4294967295)$preference\
+	preference (1-4294967295)$preference\
 	[name WORD\
 	<\
 	  explicit segment-list WORD\
@@ -1077,6 +1288,88 @@ static const char *objfun_type_name(enum objfun_type type)
 	}
 
 	assert(!"Reached end of function we should never hit");
+}
+
+DEFPY(show_segment_list_detail,
+      show_segment_list_detail_cmd,
+      "show sr-te segment-list",
+      SHOW_STR
+      "SR-TE info\n"
+      "Segment List\n")
+{
+	struct srte_segment_list *s_list;
+	struct srte_segment_entry *s_entry;
+
+	RB_FOREACH (s_list, srte_segment_list_head, &srte_segment_lists) {
+		vty_out(vty, "Segment-list Name: %s\n", s_list->name);
+
+		RB_FOREACH (s_entry, srte_segment_entry_head,
+			    &s_list->segments) {
+			if (IS_IPADDR_V4(&s_entry->srv6_sid_value))
+				vty_out(vty,
+					"    Index: %-10u  IPv4-address: %pI4\n",
+					s_entry->index,
+					&s_entry->srv6_sid_value.ipaddr_v4);
+			if (IS_IPADDR_V6(&s_entry->srv6_sid_value))
+				vty_out(vty,
+					"    Index: %-10u  IPv6-address: %pI6\n",
+					s_entry->index,
+					&s_entry->srv6_sid_value.ipaddr_v6);
+			if (s_entry->sid_value != MPLS_LABEL_NONE
+			    && !IS_IPADDR_V4(&s_entry->srv6_sid_value)
+			    && !IS_IPADDR_V6(&s_entry->srv6_sid_value))
+				vty_out(vty,
+					"    Index: %-10u  MPLS-label: %u\n",
+					s_entry->index, s_entry->sid_value);
+		}
+	}
+	vty_out(vty, "\n");
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(show_segment_list_by_name_detail,
+      show_segment_list_by_name_detail_cmd,
+      "show sr-te segment-list WORD$name",
+      SHOW_STR
+      "SR-TE info\n"
+      "Segment List\n"
+      "Name of the Segment List\n")
+{
+	struct srte_segment_list *s_list;
+	struct srte_segment_entry *s_entry;
+
+	if (name == NULL)
+		return CMD_SUCCESS;
+
+	s_list = srte_segment_list_find(name);
+	if (s_list == NULL) {
+		vty_out(vty, "Segment list '%s' not found.\n", name);
+		return CMD_SUCCESS;
+	}
+
+	vty_out(vty, "Segment-list Name: %s\n", s_list->name);
+
+	RB_FOREACH (s_entry, srte_segment_entry_head, &s_list->segments) {
+		if (IS_IPADDR_V4(&s_entry->srv6_sid_value))
+			vty_out(vty,
+				"    Index: %-10u  IPv4-address: %pI4\n",
+				s_entry->index,
+				&s_entry->srv6_sid_value.ipaddr_v4);
+		if (IS_IPADDR_V6(&s_entry->srv6_sid_value))
+			vty_out(vty,
+				"    Index: %-10u  IPv6-address: %pI6\n",
+				s_entry->index,
+				&s_entry->srv6_sid_value.ipaddr_v6);
+		if (s_entry->sid_value != MPLS_LABEL_NONE
+		    && !IS_IPADDR_V4(&s_entry->srv6_sid_value)
+		    && !IS_IPADDR_V6(&s_entry->srv6_sid_value))
+			vty_out(vty, "    Index: %-10u  MPLS-label: %u\n",
+				s_entry->index, s_entry->sid_value);
+	}
+	vty_out(vty, "\n");
+
+	return CMD_SUCCESS;
 }
 
 DEFPY_NOSH(show_debugging_pathd, show_debugging_pathd_cmd,
@@ -1274,6 +1567,38 @@ void cli_show_srte_policy_candidate_path_end(struct vty *vty,
 		vty_out(vty, "   exit\n");
 }
 
+DEFPY_NOSH(segment_routing_srv6,
+	   segment_routing_srv6_cmd,
+	   "srv6",
+	   "Segment Routing SRv6\n")
+{
+	VTY_PUSH_CONTEXT_NULL(SRV6_NODE);
+	return CMD_SUCCESS;
+}
+
+DEFPY(srv6_te_policy_hot_standby,
+      srv6_te_policy_hot_standby_cmd,
+      "backup hot-standby enable",
+      "secondary cpath\n"
+      "hot standby\n"
+      "enable hot standby\n")
+{
+	srv6_tepolicy_hot_standby = true;
+	return CMD_SUCCESS;
+}
+
+DEFPY(no_srv6_te_policy_hot_standby,
+      no_srv6_te_policy_hot_standby_cmd,
+      "no backup hot-standby enable",
+      NO_STR
+      "secondary cpath\n"
+      "hot standby\n"
+      "enable hot standby\n")
+{
+	srv6_tepolicy_hot_standby = false;
+	return CMD_SUCCESS;
+}
+
 static int config_write_dnode(const struct lyd_node *dnode, void *arg)
 {
 	struct vty *vty = arg;
@@ -1287,6 +1612,9 @@ int config_write_segment_routing(struct vty *vty)
 {
 	vty_out(vty, "segment-routing\n");
 	vty_out(vty, " traffic-eng\n");
+
+	if (srv6_tepolicy_hot_standby)
+		vty_out(vty, "  backup hot-standby enable\n");
 
 	path_ted_config_write(vty);
 
@@ -1309,11 +1637,13 @@ void path_cli_init(void)
 
 	install_node(&segment_routing_node);
 	install_node(&sr_traffic_eng_node);
+	install_node(&srv6_node);
 	install_node(&srte_segment_list_node);
 	install_node(&srte_policy_node);
 	install_node(&srte_candidate_dyn_node);
 	install_default(SEGMENT_ROUTING_NODE);
 	install_default(SR_TRAFFIC_ENG_NODE);
+	install_default(SRV6_NODE);
 	install_default(SR_SEGMENT_LIST_NODE);
 	install_default(SR_POLICY_NODE);
 	install_default(SR_CANDIDATE_DYN_NODE);
@@ -1321,16 +1651,25 @@ void path_cli_init(void)
 	install_element(ENABLE_NODE, &show_debugging_pathd_cmd);
 	install_element(ENABLE_NODE, &show_srte_policy_cmd);
 	install_element(ENABLE_NODE, &show_srte_policy_detail_cmd);
+	install_element(ENABLE_NODE, &show_srte_filter_policy_detail_cmd);
+	install_element(ENABLE_NODE, &show_srte_policy_by_name_detail_cmd);
+	install_element(ENABLE_NODE, &show_segment_list_detail_cmd);
+	install_element(ENABLE_NODE, &show_segment_list_by_name_detail_cmd);
 
 	install_element(ENABLE_NODE, &debug_path_policy_cmd);
 	install_element(CONFIG_NODE, &debug_path_policy_cmd);
 
 	install_element(CONFIG_NODE, &segment_routing_cmd);
+	install_element(SEGMENT_ROUTING_NODE, &segment_routing_srv6_cmd);
 	install_element(SEGMENT_ROUTING_NODE, &sr_traffic_eng_cmd);
+	install_element(SR_TRAFFIC_ENG_NODE, &srv6_te_policy_hot_standby_cmd);
+	install_element(SR_TRAFFIC_ENG_NODE, &no_srv6_te_policy_hot_standby_cmd);
 	install_element(SR_TRAFFIC_ENG_NODE, &srte_segment_list_cmd);
 	install_element(SR_TRAFFIC_ENG_NODE, &srte_no_segment_list_cmd);
 	install_element(SR_SEGMENT_LIST_NODE,
 			&srte_segment_list_segment_cmd);
+	install_element(SR_SEGMENT_LIST_NODE,
+			&srv6te_segment_list_segment_cmd);
 	install_element(SR_SEGMENT_LIST_NODE,
 			&srte_segment_list_no_segment_cmd);
 	install_element(SR_TRAFFIC_ENG_NODE, &srte_policy_cmd);
@@ -1338,7 +1677,11 @@ void path_cli_init(void)
 	install_element(SR_POLICY_NODE, &srte_policy_name_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_name_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_binding_sid_cmd);
+	install_element(SR_POLICY_NODE, &srte_policy_binding_v6_sid_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_binding_sid_cmd);
+	install_element(SR_POLICY_NODE, &srte_policy_no_binding_v6_sid_cmd);
+	install_element(SR_POLICY_NODE, &srte_policy_binding_locator_cmd);
+	install_element(SR_POLICY_NODE, &srte_policy_no_binding_locator_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_candidate_exp_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_candidate_dyn_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_candidate_cmd);

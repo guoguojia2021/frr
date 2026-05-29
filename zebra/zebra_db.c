@@ -1,3 +1,4 @@
+#ifdef HAVE_REDIS
 /* clang-format off */
 #include <pthread.h>        // for pthread_mutex_lock, pthread_mutex_unlock
 #include <libgen.h>
@@ -150,4 +151,5 @@ int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName, int aliasNameLen)
     
     return 1;
 }
+#endif /* HAVE_REDIS */
 

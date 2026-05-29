@@ -83,6 +83,14 @@ const struct frr_yang_module_info frr_pathd_info = {
 			.priority = NB_DFLT_PRIORITY - 1
 		},
 		{
+			.xpath = "/frr-pathd:pathd/srte/segment-list/segment/srv6-sid-value",
+			.cbs = {
+				.modify = pathd_srte_segment_list_segment_v6_sid_value_modify,
+				.destroy = pathd_srte_segment_list_segment_v6_sid_value_destroy,
+			},
+			.priority = NB_DFLT_PRIORITY - 1
+		},
+		{
 			.xpath = "/frr-pathd:pathd/srte/segment-list/segment/nai",
 			.cbs = {
 				.create = dummy_create,
@@ -148,6 +156,22 @@ const struct frr_yang_module_info frr_pathd_info = {
 			}
 		},
 		{
+			.xpath = "/frr-pathd:pathd/srte/policy/binding-v6-sid",
+			.cbs = {
+				.modify = pathd_srte_policy_binding_v6_sid_modify,
+				.cli_show = cli_show_srte_policy_binding_v6_sid,
+				.destroy = pathd_srte_policy_binding_v6_sid_destroy,
+			}
+		},
+		{
+			.xpath = "/frr-pathd:pathd/srte/policy/binding-locator",
+			.cbs = {
+				.modify = pathd_srte_policy_binding_locator_modify,
+				.cli_show = cli_show_srte_policy_binding_locator,
+				.destroy = pathd_srte_policy_binding_locator_destroy,
+			}
+		},
+		{
 			.xpath = "/frr-pathd:pathd/srte/policy/is-operational",
 			.cbs = {
 				.get_elem = pathd_srte_policy_is_operational_get_elem
@@ -206,6 +230,19 @@ const struct frr_yang_module_info frr_pathd_info = {
 			.cbs = {
 				.destroy = pathd_srte_policy_candidate_path_segment_list_name_destroy,
 				.modify = pathd_srte_policy_candidate_path_segment_list_name_modify,
+			}
+		},
+		{
+			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/bfd-name",
+			.cbs = {
+				.destroy = pathd_srte_policy_candidate_path_bfd_name_destroy,
+				.modify = pathd_srte_policy_candidate_path_bfd_name_modify,
+			}
+		},
+		{
+			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/weight",
+			.cbs = {
+				.modify = pathd_srte_policy_candidate_path_weight_modify,
 			}
 		},
 		{

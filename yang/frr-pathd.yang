@@ -89,6 +89,10 @@ module frr-pathd {
           type rt-types:mpls-label;
           description "MPLS label value";
         }
+        leaf srv6-sid-value {
+          type inet:ip-address;
+          description "SRv6 sid value";
+        }
         container nai {
           presence "The segment has a Node or Adjacency Identifier";
           leaf type {
@@ -174,7 +178,10 @@ module frr-pathd {
             "Color of the SR Policy.";
         }
         leaf endpoint {
-          type inet:ip-address;
+          type union {
+              type inet:ip-prefix;
+              type inet:ip-address;
+          }
           description
             "Indication for the endpoint of the SR Policy.";
         }
@@ -190,6 +197,18 @@ module frr-pathd {
           description
             "BSID of the SR Policy.";
         }
+        leaf binding-v6-sid {
+          type inet:ip-address;
+          description
+            "BSID of the SR Policy.";
+        }
+        leaf binding-locator {
+          type string {
+            length "1..255";
+          }
+          description
+            "Locator of BSID for the SR Policy.";
+        }
         leaf is-operational {
           type boolean;
           config false;
@@ -200,7 +219,7 @@ module frr-pathd {
           unique "name";
           description
             "List of Candidate Paths of the SR Policy.";
-          key "preference";
+          key "preference name";
           leaf preference {
             type uint32;
             description
@@ -255,6 +274,19 @@ module frr-pathd {
             }
             description
               "The name of the Segment List to use as LSP.";
+          }
+          leaf weight {
+            type uint32;
+            default 1;
+            description
+              "Weight of the Candidate Path.";
+          }
+          leaf bfd-name {
+            type string {
+              length "1..255";
+            }
+            description
+              "Bfd session name associated with this route";
           }
           container constraints {
             when "../type = 'dynamic'";

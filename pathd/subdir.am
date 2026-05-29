@@ -17,6 +17,7 @@ endif
 
 pathd_libpath_a_SOURCES = \
 	pathd/path_cli.c \
+	pathd/path_db.c \
 	pathd/path_debug.c \
 	pathd/path_errors.c \
 	pathd/path_nb.c \
@@ -34,6 +35,7 @@ clippy_scan += \
 	# end
 
 noinst_HEADERS += \
+	pathd/path_db.h \
 	pathd/path_debug.h \
 	pathd/path_errors.h \
 	pathd/path_nb.h \
@@ -55,7 +57,7 @@ pathd_pathd_SOURCES = \
 nodist_pathd_pathd_SOURCES = \
 	yang/frr-pathd.yang.c \
 	# end
-pathd_pathd_LDADD = pathd/libpath.a lib/libfrr.la -lm $(LIBCAP)
+pathd_pathd_LDADD = pathd/libpath.a lib/libfrr.la -lm $(LIBCAP) $(LIBDL)
 
 pathd_pathd_pcep_la_SOURCES = \
 	pathd/path_pcep.c \

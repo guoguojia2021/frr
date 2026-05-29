@@ -17,6 +17,7 @@
 #include "filter.h"
 
 #include "pathd.h"
+#include "path_db.h"
 #include "path_nb.h"
 #include "path_zebra.h"
 #include "path_errors.h"
@@ -39,6 +40,8 @@ struct zebra_privs_t pathd_privs = {
 	.cap_num_i = 0};
 
 struct option longopts[] = {{0}};
+
+bool srv6_tepolicy_hot_standby = false;
 
 /* Master of threads. */
 struct event_loop *master;
@@ -139,6 +142,7 @@ int main(int argc, char **argv, char **envp)
 	path_zebra_init(master);
 	path_cli_init();
 	path_ted_init(master);
+	path_db_init();
 
 	frr_config_fork();
 	frr_run(master);

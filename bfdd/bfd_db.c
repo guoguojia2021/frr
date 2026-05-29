@@ -1,3 +1,4 @@
+#ifdef HAVE_REDIS
 /* clang-format off */
 #include <pthread.h>        // for pthread_mutex_lock, pthread_mutex_unlock
 #include <libgen.h>
@@ -120,7 +121,8 @@ void bfd_Db_GetSessStatus(struct bfd_session *bs)
         free(dbNode->value);
         free(dbNode);
     }
-    
+
     return;
 }
+#endif /* HAVE_REDIS */
 

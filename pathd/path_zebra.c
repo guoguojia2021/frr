@@ -212,6 +212,88 @@ void path_zebra_delete_sr_policy(struct srte_policy *policy)
 	(void)zebra_send_sr_policy(zclient, ZEBRA_SR_POLICY_DELETE, &zp);
 }
 
+static void path_zebra_encode_srv6_policy(struct zapi_sr_policy *zp,
+					  struct srte_candidate_group *group)
+{
+	struct srte_candidate *cand;
+	uint32_t idx = 0;
+
+	if (!group)
+		return;
+
+	RB_FOREACH (cand, srte_candidate_pref_head, &group->candidate_paths) {
+		struct srte_segment_list *sl;
+
+		if (cand->detect_status != SRTE_DETECT_UP)
+			continue;
+		sl = cand->lsp ? cand->lsp->segment_list : NULL;
+		if (!sl)
+			continue;
+		if (idx >= ZEBRA_SID_LIST_MAX_NUM)
+			break;
+
+		strlcpy(zp->srv6_tunnel.sidlists[idx].sidlist_name, sl->name,
+			sizeof(zp->srv6_tunnel.sidlists[idx].sidlist_name));
+		zp->srv6_tunnel.sidlists[idx].weight = cand->weight;
+		zp->srv6_tunnel.sidlists[idx].my_discriminator =
+			cand->my_discriminator;
+		if (CHECK_FLAG(group->flags, F_CPATH_GROUP_BACKUP))
+			zp->srv6_tunnel.sidlists[idx].flags |=
+				SRV6_SID_LIST_BACKUP;
+		if (CHECK_FLAG(group->flags, F_CPATH_GROUP_HIDDEN))
+			zp->srv6_tunnel.sidlists[idx].flags |=
+				SRV6_SID_LIST_HIDDEN;
+		idx++;
+	}
+	zp->srv6_tunnel.path_num = idx;
+}
+
+void path_zebra_add_srv6_policy(struct srte_policy *policy)
+{
+	struct zapi_sr_policy zp = {};
+
+	zp.color = policy->color;
+	zp.endpoint = policy->endpoint;
+	strlcpy(zp.name, policy->name, sizeof(zp.name));
+	zp.tunnel_type = SRTE_TUNNEL_TYPE_SRV6;
+	zp.segment_list.local_label = policy->binding_sid;
+
+	if (policy->binding_v6_sid.ipa_type == IPADDR_V6) {
+		zp.bsid.sid_v6 = policy->binding_v6_sid;
+	}
+
+	path_zebra_encode_srv6_policy(&zp, policy->best_candidate_group);
+
+	/* Store old paths and encode backup */
+	zp.srv6_tunnel.path_num_old = zp.srv6_tunnel.path_num;
+	memcpy(zp.srv6_tunnel.sidlists_old, zp.srv6_tunnel.sidlists,
+	       sizeof(zp.srv6_tunnel.sidlists_old));
+
+	if (policy->backup_candidate_group) {
+		struct zapi_sr_policy zp_backup = {};
+		path_zebra_encode_srv6_policy(&zp_backup,
+					      policy->backup_candidate_group);
+		zp.srv6_tunnel.path_num += zp_backup.srv6_tunnel.path_num;
+	}
+
+	policy->status = SRTE_POLICY_STATUS_UP;
+	(void)zebra_send_sr_policy(zclient, ZEBRA_SRV6_POLICY_SET, &zp);
+}
+
+void path_zebra_delete_srv6_policy(struct srte_policy *policy)
+{
+	struct zapi_sr_policy zp = {};
+
+	zp.color = policy->color;
+	zp.endpoint = policy->endpoint;
+	strlcpy(zp.name, policy->name, sizeof(zp.name));
+	zp.tunnel_type = SRTE_TUNNEL_TYPE_SRV6;
+	zp.srv6_tunnel.path_num = 0;
+	policy->status = SRTE_POLICY_STATUS_DOWN;
+
+	(void)zebra_send_sr_policy(zclient, ZEBRA_SRV6_POLICY_DELETE, &zp);
+}
+
 /**
  * Allocates a label from Zebra's label manager.
  *

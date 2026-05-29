@@ -5,6 +5,7 @@
 
 #include <zebra.h>
 
+#include "lib/prefix.h"
 #include "lib/zclient.h"
 #include "lib/lib_errors.h"
 
@@ -15,7 +16,10 @@
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_SR_POLICY, "SR Policy");
 
+struct hash *srte_table_hash;
+
 static void zebra_sr_policy_deactivate(struct zebra_sr_policy *policy);
+static int zebra_sr_policy_label_update_walk(struct hash_bucket *hb, void *arg);
 
 /* Generate rb-tree of SR Policy instances. */
 static inline int
@@ -32,13 +36,13 @@ struct zebra_sr_policy_instance_head zebra_sr_policy_instances =
 	RB_INITIALIZER(&zebra_sr_policy_instances);
 
 struct zebra_sr_policy *zebra_sr_policy_add(uint32_t color,
-					    struct ipaddr *endpoint, char *name)
+					    struct prefix *endpoint, char *name)
 {
 	struct zebra_sr_policy *policy;
 
 	policy = XCALLOC(MTYPE_ZEBRA_SR_POLICY, sizeof(*policy));
 	policy->color = color;
-	policy->endpoint = *endpoint;
+	prefix_copy(&policy->endpoint, endpoint);
 	strlcpy(policy->name, name, sizeof(policy->name));
 	policy->status = ZEBRA_SR_POLICY_DOWN;
 	RB_INSERT(zebra_sr_policy_instance_head, &zebra_sr_policy_instances,
@@ -57,12 +61,12 @@ void zebra_sr_policy_del(struct zebra_sr_policy *policy)
 }
 
 struct zebra_sr_policy *zebra_sr_policy_find(uint32_t color,
-					     struct ipaddr *endpoint)
+					     struct prefix *endpoint)
 {
 	struct zebra_sr_policy policy = {};
 
 	policy.color = color;
-	policy.endpoint = *endpoint;
+	prefix_copy(&policy.endpoint, endpoint);
 	return RB_FIND(zebra_sr_policy_instance_head,
 		       &zebra_sr_policy_instances, &policy);
 }
@@ -108,27 +112,27 @@ static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 	 * as well as the actual matched.  There does not appear to
 	 * be an equivalent here so just send the same thing twice.
 	 */
-	switch (policy->endpoint.ipa_type) {
-	case IPADDR_V4:
+	switch (policy->endpoint.family) {
+	case AF_INET:
 		stream_putw(s, AF_INET);
 		stream_putc(s, IPV4_MAX_BITLEN);
-		stream_put_in_addr(s, &policy->endpoint.ipaddr_v4);
+		stream_put_in_addr(s, &policy->endpoint.u.prefix4);
 		stream_putw(s, AF_INET);
 		stream_putc(s, IPV4_MAX_BITLEN);
-		stream_put_in_addr(s, &policy->endpoint.ipaddr_v4);
+		stream_put_in_addr(s, &policy->endpoint.u.prefix4);
 		break;
-	case IPADDR_V6:
+	case AF_INET6:
 		stream_putw(s, AF_INET6);
 		stream_putc(s, IPV6_MAX_BITLEN);
-		stream_put(s, &policy->endpoint.ipaddr_v6, IPV6_MAX_BYTELEN);
+		stream_put(s, &policy->endpoint.u.prefix6, IPV6_MAX_BYTELEN);
 		stream_putw(s, AF_INET6);
 		stream_putc(s, IPV6_MAX_BITLEN);
-		stream_put(s, &policy->endpoint.ipaddr_v6, IPV6_MAX_BYTELEN);
+		stream_put(s, &policy->endpoint.u.prefix6, IPV6_MAX_BYTELEN);
 		break;
-	case IPADDR_NONE:
+	default:
 		flog_warn(EC_LIB_DEVELOPMENT,
 			  "%s: unknown policy endpoint address family: %u",
-			  __func__, policy->endpoint.ipa_type);
+			  __func__, policy->endpoint.family);
 		exit(1);
 	}
 	stream_putl(s, policy->color);
@@ -170,31 +174,13 @@ failure:
 static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 {
 	struct rnh *rnh;
-	struct prefix p = {};
 	struct zebra_vrf *zvrf;
 	struct listnode *node;
 	struct zserv *client;
 
 	zvrf = policy->zvrf;
-	switch (policy->endpoint.ipa_type) {
-	case IPADDR_V4:
-		p.family = AF_INET;
-		p.prefixlen = IPV4_MAX_BITLEN;
-		p.u.prefix4 = policy->endpoint.ipaddr_v4;
-		break;
-	case IPADDR_V6:
-		p.family = AF_INET6;
-		p.prefixlen = IPV6_MAX_BITLEN;
-		p.u.prefix6 = policy->endpoint.ipaddr_v6;
-		break;
-	case IPADDR_NONE:
-		flog_warn(EC_LIB_DEVELOPMENT,
-			  "%s: unknown policy endpoint address family: %u",
-			  __func__, policy->endpoint.ipa_type);
-		exit(1);
-	}
 
-	rnh = zebra_lookup_rnh(&p, zvrf_id(zvrf), SAFI_UNICAST);
+	rnh = zebra_lookup_rnh(&policy->endpoint, zvrf_id(zvrf), SAFI_UNICAST);
 	if (!rnh)
 		return;
 
@@ -273,7 +259,7 @@ int zebra_sr_policy_validate(struct zebra_sr_policy *policy,
 	/* Try to resolve the Binding-SID nexthops. */
 	lsp = mpls_lsp_find(policy->zvrf, policy->segment_list.labels[0]);
 	if (!lsp || !lsp->best_nhlfe
-	    || lsp->addr_family != ipaddr_family(&policy->endpoint)) {
+	    || lsp->addr_family != policy->endpoint.family) {
 		if (policy->status == ZEBRA_SR_POLICY_UP)
 			zebra_sr_policy_deactivate(policy);
 		return -1;
@@ -349,6 +335,7 @@ int zebra_sr_policy_label_update(mpls_label_t label,
 {
 	struct zebra_sr_policy *policy;
 
+	/* Walk RB-tree for MPLS policies */
 	RB_FOREACH (policy, zebra_sr_policy_instance_head,
 		    &zebra_sr_policy_instances) {
 		mpls_label_t next_hop_label;
@@ -366,6 +353,45 @@ int zebra_sr_policy_label_update(mpls_label_t label,
 		}
 	}
 
+	/* Walk hash table for SRv6 policies */
+	if (srte_table_hash) {
+		struct zebra_sr_policy_label_para para = {};
+		para.label = label;
+		para.mode = mode;
+		hash_walk(srte_table_hash,
+			  zebra_sr_policy_label_update_walk, &para);
+	}
+
+	return 0;
+}
+
+struct srte_client_close_ctx {
+	int sock;
+};
+
+static int zebra_srte_client_close_hash_walk(struct hash_bucket *hb, void *arg)
+{
+	struct srte_client_close_ctx *ctx = arg;
+	struct srte_table_key *srte_key_table = hb->data;
+	struct route_table *table;
+	struct route_node *rn;
+	struct zebra_sr_policy *policy;
+
+	if (!srte_key_table)
+		return 0;
+
+	table = srte_key_table->table;
+	if (!table)
+		return 0;
+
+	for (rn = route_top(table); rn; rn = route_next(rn)) {
+		policy = rn->info;
+		if (!policy)
+			continue;
+		if (policy->sock == ctx->sock)
+			zebra_sr_policy_delete_by_prefix(policy);
+	}
+
 	return 0;
 }
 
@@ -377,15 +403,320 @@ static int zebra_srte_client_close_cleanup(struct zserv *client)
 	if (!sock)
 		return 0;
 
+	/* Clean up RB-tree MPLS policies */
 	RB_FOREACH_SAFE (policy, zebra_sr_policy_instance_head,
 			 &zebra_sr_policy_instances, policy_temp) {
 		if (policy->sock == sock)
 			zebra_sr_policy_del(policy);
 	}
+
+	/* Clean up hash+route_table SRv6 policies */
+	if (srte_table_hash) {
+		struct srte_client_close_ctx ctx = { .sock = sock };
+		hash_walk(srte_table_hash,
+			  zebra_srte_client_close_hash_walk, &ctx);
+	}
+
 	return 1;
+}
+
+void zebra_srv6_policy_validate(struct zebra_sr_policy *policy,
+				struct zapi_sr_policy *zp, bool new_flag)
+{
+	memcpy(&policy->binding_v6_sid, &zp->bsid,
+	       sizeof(struct zapi_srte_binding_sid));
+	policy->srv6_segment_list = zp->srv6_tunnel;
+	policy->type = ZEBRA_SR_POLICY_TYPE_SRV6;
+	policy->status = ZEBRA_SR_POLICY_UP;
+
+	zsend_sr_policy_notify_status(policy->color, &policy->endpoint,
+				      policy->name, ZEBRA_SR_POLICY_UP);
+}
+
+/*
+ * Hash+route_table infrastructure for SRv6 color-only LPM lookup.
+ *
+ * Policies are indexed by hash(afi, color) -> route_table.
+ * Each route_table stores policies keyed by endpoint prefix.
+ * The default prefix node (0.0.0.0/0 or ::/0) holds the color-only policy.
+ * LPM lookup walks up the tree to find the best matching policy.
+ */
+
+static uint32_t srte_table_hash_key_make(const void *arg)
+{
+	const struct srte_table_key *srte_key = arg;
+	uint32_t key = 0;
+
+	key = jhash_1word(srte_key->afi, key);
+	key = jhash_1word(srte_key->color, key);
+	return key;
+}
+
+static bool srte_table_hash_same(const void *arg1, const void *arg2)
+{
+	const struct srte_table_key *srte_key1 = arg1;
+	const struct srte_table_key *srte_key2 = arg2;
+
+	if (srte_key1->afi != srte_key2->afi)
+		return false;
+	return (srte_key1->color == srte_key2->color);
+}
+
+struct route_table *zebra_srte_table_create(afi_t afi, uint32_t color)
+{
+	struct route_node *rn;
+	struct prefix p;
+	struct route_table *table;
+	struct zebra_sr_policy *policy;
+
+	table = route_table_init();
+
+	memset(&p, 0, sizeof(p));
+	p.family = afi2family(afi);
+
+	rn = route_node_get(table, &p);
+	policy = rn->info;
+
+	if (!policy) {
+		policy = XCALLOC(MTYPE_ZEBRA_SR_POLICY,
+				 sizeof(struct zebra_sr_policy));
+		route_lock_node(rn);
+		policy->node = rn;
+		policy->color = color;
+		policy->status = ZEBRA_SR_POLICY_INIT;
+		prefix_copy(&policy->endpoint, &p);
+		rn->info = policy;
+		policy->flags |= ZEBRA_SR_POLICY_FLAG_COLOR_ONLY;
+	}
+	return table;
+}
+
+void *srte_table_alloc(void *arg)
+{
+	struct route_table *srte_table;
+	struct srte_table_key *srte_key = arg;
+	struct srte_table_key *srte_key_table = NULL;
+
+	srte_key_table = XCALLOC(MTYPE_ZEBRA_SR_POLICY,
+				 sizeof(struct srte_table_key));
+
+	srte_table = zebra_srte_table_create(srte_key->afi, srte_key->color);
+	srte_key_table->table = srte_table;
+	srte_key_table->afi = srte_key->afi;
+	srte_key_table->color = srte_key->color;
+
+	return srte_key_table;
+}
+
+struct zebra_sr_policy *zebra_sr_policy_add_by_prefix(struct prefix *p,
+						      uint32_t color,
+						      char *name)
+{
+	struct route_node *rn;
+	struct zebra_sr_policy *policy;
+	struct srte_table_key srte_key = {};
+	struct srte_table_key *srte_key_table = NULL;
+
+	srte_key.afi = family2afi(p->family);
+	srte_key.color = color;
+
+	srte_key_table = hash_get(srte_table_hash, &srte_key, srte_table_alloc);
+
+	if (!srte_key_table || !srte_key_table->table)
+		return NULL;
+
+	apply_mask(p);
+
+	rn = route_node_get(srte_key_table->table, p);
+	policy = rn->info;
+
+	if (!policy) {
+		policy = XCALLOC(MTYPE_ZEBRA_SR_POLICY,
+				 sizeof(struct zebra_sr_policy));
+		route_lock_node(rn);
+		policy->node = rn;
+		policy->color = color;
+		prefix_copy(&policy->endpoint, p);
+		strlcpy(policy->name, name, sizeof(policy->name));
+		rn->info = policy;
+	}
+	policy->status = ZEBRA_SR_POLICY_UP;
+
+	route_unlock_node(rn);
+	return policy;
+}
+
+struct zebra_sr_policy *zebra_sr_policy_lookup_by_prefix(struct prefix *p,
+							 uint32_t color)
+{
+	struct route_node *rn;
+	struct srte_table_key srte_key = {};
+	struct srte_table_key *srte_key_table = NULL;
+
+	srte_key.afi = family2afi(p->family);
+	srte_key.color = color;
+
+	srte_key_table = hash_lookup(srte_table_hash, &srte_key);
+	if (!srte_key_table || !srte_key_table->table)
+		return NULL;
+
+	apply_mask(p);
+
+	rn = route_node_lookup(srte_key_table->table, p);
+	if (!rn || !rn->info)
+		return NULL;
+	route_unlock_node(rn);
+	return rn->info;
+}
+
+struct zebra_sr_policy *zebra_sr_policy_match_by_prefix(struct prefix *p,
+							uint32_t color)
+{
+	struct route_node *rn;
+	struct srte_table_key srte_key = {};
+	struct zebra_sr_policy *policy = NULL;
+	struct srte_table_key *srte_key_table = NULL;
+
+	srte_key.afi = family2afi(p->family);
+	srte_key.color = color;
+
+	srte_key_table = hash_lookup(srte_table_hash, &srte_key);
+	if (!srte_key_table || !srte_key_table->table)
+		return NULL;
+
+	apply_mask(p);
+
+	rn = route_node_match(srte_key_table->table, p);
+	if (!rn || !rn->info)
+		return NULL;
+
+	route_unlock_node(rn);
+	while (rn) {
+		policy = rn->info;
+		if (policy && policy->status != ZEBRA_SR_POLICY_DOWN)
+			return policy;
+		rn = rn->parent;
+	}
+
+	return NULL;
+}
+
+void zebra_free_sr_table(struct route_table *table)
+{
+	struct route_node *rn;
+	struct srte_table_key *srte_key_table = NULL;
+	struct srte_table_key srte_key = {};
+	struct zebra_sr_policy *policyRoot = NULL;
+
+	rn = route_top(table);
+	if (!rn)
+		return;
+
+	policyRoot = rn->info;
+	if (!policyRoot) {
+		route_unlock_node(rn);
+		return;
+	}
+
+	if (route_table_count(table) == 1
+	    && policyRoot->status == ZEBRA_SR_POLICY_INIT) {
+		rn->info = NULL;
+		srte_key.afi = family2afi(rn->p.family);
+		srte_key.color = policyRoot->color;
+		srte_key_table = hash_release(srte_table_hash, &srte_key);
+		route_unlock_node(rn);
+		route_unlock_node(rn);
+		route_table_finish(table);
+		XFREE(MTYPE_ZEBRA_SR_POLICY, policyRoot);
+		XFREE(MTYPE_ZEBRA_SR_POLICY, srte_key_table);
+	}
+}
+
+void zebra_sr_policy_delete_by_prefix(struct zebra_sr_policy *policy)
+{
+	struct route_node *rn;
+	struct route_table *table;
+
+	if (policy->node) {
+		if (policy->status == ZEBRA_SR_POLICY_UP)
+			zebra_sr_policy_deactivate(policy);
+
+		table = policy->node->table;
+
+		zsend_sr_policy_notify_status(policy->color, &policy->endpoint,
+					      policy->name,
+					      ZEBRA_SR_POLICY_DOWN);
+
+		if (!is_default_prefix(&policy->node->p)) {
+			rn = policy->node;
+			rn->info = NULL;
+			XFREE(MTYPE_ZEBRA_SR_POLICY, policy);
+			route_unlock_node(rn);
+		} else {
+			policy->type = 0;
+			policy->status = ZEBRA_SR_POLICY_INIT;
+			memset(&policy->binding_sid, 0, sizeof(mpls_label_t));
+			memset(&policy->binding_v6_sid, 0,
+			       sizeof(struct zapi_srte_binding_sid));
+			memset(&policy->segment_list, 0,
+			       sizeof(struct zapi_srte_tunnel));
+			memset(&policy->srv6_segment_list, 0,
+			       sizeof(struct zapi_srv6te_tunnel));
+		}
+		zebra_free_sr_table(table);
+	} else {
+		policy->status = ZEBRA_SR_POLICY_DOWN;
+		zsend_sr_policy_notify_status(policy->color, &policy->endpoint,
+					      policy->name,
+					      ZEBRA_SR_POLICY_DOWN);
+		zebra_sr_policy_del(policy);
+	}
+}
+
+static int zebra_sr_policy_label_update_walk(struct hash_bucket *hb, void *arg)
+{
+	struct zebra_sr_policy *policy;
+	struct srte_table_key *srte_key_table = hb->data;
+	struct route_table *table;
+	struct route_node *rn;
+	struct zebra_sr_policy_label_para *para = arg;
+
+	if (!srte_key_table)
+		return 0;
+
+	table = srte_key_table->table;
+	if (!table)
+		return 0;
+
+	for (rn = route_top(table); rn; rn = route_next(rn)) {
+		policy = rn->info;
+		if (!policy)
+			continue;
+
+		mpls_label_t next_hop_label;
+
+		next_hop_label = policy->segment_list.labels[0];
+		if (next_hop_label != para->label)
+			continue;
+
+		switch (para->mode) {
+		case ZEBRA_SR_POLICY_LABEL_CREATED:
+		case ZEBRA_SR_POLICY_LABEL_UPDATED:
+		case ZEBRA_SR_POLICY_LABEL_REMOVED:
+			zebra_sr_policy_validate(policy, NULL);
+			break;
+		}
+	}
+
+	return 0;
 }
 
 void zebra_srte_init(void)
 {
+	srte_table_hash = hash_create(srte_table_hash_key_make,
+				      srte_table_hash_same,
+				      "SRTE table Hash");
+	srte_table_hash->max_size = 1000;
+
 	hook_register(zserv_client_close, zebra_srte_client_close_cleanup);
 }

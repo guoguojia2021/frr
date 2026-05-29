@@ -17,6 +17,7 @@
 #include "pathd/path_zebra.h"
 #include "pathd/path_debug.h"
 #include "pathd/path_ted.h"
+#include "pathd/path_db.h"
 
 #define HOOK_DELAY 3
 
@@ -25,6 +26,8 @@ DEFINE_MGROUP(PATHD, "pathd");
 DEFINE_MTYPE_STATIC(PATHD, PATH_SEGMENT_LIST, "Segment List");
 DEFINE_MTYPE_STATIC(PATHD, PATH_SR_POLICY, "SR Policy");
 DEFINE_MTYPE_STATIC(PATHD, PATH_SR_CANDIDATE, "SR Policy candidate path");
+DEFINE_MTYPE_STATIC(PATHD, PATH_SR_CANDIDATE_GROUP,
+		    "SR Policy candidate group");
 
 DEFINE_HOOK(pathd_candidate_created, (struct srte_candidate * candidate),
 	    (candidate));
@@ -83,6 +86,18 @@ static inline int srte_candidate_compare(const struct srte_candidate *a,
 	return a->preference - b->preference;
 }
 RB_GENERATE(srte_candidate_head, srte_candidate, entry, srte_candidate_compare)
+RB_GENERATE(srte_candidate_pref_head, srte_candidate, perf_entry,
+	    srte_candidate_compare)
+
+/* Generate rb-tree of Candidate Group instances. */
+static inline int
+srte_candidate_group_compare(const struct srte_candidate_group *a,
+			     const struct srte_candidate_group *b)
+{
+	return (a->preference > b->preference) - (a->preference < b->preference);
+}
+RB_GENERATE(srte_candidate_group_head, srte_candidate_group, entry,
+	    srte_candidate_group_compare)
 
 /* Generate rb-tree of SR Policy instances. */
 static inline int srte_policy_compare(const struct srte_policy *a,
@@ -99,7 +114,7 @@ static void srte_policy_status_log(struct srte_policy *policy)
 {
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	if (policy->status == SRTE_POLICY_STATUS_DOWN) {
 		PATH_POLICY_DEBUG("SR-TE(%s, %u): policy is DOWN", endpoint,
 				  policy->color);
@@ -107,6 +122,16 @@ static void srte_policy_status_log(struct srte_policy *policy)
 		PATH_POLICY_DEBUG("SR-TE(%s, %u): policy is UP", endpoint,
 				  policy->color);
 	}
+}
+
+struct srte_segment_list *srte_segment_list_new(void)
+{
+	return XCALLOC(MTYPE_PATH_SEGMENT_LIST, sizeof(struct srte_segment_list));
+}
+
+void srte_segment_list_free(struct srte_segment_list *segment_list)
+{
+	XFREE(MTYPE_PATH_SEGMENT_LIST, segment_list);
 }
 
 /**
@@ -119,9 +144,10 @@ struct srte_segment_list *srte_segment_list_add(const char *name)
 {
 	struct srte_segment_list *segment_list;
 
-	segment_list = XCALLOC(MTYPE_PATH_SEGMENT_LIST, sizeof(*segment_list));
+	segment_list = srte_segment_list_new();
 	strlcpy(segment_list->name, name, sizeof(segment_list->name));
 	RB_INIT(srte_segment_entry_head, &segment_list->segments);
+	refcounter_init(segment_list);
 	RB_INSERT(srte_segment_list_head, &srte_segment_lists, segment_list);
 
 	return segment_list;
@@ -143,7 +169,7 @@ void srte_segment_list_del(struct srte_segment_list *segment_list)
 		srte_segment_entry_del(segment);
 	}
 	RB_REMOVE(srte_segment_list_head, &srte_segment_lists, segment_list);
-	XFREE(MTYPE_PATH_SEGMENT_LIST, segment_list);
+	srte_segment_list_free(segment_list);
 }
 
 static void srte_segment_list_terminate(void)
@@ -318,7 +344,7 @@ void srte_segment_set_local_modification(struct srte_segment_list *s_list,
  * @param endpoint The IP address of the policy endpoint
  * @return The created policy
  */
-struct srte_policy *srte_policy_add(uint32_t color, struct ipaddr *endpoint,
+struct srte_policy *srte_policy_add(uint32_t color, struct prefix *endpoint,
 				    enum srte_protocol_origin origin,
 				    const char *originator)
 {
@@ -326,7 +352,7 @@ struct srte_policy *srte_policy_add(uint32_t color, struct ipaddr *endpoint,
 
 	policy = XCALLOC(MTYPE_PATH_SR_POLICY, sizeof(*policy));
 	policy->color = color;
-	policy->endpoint = *endpoint;
+	prefix_copy(&policy->endpoint, endpoint);
 	policy->binding_sid = MPLS_LABEL_NONE;
 	policy->protocol_origin = origin;
 	if (originator != NULL)
@@ -334,6 +360,7 @@ struct srte_policy *srte_policy_add(uint32_t color, struct ipaddr *endpoint,
 			sizeof(policy->originator));
 
 	RB_INIT(srte_candidate_head, &policy->candidate_paths);
+	RB_INIT(srte_candidate_group_head, &policy->candidate_groups);
 	RB_INSERT(srte_policy_head, &srte_policies, policy);
 
 	return policy;
@@ -362,6 +389,8 @@ void srte_policy_del(struct srte_policy *policy)
 		srte_candidate_del(candidate);
 	}
 
+	redis_Db_Policy_DelEntry(policy);
+
 	RB_REMOVE(srte_policy_head, &srte_policies, policy);
 	XFREE(MTYPE_PATH_SR_POLICY, policy);
 }
@@ -375,13 +404,62 @@ void srte_policy_del(struct srte_policy *policy)
  * @param endpoint The endpoint of the policy to look for
  * @return The policy if found, NULL otherwise
  */
-struct srte_policy *srte_policy_find(uint32_t color, struct ipaddr *endpoint)
+struct srte_policy *srte_policy_find(uint32_t color, struct prefix *endpoint)
 {
 	struct srte_policy search;
 
 	search.color = color;
-	search.endpoint = *endpoint;
+	prefix_copy(&search.endpoint, endpoint);
 	return RB_FIND(srte_policy_head, &srte_policies, &search);
+}
+
+struct srte_policy *srte_policy_find_by_name(const char *name)
+{
+	struct srte_policy *policy;
+
+	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
+		if (!strcmp(policy->name, name))
+			return policy;
+	}
+	return NULL;
+}
+
+struct srte_candidate_group *srte_candidate_group_add(struct srte_policy *policy,
+						      uint32_t preference)
+{
+	struct srte_candidate_group *group;
+
+	group = XCALLOC(MTYPE_PATH_SR_CANDIDATE_GROUP, sizeof(*group));
+	group->policy = policy;
+	group->preference = preference;
+	group->status = SRTE_DETECT_DOWN;
+	RB_INIT(srte_candidate_pref_head, &group->candidate_paths);
+	RB_INSERT(srte_candidate_group_head, &policy->candidate_groups, group);
+
+	return group;
+}
+
+struct srte_candidate_group *
+srte_candidate_group_find(struct srte_policy *policy, uint32_t preference)
+{
+	struct srte_candidate_group search;
+
+	search.preference = preference;
+	return RB_FIND(srte_candidate_group_head, &policy->candidate_groups,
+		       &search);
+}
+
+void srte_candidate_add_group(struct srte_policy *policy,
+			      struct srte_candidate *candidate)
+{
+	struct srte_candidate_group *group;
+
+	group = srte_candidate_group_find(policy, candidate->preference);
+	if (!group)
+		group = srte_candidate_group_add(policy, candidate->preference);
+
+	candidate->group = group;
+	RB_INSERT(srte_candidate_pref_head, &group->candidate_paths, candidate);
 }
 
 /*
@@ -565,19 +643,48 @@ void srte_apply_changes(void)
 			srte_policy_del(policy);
 			continue;
 		}
-		srte_policy_apply_changes(policy);
-		UNSET_FLAG(policy->flags, F_POLICY_NEW);
-		UNSET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+		if (policy->flags) {
+			srv6_policy_apply_changes(policy);
+			redis_Db_Policy_SetEntry(policy);
+			policy->flags = 0;
+		}
 	}
 
 	RB_FOREACH_SAFE (segment_list, srte_segment_list_head,
 			 &srte_segment_lists, safe_sl) {
 		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_DELETED)) {
+
+			/*delete sidlist only when it is installed*/
+			if (segment_list->installed)
+				redis_Db_Sid_List_DelEntry(segment_list);
+
 			srte_segment_list_del(segment_list);
 			continue;
 		}
+
+		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_REF)) {
+
+			/*only install sidlist when it is refed by policy*/
+			if (is_refcounter_retain(segment_list) && !segment_list->installed)
+				redis_Db_Sid_List_SetEntry(segment_list);
+			else if (!is_refcounter_retain(segment_list))
+				redis_Db_Sid_List_DelEntry(segment_list);
+		}
+
+		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_NEW)
+		    || CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_MODIFIED)) {
+			/* operate APPDB */
+			if (!RB_EMPTY(srte_segment_entry_head, &segment_list->segments)) {
+				/*update sidlist only when it is installed*/
+				if (segment_list->installed)
+					redis_Db_Sid_List_SetEntry(segment_list);
+			}
+		}
+
 		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_NEW);
 		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_REF);
 	}
 }
 
@@ -598,7 +705,7 @@ void srte_policy_apply_changes(struct srte_policy *policy)
 	struct srte_candidate *new_best_candidate;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
 	/* Get old and new best candidate path. */
 	old_best_candidate = policy->best_candidate;
@@ -678,6 +785,123 @@ void srte_policy_apply_changes(struct srte_policy *policy)
 	}
 }
 
+static void srv6_refresh_policy_state(struct srte_policy *policy)
+{
+	struct srte_candidate_group *group;
+	uint32_t up_groups = 0;
+
+	RB_FOREACH (group, srte_candidate_group_head,
+		    &policy->candidate_groups) {
+		struct srte_candidate *cand;
+		uint32_t up_count = 0;
+
+		RB_FOREACH (cand, srte_candidate_pref_head,
+			    &group->candidate_paths) {
+			if (cand->detect_status == SRTE_DETECT_UP)
+				up_count++;
+		}
+		group->up_cpath_num = up_count;
+		if (up_count > 0) {
+			group->status = SRTE_DETECT_UP;
+			up_groups++;
+		} else {
+			group->status = SRTE_DETECT_DOWN;
+		}
+	}
+	policy->up_cpath_group_num = up_groups;
+}
+
+static struct srte_candidate_group *
+srte_policy_select_candidate_group(struct srte_policy *policy,
+				   struct srte_candidate_group *exclude)
+{
+	struct srte_candidate_group *group;
+
+	RB_FOREACH_REVERSE (group, srte_candidate_group_head,
+			    &policy->candidate_groups) {
+		if (group == exclude)
+			continue;
+		if (group->status == SRTE_DETECT_UP)
+			return group;
+	}
+	return NULL;
+}
+
+static void srv6_choose_best_cpath_group(struct srte_policy *policy)
+{
+	struct srte_candidate_group *old_best = policy->best_candidate_group;
+	struct srte_candidate_group *old_backup = policy->backup_candidate_group;
+	struct srte_candidate_group *new_best;
+	struct srte_candidate_group *new_backup;
+	char endpoint[ENDPOINT_STR_LENGTH];
+
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
+
+	new_best = srte_policy_select_candidate_group(policy, NULL);
+	new_backup = new_best
+		? srte_policy_select_candidate_group(policy, new_best)
+		: NULL;
+
+	if (new_best != old_best || new_backup != old_backup) {
+		if (old_best) {
+			UNSET_FLAG(old_best->flags, F_CPATH_GROUP_BEST);
+			SET_FLAG(old_best->flags, F_CPATH_GROUP_MODIFIED);
+		}
+		if (old_backup) {
+			UNSET_FLAG(old_backup->flags, F_CPATH_GROUP_BACKUP);
+			SET_FLAG(old_backup->flags, F_CPATH_GROUP_MODIFIED);
+		}
+
+		policy->best_candidate_group = new_best;
+		policy->backup_candidate_group = new_backup;
+
+		if (new_best) {
+			SET_FLAG(new_best->flags, F_CPATH_GROUP_BEST);
+			SET_FLAG(new_best->flags, F_CPATH_GROUP_MODIFIED);
+			PATH_POLICY_DEBUG(
+				"SR-TE(%s, %u): SRv6 best group pref %u",
+				endpoint, policy->color, new_best->preference);
+			path_zebra_add_srv6_policy(policy);
+		} else {
+			PATH_POLICY_DEBUG(
+				"SR-TE(%s, %u): SRv6 no best group, deleting",
+				endpoint, policy->color);
+			path_zebra_delete_srv6_policy(policy);
+		}
+
+		if (new_backup) {
+			SET_FLAG(new_backup->flags, F_CPATH_GROUP_BACKUP);
+			SET_FLAG(new_backup->flags, F_CPATH_GROUP_MODIFIED);
+		}
+	}
+}
+
+void srv6_policy_apply_changes(struct srte_policy *policy)
+{
+	struct srte_candidate *candidate, *safe;
+
+	RB_FOREACH_SAFE (candidate, srte_candidate_head,
+			 &policy->candidate_paths, safe) {
+		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_DELETED)) {
+			trigger_pathd_candidate_removed(candidate);
+			redis_Db_Cpath_DelEntry(candidate);
+			srte_candidate_del(candidate);
+			continue;
+		} else if (CHECK_FLAG(candidate->flags, F_CANDIDATE_NEW)) {
+			trigger_pathd_candidate_created(candidate);
+			redis_Db_Cpath_SetEntry(candidate);
+		} else if (CHECK_FLAG(candidate->flags, F_CANDIDATE_MODIFIED)) {
+			trigger_pathd_candidate_updated(candidate);
+			redis_Db_Cpath_SetEntry(candidate);
+		}
+		UNSET_FLAG(candidate->flags, F_CANDIDATE_NEW);
+		UNSET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	}
+
+	srv6_refresh_policy_state(policy);
+	srv6_choose_best_cpath_group(policy);
+}
+
 /**
  * Adds a candidate path to a policy.
  *
@@ -715,6 +939,7 @@ struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 	candidate->lsp = lsp;
 
 	RB_INSERT(srte_candidate_head, &policy->candidate_paths, candidate);
+	srte_candidate_add_group(policy, candidate);
 
 	return candidate;
 }
@@ -732,9 +957,30 @@ void srte_candidate_del(struct srte_candidate *candidate)
 {
 	struct srte_policy *srte_policy = candidate->policy;
 
+	if (candidate->group) {
+		RB_REMOVE(srte_candidate_pref_head,
+			  &candidate->group->candidate_paths, candidate);
+		candidate->group = NULL;
+	}
+
 	RB_REMOVE(srte_candidate_head, &srte_policy->candidate_paths,
 		  candidate);
 
+	if (CHECK_FLAG(candidate->flags, F_CANDIDATE_HIDDEN)) {
+		srte_segment_list_free(candidate->segment_list);
+		candidate->segment_list = NULL;
+		XFREE(MTYPE_PATH_SR_CANDIDATE, candidate->lsp);
+		XFREE(MTYPE_PATH_SR_CANDIDATE, candidate);
+		return;
+	}
+
+	if (candidate->segment_list) {
+		refcounter_decrease(candidate->segment_list);
+		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
+		candidate->segment_list = NULL;
+	}
+
+	redis_Db_Cpath_DelEntry(candidate);
 	XFREE(MTYPE_PATH_SR_CANDIDATE, candidate->lsp);
 	XFREE(MTYPE_PATH_SR_CANDIDATE, candidate);
 }
@@ -754,7 +1000,7 @@ void srte_candidate_set_bandwidth(struct srte_candidate *candidate,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s %sconfig bandwidth set to %f B/s",
 		endpoint, policy->color, candidate->name,
@@ -782,7 +1028,7 @@ void srte_lsp_set_bandwidth(struct srte_lsp *lsp, float bandwidth,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s %slsp bandwidth set to %f B/s",
 		endpoint, policy->color, candidate->name,
@@ -804,7 +1050,7 @@ void srte_candidate_unset_bandwidth(struct srte_candidate *candidate)
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG("SR-TE(%s, %u): candidate %s config bandwidth unset",
 			  endpoint, policy->color, candidate->name);
 	UNSET_FLAG(candidate->flags, F_CANDIDATE_HAS_BANDWIDTH);
@@ -827,7 +1073,7 @@ void srte_lsp_unset_bandwidth(struct srte_lsp *lsp)
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG("SR-TE(%s, %u): candidate %s lsp bandwidth unset",
 			  endpoint, policy->color, candidate->name);
 	UNSET_FLAG(lsp->flags, F_CANDIDATE_HAS_BANDWIDTH);
@@ -856,7 +1102,7 @@ void srte_candidate_set_metric(struct srte_candidate *candidate,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s %sconfig metric %s (%u) set to %f (is-bound: %s; is_computed: %s)",
 		endpoint, policy->color, candidate->name,
@@ -891,7 +1137,7 @@ void srte_lsp_set_metric(struct srte_lsp *lsp,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s %slsp metric %s (%u) set to %f (is-bound: %s; is_computed: %s)",
 		endpoint, policy->color, candidate->name,
@@ -927,7 +1173,7 @@ void srte_candidate_unset_metric(struct srte_candidate *candidate,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s config metric %s (%u) unset",
 		endpoint, policy->color, candidate->name,
@@ -953,7 +1199,7 @@ void srte_lsp_unset_metric(struct srte_lsp *lsp,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG(
 		"SR-TE(%s, %u): candidate %s lsp metric %s (%u) unset",
 		endpoint, policy->color, candidate->name,
@@ -983,7 +1229,7 @@ void srte_candidate_set_objfun(struct srte_candidate *candidate, bool required,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
 	candidate->objfun = type;
 	SET_FLAG(candidate->flags, F_CANDIDATE_HAS_OBJFUN);
@@ -1005,7 +1251,7 @@ void srte_candidate_unset_objfun(struct srte_candidate *candidate)
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
 	UNSET_FLAG(candidate->flags, F_CANDIDATE_HAS_OBJFUN);
 	UNSET_FLAG(candidate->flags, F_CANDIDATE_REQUIRED_OBJFUN);
@@ -1062,7 +1308,7 @@ void srte_candidate_set_affinity_filter(struct srte_candidate *candidate,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
 	assert(type > AFFINITY_FILTER_UNDEFINED);
 	assert(type <= MAX_AFFINITY_FILTER_TYPE);
@@ -1088,7 +1334,7 @@ void srte_candidate_unset_affinity_filter(struct srte_candidate *candidate,
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
 	assert(type > AFFINITY_FILTER_UNDEFINED);
 	assert(type <= MAX_AFFINITY_FILTER_TYPE);
@@ -1145,7 +1391,7 @@ void srte_candidate_status_update(struct srte_candidate *candidate, int status)
 	struct srte_policy *policy = candidate->policy;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
-	ipaddr2str(&policy->endpoint, endpoint, sizeof(endpoint));
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 	PATH_POLICY_DEBUG("SR-TE(%s, %u): zebra updated status to %d", endpoint,
 			  policy->color, status);
 	switch (status) {
@@ -1480,4 +1726,25 @@ int32_t srte_ted_do_query_type_f(struct srte_segment_entry *entry,
 		srte_segment_set_local_modification(entry->segment_list, entry,
 						    ted_sid);
 	return status;
+}
+
+void refcounter_init(struct srte_segment_list *segment_list)
+{
+	segment_list->refcount = 0;
+}
+
+void refcounter_increase(struct srte_segment_list *segment_list)
+{
+	segment_list->refcount++;
+}
+
+void refcounter_decrease(struct srte_segment_list *segment_list)
+{
+	if (segment_list->refcount > 0)
+		segment_list->refcount--;
+}
+
+bool is_refcounter_retain(struct srte_segment_list *segment_list)
+{
+	return (segment_list->refcount > 0);
 }

@@ -17,6 +17,8 @@
 
 THREAD_DATA char _debug_buff[DEBUG_BUFF_SIZE];
 
+unsigned long pathd_debug_db;
+
 /**
  * Gives the string representation of an srte_protocol_origin enum value.
  *

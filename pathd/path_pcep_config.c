@@ -125,9 +125,17 @@ struct path *candidate_to_path(struct srte_candidate *candidate)
 							 F_METRIC_IS_COMPUTED);
 		}
 	}
+	struct ipaddr nbkey_endpoint = {};
+	if (policy->endpoint.family == AF_INET) {
+		nbkey_endpoint.ipa_type = IPADDR_V4;
+		nbkey_endpoint.ipaddr_v4 = policy->endpoint.u.prefix4;
+	} else {
+		nbkey_endpoint.ipa_type = IPADDR_V6;
+		nbkey_endpoint.ipaddr_v6 = policy->endpoint.u.prefix6;
+	}
 	*path = (struct path){
 		.nbkey = (struct lsp_nb_key){.color = policy->color,
-					     .endpoint = policy->endpoint,
+					     .endpoint = nbkey_endpoint,
 					     .preference =
 						     candidate->preference},
 		.create_origin = lsp->protocol_origin,
@@ -311,8 +319,18 @@ int path_pcep_config_initiate_path(struct path *path)
 
 		candidate = lookup_candidate(&path->nbkey);
 		if (!candidate) {
+			struct prefix ep = {};
+			if (path->nbkey.endpoint.ipa_type == IPADDR_V4) {
+				ep.family = AF_INET;
+				ep.prefixlen = IPV4_MAX_BITLEN;
+				ep.u.prefix4 = path->nbkey.endpoint.ipaddr_v4;
+			} else {
+				ep.family = AF_INET6;
+				ep.prefixlen = IPV6_MAX_BITLEN;
+				ep.u.prefix6 = path->nbkey.endpoint.ipaddr_v6;
+			}
 			policy = srte_policy_add(
-				path->nbkey.color, &path->nbkey.endpoint,
+				path->nbkey.color, &ep,
 				SRTE_ORIGIN_PCEP, path->originator);
 			strlcpy(policy->name, path->name, sizeof(policy->name));
 			policy->binding_sid = path->binding_sid;
@@ -451,7 +469,18 @@ int path_pcep_config_update_path(struct path *path)
 struct srte_candidate *lookup_candidate(struct lsp_nb_key *key)
 {
 	struct srte_policy *policy = NULL;
-	policy = srte_policy_find(key->color, &key->endpoint);
+	struct prefix ep = {};
+
+	if (key->endpoint.ipa_type == IPADDR_V4) {
+		ep.family = AF_INET;
+		ep.prefixlen = IPV4_MAX_BITLEN;
+		ep.u.prefix4 = key->endpoint.ipaddr_v4;
+	} else {
+		ep.family = AF_INET6;
+		ep.prefixlen = IPV6_MAX_BITLEN;
+		ep.u.prefix6 = key->endpoint.ipaddr_v6;
+	}
+	policy = srte_policy_find(key->color, &ep);
 	if (policy == NULL)
 		return NULL;
 	return srte_candidate_find(policy, key->preference);

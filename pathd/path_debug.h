@@ -14,6 +14,8 @@
 #define THREAD_DATA
 #endif
 
+extern unsigned long pathd_debug_db;
+
 #define DEBUG_IDENT_SIZE 4
 #define DEBUG_BUFF_SIZE 4096
 #define TUP(A, B) ((((uint32_t)(A)) << 16) | ((uint32_t)(B)))
@@ -21,6 +23,8 @@
 #define PATHD_FORMAT(fmt, ...)                                                 \
 	csnprintfrr(_debug_buff, DEBUG_BUFF_SIZE, fmt, ##__VA_ARGS__)
 #define PATHD_FORMAT_FINI() _debug_buff
+
+#define IS_PATHD_DEBUG_DB  pathd_debug_db
 
 extern THREAD_DATA char _debug_buff[DEBUG_BUFF_SIZE];
 

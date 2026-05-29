@@ -139,6 +139,9 @@ typedef enum {
 	ZEBRA_SR_POLICY_SET,
 	ZEBRA_SR_POLICY_DELETE,
 	ZEBRA_SR_POLICY_NOTIFY_STATUS,
+	ZEBRA_SRV6_POLICY_SET,
+	ZEBRA_SRV6_POLICY_DELETE,
+	ZEBRA_SRV6_POLICY_NOTIFY_STATUS,
 	ZEBRA_IPMR_ROUTE_STATS,
 	ZEBRA_LABEL_MANAGER_CONNECT,
 	ZEBRA_LABEL_MANAGER_CONNECT_ASYNC,
@@ -661,11 +664,58 @@ struct zapi_srte_tunnel {
 	mpls_label_t labels[MPLS_MAX_LABELS];
 };
 
+#define ZEBRA_SID_LIST_MAX_NUM 16
+
+enum zapi_srte_tunnel_type {
+	SRTE_TUNNEL_TYPE_UNKNOWN = 0,
+	SRTE_TUNNEL_TYPE_SRMPLS = 1,
+	SRTE_TUNNEL_TYPE_SRV6 = 2,
+};
+
+enum zapi_srte_segment_sid_type {
+	ZAPI_SRTE_SEGMENT_SID_TYPE_UNDEFINED = 0,
+	ZAPI_SRTE_SEGMENT_SID_TYPE_V6 = 1,
+	ZAPI_SRTE_SEGMENT_SID_TYPE_MPLS = 2,
+};
+
+struct zapi_srv6_active_sidlist {
+	char sidlist_name[SRTE_SEGMENTLIST_NAME_MAX_LENGTH];
+	uint32_t flags;
+#define SRV6_SID_LIST_ADD        0x01
+#define SRV6_SID_LIST_UPDATE     0x02
+#define SRV6_SID_LIST_DEL        0x04
+#define SRV6_SID_LIST_BEST       0x08
+#define SRV6_SID_LIST_BACKUP     0x10
+#define SRV6_SID_LIST_HIDDEN     0x20
+	uint8_t weight;
+	uint32_t my_discriminator;
+};
+
+struct zapi_srv6te_tunnel {
+	uint8_t path_num;
+	uint8_t path_num_old;
+	struct zapi_srv6_active_sidlist sidlists[ZEBRA_SID_LIST_MAX_NUM];
+	struct zapi_srv6_active_sidlist sidlists_old[ZEBRA_SID_LIST_MAX_NUM];
+};
+
+struct zapi_srte_binding_sid {
+	struct ipaddr sid_v6;
+	uint8_t block_bits_length;
+	uint8_t node_bits_length;
+	uint8_t function_bits_length;
+	uint8_t argument_bits_length;
+	enum srv6_format format;
+	uint8_t compress;
+};
+
 struct zapi_sr_policy {
 	uint32_t color;
-	struct ipaddr endpoint;
+	struct prefix endpoint;
 	char name[SRTE_POLICY_NAME_MAX_LENGTH];
+	enum zapi_srte_tunnel_type tunnel_type;
 	struct zapi_srte_tunnel segment_list;
+	struct zapi_srv6te_tunnel srv6_tunnel;
+	struct zapi_srte_binding_sid bsid;
 	int status;
 };
 
@@ -1137,6 +1187,9 @@ extern enum zclient_send_status zebra_send_sr_policy(struct zclient *zclient,
 extern int zapi_sr_policy_encode(struct stream *s, int cmd,
 				 struct zapi_sr_policy *zp);
 extern int zapi_sr_policy_decode(struct stream *s, struct zapi_sr_policy *zp);
+extern int zapi_srv6_policy_encode(struct stream *s, int cmd,
+				   struct zapi_sr_policy *zp);
+extern int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp);
 extern int zapi_sr_policy_notify_status_decode(struct stream *s,
 					       struct zapi_sr_policy *zp);
 
