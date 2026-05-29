@@ -67,7 +67,6 @@ def open_json_file(filename):
 
 def build_topo(tgen):
 
-    tgen = get_topogen(self)
     tgen.add_router("r1")
     tgen.add_router("r2")
 
