@@ -11,13 +11,13 @@
                         "ip": "192:167::3",
                         "hostname": "r3",
                         "afi": "ipv6",
-                        "scope": "global"
+                        "scope": "global",
+                        "used": true
                     },
                     {
                         "hostname": "r3",
                         "afi": "ipv6",
-                        "scope": "link-local",
-                        "used": true
+                        "scope": "link-local"
                     }
                 ]
             }

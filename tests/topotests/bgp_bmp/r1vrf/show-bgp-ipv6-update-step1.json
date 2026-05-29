@@ -10,12 +10,12 @@
                     {
                         "ip": "192:168::2",
                         "afi": "ipv6",
-                        "scope": "global"
+                        "scope": "global",
+                        "used": true
                     },
                     {
                         "afi": "ipv6",
-                        "scope": "link-local",
-                        "used": true
+                        "scope": "link-local"
                     }
                 ]
             }
