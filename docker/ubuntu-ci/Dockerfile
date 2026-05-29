@@ -32,12 +32,13 @@ RUN apt update && apt upgrade -y && \
             lcov \
             make \
             perl \
-            pkg-config \
+            pkgconf \
             python3-dev \
             python3-sphinx \
             screen \
             texinfo \
             tmux \
+            libmnl0 libmnl-dev \
     && \
     # Protobuf build requirements
     apt-get install -y \

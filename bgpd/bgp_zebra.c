@@ -1754,8 +1754,9 @@ enum zclient_send_status bgp_zebra_withdraw_actual(struct bgp_dest *dest,
 
 	if (table->safi == SAFI_FLOWSPEC) {
 		peer = info->peer;
-		bgp_pbr_update_entry(peer->bgp, p, info, table->afi,
-				     table->safi, false);
+		afi_t fs_afi = p->u.prefix_flowspec.family == AF_INET6 ? AFI_IP6 : AFI_IP;
+		bgp_pbr_update_entry(peer->bgp, p, info, fs_afi,
+					table->safi, false);
 		return ZCLIENT_SEND_SUCCESS;
 	}
 
@@ -3030,6 +3031,13 @@ static void bgp_encode_pbr_ipset_match(struct stream *s,
 	stream_putc(s, pbim->family);
 	stream_put(s, pbim->ipset_name,
 		   ZEBRA_IPSET_NAME_SIZE);
+	#define FILTER_TABLE 0
+	#define MANGLE_TABLE 1
+	if (pbim->action->action == ACTION_MARKING)
+		stream_putc(s, MANGLE_TABLE);
+	else
+		stream_putc(s, FILTER_TABLE);
+
 }
 
 static void bgp_encode_pbr_ipset_entry_match(struct stream *s,
@@ -3069,8 +3077,20 @@ static void bgp_encode_pbr_iptable_match(struct stream *s,
 	 * into bgp_pbr_action.
 	 * currently only forward supported
 	 */
-	if (bpa->nh.type == NEXTHOP_TYPE_BLACKHOLE)
+	if (bpa->action == ACTION_TRAFFICRATE && bpa->rate == 0.0)
 		stream_putl(s, ZEBRA_IPTABLES_DROP);
+	else if (bpa->action == ACTION_TRAFFICRATE)
+	{
+		stream_putl(s, ZEBRA_IPTABLES_TRAFFICRATE);
+		uint32_t rate_as_uint32;
+		memcpy(&rate_as_uint32, &bpa->rate, sizeof(bpa->rate));
+		stream_putl(s, rate_as_uint32);
+	}
+	else if (bpa->action == ACTION_MARKING)
+	{
+		stream_putl(s, ZEBRA_IPTABLES_MARKING);
+		stream_putc(s, bpa->marking_dscp);
+	}
 	else
 		stream_putl(s, ZEBRA_IPTABLES_FORWARD);
 	stream_putl(s, bpa->fwmark);
