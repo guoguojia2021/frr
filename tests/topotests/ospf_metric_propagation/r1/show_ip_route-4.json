@@ -10,7 +10,7 @@
         {
           "ip":"10.0.1.2",
           "interfaceName":"r1-eth0",
-          "vrf":"default"
+          "vrf": "Default"
         }
       ]
     }

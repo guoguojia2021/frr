@@ -1,5 +1,5 @@
 {
-  "default": {
+  "Default": {
     "ipv4Unicast": {
       "routerId": "172.16.1.254",
       "peers": {

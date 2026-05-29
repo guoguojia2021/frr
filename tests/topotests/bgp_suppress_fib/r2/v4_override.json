@@ -3,7 +3,7 @@
     {
       "prefix":"40.0.0.0\/8",
       "protocol":"static",
-      "vrfName":"default",
+      "vrfName": "Default",
       "selected":true,
       "destSelected":true,
       "installed":true,

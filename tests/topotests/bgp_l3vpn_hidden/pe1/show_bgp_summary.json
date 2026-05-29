@@ -1,5 +1,5 @@
 {
-  "default": {
+  "Default": {
     "ipv4Vpn": {
       "routerId": "192.168.0.1",
       "peers": {

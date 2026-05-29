@@ -5,13 +5,13 @@
             {
                 "installed": true,
                 "prefix": "10.254.254.4/32",
-                "vrf": "default"
+                "vrf": "Default"
             }
         ],
         "ipv6-unicast": [
             {
                 "prefix": "2001:db8:1::\/64",
-                "vrf": "default",
+                "vrf": "Default",
                 "installed": false
             }
         ]

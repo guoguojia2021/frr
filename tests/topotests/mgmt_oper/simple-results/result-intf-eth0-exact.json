@@ -2,7 +2,7 @@
   "frr-interface:interface": [
     {
       "name": "r1-eth0",
-      "vrf": "default",
+      "vrf": "Default",
       "state": {
         "if-index": "rubout",
         "mtu": 1500,

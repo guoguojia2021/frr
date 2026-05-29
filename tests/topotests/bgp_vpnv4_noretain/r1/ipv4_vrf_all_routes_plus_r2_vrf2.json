@@ -1,6 +1,6 @@
 {
-  "default": {
-    "vrfName": "default",
+  "Default": {
+    "vrfName": "Default",
     "routerId": "192.0.2.1",
     "defaultLocPrf": 100,
     "localAS": 65500,
@@ -21,7 +21,7 @@
           "path": "",
           "origin": "incomplete",
           "announceNexthopSelf": true,
-          "nhVrfName": "default",
+          "nhVrfName": "Default",
           "nexthops": [
             {
               "ip": "10.125.0.2",
@@ -80,7 +80,7 @@
           "path": "",
           "origin": "incomplete",
           "announceNexthopSelf": true,
-          "nhVrfName": "default",
+          "nhVrfName": "Default",
           "nexthops": [
             {
               "ip": "10.125.0.2",
@@ -181,7 +181,7 @@
           "path": "",
           "origin": "incomplete",
           "announceNexthopSelf": true,
-          "nhVrfName": "default",
+          "nhVrfName": "Default",
           "nexthops": [
             {
               "ip": "10.125.0.2",

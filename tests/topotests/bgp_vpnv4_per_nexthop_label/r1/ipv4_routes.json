@@ -16,7 +16,7 @@
                     "ip": "10.125.0.2",
                     "afi": "ipv4",
                     "interfaceName": "r1-eth0",
-                    "vrf": "default",
+                    "vrf": "Default",
                     "active": true,
 		    "labels":[
 			102

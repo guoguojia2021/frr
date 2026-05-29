@@ -5,7 +5,7 @@
         "ipv6-unicast": [
             {
                 "prefix": "2001:db8:5::\/64",
-                "vrf": "default",
+                "vrf": "Default",
                 "installed": true
             }
         ]

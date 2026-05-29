@@ -18,6 +18,6 @@
         "status": "up",
         "transmit-interval": 2000,
         "uptime": "*",
-        "vrf": "default"
+        "vrf": "Default"
     }
 ]

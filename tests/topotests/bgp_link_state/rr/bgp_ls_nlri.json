@@ -1,6 +1,6 @@
 {
 	"vrfId": 0,
-	"vrfName": "default",
+	"vrfName": "Default",
 	"routerId": "10.10.10.10",
 	"routes": {
 		"[V][L2][I0x0][N[s0000.0000.0002]]": [

@@ -1,5 +1,5 @@
 {
-    "vrfName": "default",
+    "vrfName": "Default",
     "routerId": "10.254.254.3",
     "localAS": 102,
     "routes":

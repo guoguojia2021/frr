@@ -20,7 +20,7 @@
           "fib": true,
           "afi": "ipv6",
           "interfaceName": "eth0",
-          "vrf": "default",
+          "vrf": "Default",
           "active": true,
           "weight": 1,
           "seg6": {
@@ -78,7 +78,7 @@
           "fib": true,
           "afi": "ipv6",
           "interfaceName": "eth0",
-          "vrf": "default",
+          "vrf": "Default",
           "active": true,
           "weight": 1,
           "seg6": {

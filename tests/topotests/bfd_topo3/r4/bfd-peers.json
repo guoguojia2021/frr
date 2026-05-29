@@ -20,7 +20,7 @@
         "status": "up",
         "uptime": "*",
         "transmit-interval": 2000,
-        "vrf": "default"
+        "vrf": "Default"
     },
     {
         "detect-multiplier": 3,
@@ -43,7 +43,7 @@
         "status": "up",
         "uptime": "*",
         "transmit-interval": 2000,
-        "vrf": "default"
+        "vrf": "Default"
     },
     {
         "detect-multiplier": 3,
@@ -64,7 +64,7 @@
         "status": "up",
         "transmit-interval": 2000,
         "uptime": "*",
-        "vrf": "default"
+        "vrf": "Default"
     },
     {
         "detect-multiplier": 3,
@@ -85,6 +85,6 @@
         "status": "up",
         "transmit-interval": 2000,
         "uptime": "*",
-        "vrf": "default"
+        "vrf": "Default"
     }
 ]

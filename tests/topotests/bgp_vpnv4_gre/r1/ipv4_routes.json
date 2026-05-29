@@ -16,7 +16,7 @@
                     "ip": "192.168.0.2",
                     "afi": "ipv4",
                     "interfaceName": "r1-gre0",
-                    "vrf": "default",
+                    "vrf": "Default",
                     "active": true,
 		    "labels":[
 			102

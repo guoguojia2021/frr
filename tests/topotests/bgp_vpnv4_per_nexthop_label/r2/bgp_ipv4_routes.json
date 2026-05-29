@@ -8,7 +8,7 @@
                     "prefix": "10.201.0.0",
                     "prefixLen": 24,
                     "network": "10.201.0.0\/24",
-                    "nhVrfName": "default",
+                    "nhVrfName": "Default",
                     "nexthops": [
                         {
                             "ip": "192.168.0.1",

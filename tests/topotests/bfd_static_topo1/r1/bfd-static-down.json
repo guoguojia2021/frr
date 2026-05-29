@@ -3,7 +3,7 @@
         "ipv4-unicast": [
             {
                 "prefix": "10.254.254.2/32",
-                "vrf": "default",
+                "vrf": "Default",
                 "installed": false
             }
         ]
