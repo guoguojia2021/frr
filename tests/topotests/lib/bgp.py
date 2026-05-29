@@ -5647,8 +5647,16 @@ def configure_bgp_soft_configuration(tgen, dut, neighbor_dict, direction):
 def bgp_configure_prefixes(router, asn, safi, prefixes, vrf=None, update=True):
     """
     Configure the bgp prefixes.
+
+    alibgp note: append ' nonconnected' to bypass the alibgp-7.2 connected
+    check on "network" prefixes (bgp_route.c:subgroup_announce_check), which
+    otherwise blocks advertisement of any /32 or non-interface prefix and
+    silently breaks upstream topotests that use this helper. The withdraw
+    form must carry the same keyword so the bgp_static entry's exact match
+    is found and removed.
     """
     withdraw = "no " if not update else ""
+    suffix = " nonconnected"
     vrf = " vrf {}".format(vrf) if vrf else ""
     for p in prefixes:
         ip = ipaddress.ip_network(p)
@@ -5656,7 +5664,7 @@ def bgp_configure_prefixes(router, asn, safi, prefixes, vrf=None, update=True):
             "conf t\n",
             f"router bgp {asn}{vrf}\n"
             f"address-family ipv{ip.version} {safi}\n"
-            f"{withdraw}network {ip}\n".format(withdraw, ip),
+            f"{withdraw}network {ip}{suffix}\n",
             "exit-address-family\n",
         ]
         logger.debug(f"setting prefix: ipv{ip.version} {safi} {ip}")
