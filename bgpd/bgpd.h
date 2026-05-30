@@ -1266,7 +1266,7 @@ struct addpath_paths_limit {
  * so that debugs can be figured out.
  */
 enum connection_direction {
-	UNKNOWN,
+	CONNECTION_UNKNOWN,
 	CONNECTION_INCOMING,
 	CONNECTION_OUTGOING,
 	ESTABLISHED,

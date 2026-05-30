@@ -78,6 +78,7 @@
 #include "bgpd/bgp_evpn_private.h"
 #include "bgpd/bgp_evpn_mh.h"
 #include "bgpd/bgp_mac.h"
+#include "bgpd/bgp_ls.h"
 #include "bgp_trace.h"
 
 DEFINE_MTYPE_STATIC(BGPD, PEER_TX_SHUTDOWN_MSG, "Peer shutdown message (TX)");
@@ -1183,7 +1184,7 @@ void bgp_peer_connection_free(struct peer_connection **connection)
 const char *bgp_peer_get_connection_direction(struct peer_connection *connection)
 {
 	switch (connection->dir) {
-	case UNKNOWN:
+	case CONNECTION_UNKNOWN:
 		return "Unknown";
 	case CONNECTION_INCOMING:
 		return "Incoming";

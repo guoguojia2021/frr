@@ -863,6 +863,9 @@ unsigned int attrhash_key_make(const void *p)
 	key = jhash(attr->mp_nexthop_local.s6_addr, IPV6_MAX_BYTELEN, key);
 	MIX3(attr->nh_ifindex, attr->nh_lla_ifindex, attr->distance);
 	MIX3(attr->bh_type, attr->otc, bgp_attr_get_aigp_metric(attr));
+	
+	if (attr->ls_attr)
+		MIX(bgp_ls_attr_hash_key(attr->ls_attr));
 
 	return key;
 }
@@ -923,7 +926,8 @@ bool attrhash_cmp(const void *p1, const void *p2)
 		    srv6_vpn_same(attr1->srv6_vpn, attr2->srv6_vpn) &&
 		    attr1->srte_color == attr2->srte_color &&
 		    attr1->nh_type == attr2->nh_type &&
-		    attr1->bh_type == attr2->bh_type && attr1->otc == attr2->otc)
+		    attr1->bh_type == attr2->bh_type && attr1->otc == attr2->otc &&
+			bgp_ls_attr_same(attr1->ls_attr, attr2->ls_attr))
 			return true;
 	}
 
@@ -1118,6 +1122,13 @@ struct attr *bgp_attr_intern(struct attr *attr)
 			vnc_subtlvs->refcnt++;
 	}
 #endif
+
+	if (attr->ls_attr) {
+		if (!attr->ls_attr->refcnt)
+			attr->ls_attr = bgp_ls_attr_intern(attr->ls_attr);
+		else
+			attr->ls_attr->refcnt++;
+	}
 
 	/* At this point, attr only contains intern'd pointers.  that means
 	 * if we find it in attrhash, it has all the same pointers and we
@@ -1327,6 +1338,8 @@ void bgp_attr_unintern_sub(struct attr *attr)
 	bre = bgp_attr_get_evpn_overlay(attr);
 	evpn_overlay_unintern(&bre);
 	bgp_attr_set_evpn_overlay(attr, NULL);
+
+	bgp_ls_attr_unintern(&attr->ls_attr);
 }
 
 /* Free bgp attribute and aspath. */
