@@ -66,7 +66,7 @@ extern void isis_cli_init(void);
 extern struct zebra_privs_t isisd_privs;
 
 /* uncomment if you are a developer in bug hunt */
-/* #define EXTREME_DEBUG  */
+#define EXTREME_DEBUG 
 
 struct fabricd;
 
