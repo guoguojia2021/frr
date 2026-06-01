@@ -230,8 +230,6 @@ static int bgp_ifp_up(struct interface *ifp)
 		zlog_debug("Rx Intf up VRF %s IF %s%s", ifp->vrf->name,
 			   ifp->name,
 			   was_up ? " already set as up" : "");
-	if (was_up)
-		return 0;
 
 	if (!bgp)
 		return 0;
