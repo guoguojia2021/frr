@@ -508,7 +508,7 @@ def test_bgp_best_path_with_dynamic_import_p0(request):
                     "local_as": as_num,
                     "vrf": vrf,
                     "address_family": {
-                        addr_type: {"unicast": {"import": {"vrf": "default"}}}
+                        addr_type: {"unicast": {"import": {"vrf": "Default"}}}
                     },
                 }
             )

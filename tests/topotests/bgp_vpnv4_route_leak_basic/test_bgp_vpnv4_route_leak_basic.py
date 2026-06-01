@@ -113,7 +113,7 @@ def test_vrf_route_leak_donna():
                     {
                         "fib": True,
                         "interfaceName": "dummy0",
-                        "vrf": "default",
+                        "vrf": "Default",
                         "active": True,
                     },
                 ],

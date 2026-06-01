@@ -2,7 +2,7 @@
   "frr-vrf:lib": {
     "vrf": [
       {
-        "name": "default",
+        "name": "Default",
         "frr-zebra:zebra": {
           "ribs": {
             "rib": [

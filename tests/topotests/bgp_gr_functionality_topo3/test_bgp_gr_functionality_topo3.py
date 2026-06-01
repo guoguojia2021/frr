@@ -343,7 +343,7 @@ def test_bgp_gr_stale_routes(request):
                         "local_as": 200,
                         "vrf": "RED",
                         "address_family": {
-                            addr_type: {"unicast": {"import": {"vrf": "default"}}}
+                            addr_type: {"unicast": {"import": {"vrf": "Default"}}}
                         },
                     }
                 ]

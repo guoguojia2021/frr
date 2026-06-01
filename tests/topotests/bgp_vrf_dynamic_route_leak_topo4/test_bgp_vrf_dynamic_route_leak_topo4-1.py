@@ -283,7 +283,7 @@ def test_dynamic_import_recursive_import_tenant_vrf_p1(request):
     step("On R4 import routes from vrf default to vrf BLUE")
     temp = {}
     for addr_type in ADDR_TYPES:
-        temp.update({addr_type: {"unicast": {"import": {"vrf": "default"}}}})
+        temp.update({addr_type: {"unicast": {"import": {"vrf": "Default"}}}})
 
     import_dict = {
         "r4": {"bgp": [{"vrf": "BLUE", "local_as": 4, "address_family": temp}]}

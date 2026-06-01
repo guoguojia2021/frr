@@ -187,8 +187,8 @@ def test_verify_local_asn_ipv4_import_from_default_to_non_default_VRF_p0(request
                     "local_as": 300,
                     "vrf": "BLUE",
                     "address_family": {
-                        "ipv4": {"unicast": {"import": {"vrf": "default"}}},
-                        "ipv6": {"unicast": {"import": {"vrf": "default"}}},
+                        "ipv4": {"unicast": {"import": {"vrf": "Default"}}},
+                        "ipv6": {"unicast": {"import": {"vrf": "Default"}}},
                     },
                 }
             ]
@@ -705,7 +705,7 @@ def test_verify_local_asn_ipv4_import_from_non_default_to_default_VRF_p0(request
             "bgp": [
                 {
                     "local_as": 300,
-                    "vrf": "default",
+                    "vrf": "Default",
                     "address_family": {
                         "ipv4": {"unicast": {"import": {"vrf": "BLUE"}}},
                         "ipv6": {"unicast": {"import": {"vrf": "BLUE"}}},

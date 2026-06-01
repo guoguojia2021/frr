@@ -61,8 +61,8 @@ def test_bgp_vrf_different_asn():
     def _bgp_check_instances():
         output = json.loads(tgen.gears["r1"].vtysh_cmd("show bgp vrf all json"))
         expected = {
-            "default": {
-                "vrfName": "default",
+            "Default": {
+                "vrfName": "Default",
                 "localAS": 65000,
             },
             "vrf100": {

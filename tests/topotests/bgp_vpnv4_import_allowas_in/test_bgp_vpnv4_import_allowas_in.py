@@ -114,7 +114,7 @@ def test_issue_12502():
                             "ip": "192.168.179.5",
                             "afi": "ipv4",
                             "interfaceName": "r1-eth0",
-                            "vrf": "default",
+                            "vrf": "Default",
                             "active": True,
                         }
                     ],

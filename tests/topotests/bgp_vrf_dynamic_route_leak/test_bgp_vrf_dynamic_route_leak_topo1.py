@@ -570,7 +570,7 @@ def test_dynamic_imported_routes_advertised_to_iBGP_peer_p0(request):
                     "local_as": as_num,
                     "vrf": vrf,
                     "address_family": {
-                        addr_type: {"unicast": {"import": {"vrf": "default"}}}
+                        addr_type: {"unicast": {"import": {"vrf": "Default"}}}
                     },
                 }
             )
@@ -947,7 +947,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1024,7 +1024,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1078,7 +1078,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1145,7 +1145,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1202,7 +1202,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1240,7 +1240,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1600,7 +1600,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1671,7 +1671,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1730,7 +1730,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1779,7 +1779,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }
@@ -1835,7 +1835,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
         input_routes_r1 = {
             "r1": {
                 "static_routes": [
-                    {"network": [NETWORK1_1[addr_type]], "vrf": "default"}
+                    {"network": [NETWORK1_1[addr_type]], "vrf": "Default"}
                 ]
             }
         }

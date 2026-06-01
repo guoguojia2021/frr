@@ -151,7 +151,7 @@ def test_bgp_comm_list_limit_match():
     def _bgp_count():
         output = json.loads(router.vtysh_cmd("show bgp ipv4 json"))
         expected = {
-            "vrfName": "default",
+            "vrfName": "Default",
             "routerId": "192.168.1.3",
             "localAS": 65003,
             "totalRoutes": 3,
@@ -183,7 +183,7 @@ def test_bgp_comm_list_reset_limit_match():
     def _bgp_count_two():
         output = json.loads(router.vtysh_cmd("show bgp ipv4 json"))
         expected = {
-            "vrfName": "default",
+            "vrfName": "Default",
             "routerId": "192.168.1.3",
             "localAS": 65003,
             "totalRoutes": 4,

@@ -66,48 +66,48 @@ def test_oper_simple(tgen):
         ("/frr-vrf:lib", "simple-results/result-lib.json"),
         ("/frr-vrf:lib/vrf", "simple-results/result-lib-vrf-nokey.json"),
         (
-            '/frr-vrf:lib/vrf[name="default"]',
+            '/frr-vrf:lib/vrf[name="Default"]',
             "simple-results/result-lib-vrf-default.json",
         ),
         ('/frr-vrf:lib/vrf[name="red"]', "simple-results/result-lib-vrf-red.json"),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra',
             "simple-results/result-lib-vrf-zebra.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs',
             "simple-results/result-lib-vrf-zebra-ribs.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib',
             "simple-results/result-ribs-rib-nokeys.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]',
             "simple-results/result-ribs-rib-ipv4-unicast.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route',
             "simple-results/result-ribs-rib-route-nokey.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
             'route[prefix="1.1.1.0/24"]',
             "simple-results/result-ribs-rib-route-prefix.json",
         ),
         # Missing entry
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
             'route[prefix="1.1.0.0/24"]',
             "simple-results/result-empty.json",
         ),
         # Leaf reference
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
             'route[prefix="1.1.1.0/24"]/route-entry[protocol="connected"]/metric',
             "simple-results/result-singleton-metric.json",
@@ -183,13 +183,13 @@ scriptdir=~chopps/w/frr/tests/topotests/mgmt_oper
 resdir=${scriptdir}/simple-results
 vtysh -c 'show mgmt get-data /frr-vrf:lib'      > ${resdir}/result-lib.json
 vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf'  > ${resdir}/result-lib-vrf-nokey.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]'  > ${resdir}/result-lib-vrf-default.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]'  > ${resdir}/result-lib-vrf-default.json
 vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="red"]'      > ${resdir}/result-lib-vrf-red.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra'          > ${resdir}/result-lib-vrf-zebra.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs'     > ${resdir}/result-lib-vrf-zebra-ribs.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib' > ${resdir}/result-ribs-rib-nokeys.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]' > ${resdir}/result-ribs-rib-ipv4-unicast.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route' > ${resdir}/result-ribs-rib-route-nokey.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra'          > ${resdir}/result-lib-vrf-zebra.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs'     > ${resdir}/result-lib-vrf-zebra-ribs.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib' > ${resdir}/result-ribs-rib-nokeys.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]' > ${resdir}/result-ribs-rib-ipv4-unicast.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route' > ${resdir}/result-ribs-rib-route-nokey.json
 
 vtysh -c 'show mgmt get-data /frr-interface:lib/interface[name="r1-eth0"]/state' > ${resdir}/result-intf-state.json
 vtysh -c 'show mgmt get-data /frr-interface:lib/interface[name="r1-eth0"]/state/mtu' > ${resdir}/result-intf-state-mtu.json
@@ -203,5 +203,5 @@ done
 """  # noqa: 501
 
 # Example commands:
-# show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route[prefix="1.1.0.0/24"] # noqa: E501
-# show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route[prefix="1.1.1.0/24"] # noqa: E501
+# show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route[prefix="1.1.0.0/24"] # noqa: E501
+# show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route[prefix="1.1.1.0/24"] # noqa: E501

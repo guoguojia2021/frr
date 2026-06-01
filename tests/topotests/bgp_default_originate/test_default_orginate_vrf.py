@@ -746,8 +746,8 @@ def test_verify_default_originate_route_with_non_default_VRF_p1(request):
                     "local_as": local_as,
                     "vrf": "RED",
                     "address_family": {
-                        "ipv4": {"unicast": {"import": {"vrf": "default"}}},
-                        "ipv6": {"unicast": {"import": {"vrf": "default"}}},
+                        "ipv4": {"unicast": {"import": {"vrf": "Default"}}},
+                        "ipv6": {"unicast": {"import": {"vrf": "Default"}}},
                     },
                 }
             ]
@@ -949,10 +949,10 @@ def test_verify_default_originate_route_with_non_default_VRF_p1(request):
                     "vrf": "RED",
                     "address_family": {
                         "ipv4": {
-                            "unicast": {"import": {"vrf": "default", "delete": True}}
+                            "unicast": {"import": {"vrf": "Default", "delete": True}}
                         },
                         "ipv6": {
-                            "unicast": {"import": {"vrf": "default", "delete": True}}
+                            "unicast": {"import": {"vrf": "Default", "delete": True}}
                         },
                     },
                 }
@@ -1028,8 +1028,8 @@ def test_verify_default_originate_route_with_non_default_VRF_with_route_map_p1(r
     Configure IPV4 and IPV6 static route on R0 with Null nexthop """
     step(STEP)
     input_dict = {
-        "r0": {"bgp": {"local_as": 222, "vrf": "default"}},
-        "r1": {"bgp": {"local_as": 333, "vrf": "default"}},
+        "r0": {"bgp": {"local_as": 222, "vrf": "Default"}},
+        "r1": {"bgp": {"local_as": 333, "vrf": "Default"}},
     }
     result = modify_as_number(tgen, topo, input_dict)
     assert result is True, "Testcase {} : Failed \n Error: {}".format(tc_name, result)
