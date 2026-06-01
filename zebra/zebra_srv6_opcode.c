@@ -173,9 +173,16 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	nexthop_add_srv6_seg6local(&nexthop, osid->ctx.behavior, &ctx);
 	nexthop_group_add_sorted(&ng, &nexthop);
 
+	/* ZEBRA_FLAG_LOCAL_SID_ROUTE makes zebra_dplane add FIB_BYPASS so
+	 * the kernel netlink provider skips the install (SAI owns the
+	 * forwarding entry). The route still flows through dplane_fpm_nl,
+	 * where the SRv6 branch we added encodes it as RTM_NEWSRV6LOCALSID
+	 * for fpmsyncd consumption.
+	 */
 	re = zebra_rib_route_entry_new(VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
-				       ZEBRA_FLAG_ALLOW_RECURSION, 0,
-				       zvrf->table_id, 0, 0, 0, 0);
+				       ZEBRA_FLAG_ALLOW_RECURSION |
+					       ZEBRA_FLAG_LOCAL_SID_ROUTE,
+				       0, zvrf->table_id, 0, 0, 0, 0);
 	if (!re) {
 		nexthop_del_srv6_seg6local(&nexthop);
 		return -1;
