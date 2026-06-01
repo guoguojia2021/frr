@@ -843,6 +843,7 @@ static void bgp_nht_ifp_table_handle(struct bgp *bgp,
 			continue;
 
 		if (!nhop_ll_found) {
+			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
 			evaluate_paths(bnc);
 			continue;
 		}
