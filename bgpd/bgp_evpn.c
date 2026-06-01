@@ -7053,7 +7053,13 @@ int bgp_evpn_local_l3vni_add(vni_t l3vni, vrf_id_t vrf_id,
 
 	/* associate the vrf with l3vni and related parameters */
 	bgp_vrf->l3vni = l3vni;
+	ifindex_t old_svi_ifindex = bgp_vrf->l3vni_svi_ifindex;
 	bgp_vrf->l3vni_svi_ifindex = svi_ifindex;
+
+	if (svi_ifindex && svi_ifindex != old_svi_ifindex) {
+		bgp_zebra_announce_table(bgp_vrf, AFI_IP, SAFI_UNICAST);
+		bgp_zebra_announce_table(bgp_vrf, AFI_IP6, SAFI_UNICAST);
+	}
 	bgp_vrf->evpn_info->is_anycast_mac = is_anycast_mac;
 
 	/* Update tip_hash of the EVPN underlay BGP instance (bgp_evpn)
