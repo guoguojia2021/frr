@@ -3390,6 +3390,11 @@ static void process_subq_early_route_delete(struct zebra_early_route *ere)
 			break;
 		}
 
+		if (ere->re->type == ZEBRA_ROUTE_STATIC)
+		{
+			if (CHECK_FLAG(re->flags^ere->re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE))
+				continue;
+		}
 		/* Make sure that the route found has the same gateway. */
 		if (ere->re->nhe_id && re->nhe_id == ere->re->nhe_id) {
 			same = re;
