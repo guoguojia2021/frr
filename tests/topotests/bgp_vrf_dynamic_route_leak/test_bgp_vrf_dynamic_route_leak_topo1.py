@@ -480,7 +480,7 @@ def test_dynamic_imported_routes_advertised_to_iBGP_peer_p0(request):
 
         input_dict_1 = {}
         DUT = ["r1", "r3", "r4"]
-        VRFS = ["default", "default", "default"]
+        VRFS = ["Default", "Default", "Default"]
         AS_NUM = [100, 300, 400]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -898,7 +898,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1094,7 +1094,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1159,7 +1159,7 @@ def test_dynamic_imported_matching_prefix_based_on_community_list_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1551,7 +1551,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1620,7 +1620,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1687,7 +1687,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1746,7 +1746,7 @@ def test_routemap_operatons_with_dynamic_import_p0(request):
 
         input_dict_isr = {}
         DUT = ["r1"]
-        VRFS = ["default"]
+        VRFS = ["Default"]
         AS_NUM = [100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -1885,7 +1885,7 @@ def test_verify_cli_json_p1(request):
     input_dict = {
         "r1": {
             "cli": [
-                "show bgp vrf default ipv4 summary",
+                "show bgp vrf Default ipv4 summary",
                 "show bgp vrf all ipv6 summary",
                 "show bgp neighbors",
             ]
