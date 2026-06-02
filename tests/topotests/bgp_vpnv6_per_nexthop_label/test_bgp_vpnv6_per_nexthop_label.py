@@ -622,7 +622,7 @@ def test_prefix_changes_interface():
 
     logger.info("Enabling a 172:31::50/128 prefix for r11")
     tgen.gears["r11"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nnetwork 172:31::50/128",
+        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nnetwork 172:31::50/128 nonconnected",
         isjson=False,
     )
 
@@ -663,11 +663,11 @@ def test_prefix_changes_interface():
 
     logger.info("Moving the 172:31::50/128 prefix from r11 to r13")
     tgen.gears["r11"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nno network 172:31::50/128",
+        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nno network 172:31::50/128 nonconnected",
         isjson=False,
     )
     tgen.gears["r13"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nnetwork 172:31::50/128",
+        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nnetwork 172:31::50/128 nonconnected",
         isjson=False,
     )
 
@@ -723,7 +723,7 @@ def test_prefix_changes_interface():
 
     logger.info("Restoring state by removing the 172:31::50/128 prefix from r13")
     tgen.gears["r13"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nno network 172:31::50/128",
+        "configure terminal\nrouter bgp\naddress-family ipv6 unicast\nno network 172:31::50/128 nonconnected",
         isjson=False,
     )
 
@@ -901,11 +901,11 @@ def test_network_command():
 
     logger.info("Use network command for host networks declared in static instead")
     tgen.gears["r1"].vtysh_cmd(
-        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::14/128\n",
+        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::14/128 nonconnected\n",
         isjson=False,
     )
     tgen.gears["r1"].vtysh_cmd(
-        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::15/128\n",
+        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::15/128 nonconnected\n",
         isjson=False,
     )
     logger.info("Checking BGP VPNv6 labels on r2")
@@ -919,7 +919,7 @@ def test_network_command():
 
     logger.info(" Remove network to 172:31::14/128")
     tgen.gears["r1"].vtysh_cmd(
-        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nno network 172:31::14/128\n",
+        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nno network 172:31::14/128 nonconnected\n",
         isjson=False,
     )
     logger.info("Checking BGP VPNv6 labels on r2")
@@ -995,7 +995,7 @@ def test_network_command():
 
     logger.info("Restoring 172:31::14 prefix on r1")
     tgen.gears["r1"].vtysh_cmd(
-        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::14/128\n",
+        "configure terminal\nrouter bgp 65500 vrf vrf1\naddress-family ipv6 unicast\nnetwork 172:31::14/128 nonconnected\n",
         isjson=False,
     )
     logger.info("Restoring redistribute connected")
