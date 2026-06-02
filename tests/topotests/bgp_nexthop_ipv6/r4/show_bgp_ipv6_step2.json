@@ -61,14 +61,14 @@
             "ip": "fd00:0:2::9",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:rr:eth-sw",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -80,14 +80,14 @@
             "ip": "fd00:0:2::9",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:rr:eth-sw",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -151,14 +151,14 @@
             "ip": "fd00:0:2::9",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:rr:eth-sw",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -170,14 +170,14 @@
             "ip": "fd00:0:2::9",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:rr:eth-sw",
             "hostname": "rr",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }

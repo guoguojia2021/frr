@@ -173,7 +173,7 @@ def check_rr_sub_group(expected):
     output = json.loads(rr.vtysh_cmd("show bgp update-groups json"))
     actual = [
         subgroup["peers"]
-        for entry in output.get("default", {}).values()
+        for entry in output.get("Default", {}).values()
         for subgroup in entry["subGroup"]
     ]
 
