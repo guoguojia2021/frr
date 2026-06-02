@@ -617,7 +617,7 @@ def test_prefix_changes_interface():
 
     logger.info("Enabling a 172.31.0.50/32 prefix for r11")
     tgen.gears["r11"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nnetwork 172.31.0.50/32",
+        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nnetwork 172.31.0.50/32 nonconnected",
         isjson=False,
     )
 
@@ -658,11 +658,11 @@ def test_prefix_changes_interface():
 
     logger.info("Moving the 172.31.0.50/32 prefix from r11 to r13")
     tgen.gears["r11"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nno network 172.31.0.50/32",
+        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nno network 172.31.0.50/32 nonconnected",
         isjson=False,
     )
     tgen.gears["r13"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nnetwork 172.31.0.50/32",
+        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nnetwork 172.31.0.50/32 nonconnected",
         isjson=False,
     )
 
@@ -718,7 +718,7 @@ def test_prefix_changes_interface():
 
     logger.info("Restoring state by removing the 172.31.0.50/32 prefix from r13")
     tgen.gears["r13"].vtysh_cmd(
-        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nno network 172.31.0.50/32",
+        "configure terminal\nrouter bgp\naddress-family ipv4 unicast\nno network 172.31.0.50/32 nonconnected",
         isjson=False,
     )
 
