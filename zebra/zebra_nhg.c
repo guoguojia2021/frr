@@ -354,6 +354,9 @@ void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
 	/* There are some special rules that apply to groups representing
 	 * a single nexthop.
 	 */
+	if (nh == NULL)
+		return;
+	
 	if (nh && (nh->next == NULL)) {
 		switch (nh->type) {
 			/*
