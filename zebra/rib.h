@@ -64,6 +64,8 @@ struct rnh {
 	int filtered[ZEBRA_ROUTE_MAX];
 
 	struct rnh_list_item rnh_list_item;
+
+	uint32_t srte_color;
 };
 
 #define DISTANCE_INFINITY  255
