@@ -1168,6 +1168,12 @@ extern int tm_release_table_chunk(struct zclient *zclient, uint32_t start,
 /* Zebra SRv6 Manager flags */
 #define ZAPI_SRV6_MANAGER_SID_FLAG_HAS_SID_VALUE 0x01
 #define ZAPI_SRV6_MANAGER_SID_FLAG_HAS_LOCATOR	 0x02
+/* alibgp: when set, the SID Manager must only consider statically
+ * configured opcode SIDs (zebra "opcode WORD end-dt46 vrf X" CLI) for
+ * the requested ctx; if no matching opcode exists the manager returns
+ * ZAPI_SRV6_SID_FAIL_ALLOC instead of dynamic auto-allocation.
+ */
+#define ZAPI_SRV6_MANAGER_SID_FLAG_STATIC_ONLY	 0x04
 
 extern int srv6_manager_get_locator_chunk(struct zclient *zclient,
 					  const char *locator_name);
@@ -1175,10 +1181,15 @@ extern int srv6_manager_release_locator_chunk(struct zclient *zclient,
 					      const char *locator_name);
 extern int srv6_manager_get_locator(struct zclient *zclient,
 				    const char *locator_name);
+/* alibgp: static_only=true asks zebra for an opcode-derived SID only;
+ * if zebra has no matching opcode for ctx, the request fails (no
+ * dynamic auto-allocation fallback).
+ */
 extern int srv6_manager_get_sid(struct zclient *zclient,
 				const struct srv6_sid_ctx *ctx,
 				struct in6_addr *sid_value,
-				const char *locator_name, uint32_t *sid_func);
+				const char *locator_name, uint32_t *sid_func,
+				bool static_only);
 extern int srv6_manager_release_sid(struct zclient *zclient,
 				    const struct srv6_sid_ctx *ctx);
 

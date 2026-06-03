@@ -121,10 +121,13 @@ extern int bgp_zebra_stale_timer_update(struct bgp *bgp);
 extern int bgp_zebra_srv6_manager_get_locator_chunk(const char *name);
 extern int bgp_zebra_srv6_manager_release_locator_chunk(const char *name);
 extern int bgp_zebra_srv6_manager_get_locator(const char *name);
+/* alibgp: static_only=true asks zebra to return only an
+ * opcode-configured SID for the ctx (no dynamic auto-alloc).
+ */
 extern bool bgp_zebra_request_srv6_sid(const struct srv6_sid_ctx *ctx,
 				       struct in6_addr *sid_value,
 				       const char *locator_name,
-				       uint32_t *sid_func);
+				       uint32_t *sid_func, bool static_only);
 extern void bgp_zebra_release_srv6_sid(const struct srv6_sid_ctx *ctx);
 
 extern void bgp_zebra_send_nexthop_label(int cmd, mpls_label_t label,

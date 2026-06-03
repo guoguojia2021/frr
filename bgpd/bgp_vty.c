@@ -10164,6 +10164,17 @@ DEFPY (af_sid_vpn_export,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	/* alibgp: per-AF sid vpn export is mutex with 8.2.2-style
+	 * per-VRF srv6-locator binding.
+	 */
+	if (bgp->srv6_vrf_locator_name[0] != '\0') {
+		vty_out(vty,
+			"%% sid vpn export and srv6-locator are mutually exclusive\n"
+			"%% Remove srv6-locator %s first.\n",
+			bgp->srv6_vrf_locator_name);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
 	/* skip when it's already configured */
 	if ((sid_idx != 0 && bgp->vpn_policy[afi].tovpn_sid_index != 0)
 	    || (sid_auto && CHECK_FLAG(bgp->vpn_policy[afi].flags,
@@ -10246,6 +10257,17 @@ DEFPY (bgp_sid_vpn_export,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	/* alibgp: per-VRF sid vpn export is mutex with 8.2.2-style
+	 * per-VRF srv6-locator binding.
+	 */
+	if (bgp->srv6_vrf_locator_name[0] != '\0') {
+		vty_out(vty,
+			"%% sid vpn per-vrf export and srv6-locator are mutually exclusive\n"
+			"%% Remove srv6-locator %s first.\n",
+			bgp->srv6_vrf_locator_name);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
 	/* skip when it's already configured */
 	if ((sid_idx != 0 && bgp->tovpn_sid_index != 0) ||
 	    (sid_auto && CHECK_FLAG(bgp->vrf_flags, BGP_VRF_TOVPN_SID_AUTO)))
@@ -10307,6 +10329,117 @@ ALIAS (bgp_sid_vpn_export,
        "Between current vrf and vpn\n"
        "sid per-VRF (both IPv4 and IPv6 address families)\n"
        "For routes leaked from current vrf to vpn\n")
+
+/*
+ * alibgp: 8.2.2-compatible "srv6-locator WORD" CLI at per-VRF BGP level.
+ *
+ * Binds this VRF's BGP instance to a zebra-side SRv6 locator so that
+ * vpn_leak_from_vrf_update advertises a STATIC SID (looked up from the
+ * zebra opcode table for this locator + vrf + END_DT46) instead of
+ * auto-allocating a function via "sid vpn export auto".
+ *
+ * Mutually exclusive with "sid vpn export auto|<idx>" on any AF of the
+ * same VRF, and with "sid vpn per-vrf export auto|<idx>".
+ *
+ * The locator structure (block/node/func/arg lengths) is sourced from
+ * the default BGP instance's "segment-routing srv6 / locator WORD"
+ * binding, so the user must also configure that for the same locator
+ * name. Concretely:
+ *
+ *   router bgp 65000
+ *    segment-routing srv6
+ *     locator locator-pe1        <-- provides locator structure
+ *    exit
+ *    ...
+ *   router bgp 65000 vrf vrf10
+ *    srv6-locator locator-pe1    <-- per-VRF static-mode binding
+ */
+DEFPY (bgp_vrf_srv6_locator,
+       bgp_vrf_srv6_locator_cmd,
+       "[no] srv6-locator WORD$name",
+       NO_STR
+       "Bind a per-VRF SRv6 locator (static-SID mode, 8.2.2 style)\n"
+       "SRv6 locator name (must match a zebra-configured locator)\n")
+{
+	VTY_DECLVAR_CONTEXT(bgp, bgp);
+	int debug;
+
+	debug = (BGP_DEBUG(vpn, VPN_LEAK_TO_VRF) |
+		 BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF));
+
+	if (no) {
+		if (bgp->srv6_vrf_locator_name[0] == '\0')
+			return CMD_SUCCESS;
+
+		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP,
+				   bgp_get_default(), bgp);
+		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
+				   bgp_get_default(), bgp);
+
+		bgp->srv6_vrf_locator_name[0] = '\0';
+
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP,
+				    bgp_get_default(), bgp);
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
+				    bgp_get_default(), bgp);
+
+		if (debug)
+			zlog_debug("%s: vrf %s srv6-locator cleared", __func__,
+				   bgp->name_pretty);
+		return CMD_SUCCESS;
+	}
+
+	/* Mutex against per-AF sid vpn export auto|<idx> */
+	if (bgp->vpn_policy[AFI_IP].tovpn_sid_index != 0 ||
+	    CHECK_FLAG(bgp->vpn_policy[AFI_IP].flags,
+		       BGP_VPN_POLICY_TOVPN_SID_AUTO) ||
+	    bgp->vpn_policy[AFI_IP6].tovpn_sid_index != 0 ||
+	    CHECK_FLAG(bgp->vpn_policy[AFI_IP6].flags,
+		       BGP_VPN_POLICY_TOVPN_SID_AUTO)) {
+		vty_out(vty,
+			"%% srv6-locator and per-AF sid vpn export are mutually exclusive\n"
+			"%% Remove per-AF sid vpn export first.\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	/* Mutex against per-VRF sid vpn per-vrf export auto|<idx> */
+	if (bgp->tovpn_sid_index != 0 ||
+	    CHECK_FLAG(bgp->vrf_flags, BGP_VRF_TOVPN_SID_AUTO)) {
+		vty_out(vty,
+			"%% srv6-locator and sid vpn per-vrf export are mutually exclusive\n"
+			"%% Remove sid vpn per-vrf export first.\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	/* Idempotent re-config of same locator name. */
+	if (strncmp(bgp->srv6_vrf_locator_name, name,
+		    sizeof(bgp->srv6_vrf_locator_name)) == 0)
+		return CMD_SUCCESS;
+
+	if (strlen(name) >= sizeof(bgp->srv6_vrf_locator_name)) {
+		vty_out(vty, "%% locator name too long (max %zu)\n",
+			sizeof(bgp->srv6_vrf_locator_name) - 1);
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_get_default(),
+			   bgp);
+	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_get_default(),
+			   bgp);
+
+	strlcpy(bgp->srv6_vrf_locator_name, name,
+		sizeof(bgp->srv6_vrf_locator_name));
+
+	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_get_default(),
+			    bgp);
+	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
+			    bgp_get_default(), bgp);
+
+	if (debug)
+		zlog_debug("%s: vrf %s srv6-locator set to %s", __func__,
+			   bgp->name_pretty, name);
+	return CMD_SUCCESS;
+}
 
 DEFPY (af_nexthop_vpn_export,
        af_nexthop_vpn_export_cmd,
@@ -20388,6 +20521,11 @@ int bgp_config_write(struct vty *vty)
 				tovpn_sid_index);
 		}
 
+		/* alibgp 8.2.2-style per-VRF static SID binding. */
+		if (bgp->srv6_vrf_locator_name[0] != '\0')
+			vty_out(vty, " srv6-locator %s\n",
+				bgp->srv6_vrf_locator_name);
+
 		/* IPv4 unicast configuration.  */
 		bgp_config_write_family(vty, bgp, AFI_IP, SAFI_UNICAST);
 
@@ -22510,6 +22648,7 @@ void bgp_vty_init(void)
 	install_element(BGP_IPV6_NODE, &af_sid_vpn_export_cmd);
 	install_element(BGP_NODE, &bgp_sid_vpn_export_cmd);
 	install_element(BGP_NODE, &no_bgp_sid_vpn_export_cmd);
+	install_element(BGP_NODE, &bgp_vrf_srv6_locator_cmd);
 
 	bgp_vty_if_init();
 }

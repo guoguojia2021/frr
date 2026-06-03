@@ -831,7 +831,8 @@ void ensure_vrf_tovpn_sid_per_af(struct bgp *bgp_vpn, struct bgp *bgp_vrf,
 	ctx.behavior = afi == AFI_IP ? ZEBRA_SEG6_LOCAL_ACTION_END_DT4
 				     : ZEBRA_SEG6_LOCAL_ACTION_END_DT6;
 	if (!bgp_zebra_request_srv6_sid(&ctx, &tovpn_sid,
-					bgp_vpn->srv6_locator_name, &sid_func)) {
+					bgp_vpn->srv6_locator_name, &sid_func,
+					false)) {
 		zlog_err("%s: failed to request sid for vrf %s: afi %s",
 			 __func__, bgp_vrf->name_pretty, afi2str(afi));
 		return;
@@ -895,9 +896,50 @@ void ensure_vrf_tovpn_sid_per_vrf(struct bgp *bgp_vpn, struct bgp *bgp_vrf)
 	ctx.vrf_id = bgp_vrf->vrf_id;
 	ctx.behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
 	if (!bgp_zebra_request_srv6_sid(&ctx, &tovpn_sid,
-					bgp_vpn->srv6_locator_name, &sid_func)) {
+					bgp_vpn->srv6_locator_name, &sid_func,
+					false)) {
 		zlog_err("%s: failed to request new sid for vrf %s", __func__,
 			 bgp_vrf->name_pretty);
+		return;
+	}
+}
+
+/* alibgp 8.2.2-style static SID: bgp_vrf bound to a zebra-configured
+ * locator via "srv6-locator WORD". Asks zebra for the opcode SID
+ * matching (locator, vrf, END_DT46); zebra returns it only if an opcode
+ * is configured (no dynamic fallback). The returned SID is notified
+ * back via the normal SID_NOTIFY ZAPI path and stored under
+ * bgp_vrf->tovpn_sid by bgp_zebra_srv6_sid_notify().
+ */
+void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf)
+{
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+	struct in6_addr tovpn_sid = {};
+	struct srv6_sid_ctx ctx = {};
+	uint32_t sid_func;
+
+	if (bgp_vrf->srv6_vrf_locator_name[0] == '\0')
+		return;
+
+	/* skip when tovpn sid is already allocated on vrf instance */
+	if (bgp_vrf->tovpn_sid)
+		return;
+
+	if (bgp_vrf->vrf_id == VRF_UNKNOWN) {
+		if (debug)
+			zlog_debug("%s: vrf %s: vrf_id not set, defer srv6-locator request",
+				   __func__, bgp_vrf->name_pretty);
+		return;
+	}
+
+	ctx.vrf_id = bgp_vrf->vrf_id;
+	ctx.behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+	if (!bgp_zebra_request_srv6_sid(&ctx, &tovpn_sid,
+					bgp_vrf->srv6_vrf_locator_name,
+					&sid_func, true)) {
+		zlog_warn("%s: no static opcode SID configured for vrf %s under locator %s; VPN routes from this vrf will be advertised without SRv6 service SID",
+			  __func__, bgp_vrf->name_pretty,
+			  bgp_vrf->srv6_vrf_locator_name);
 		return;
 	}
 }
@@ -914,6 +956,12 @@ void ensure_vrf_tovpn_sid(struct bgp *bgp_vpn, struct bgp *bgp_vrf, afi_t afi)
 	if (bgp_vrf->tovpn_sid_index != 0 ||
 	    CHECK_FLAG(bgp_vrf->vrf_flags, BGP_VRF_TOVPN_SID_AUTO))
 		return ensure_vrf_tovpn_sid_per_vrf(bgp_vpn, bgp_vrf);
+
+	/* alibgp 8.2.2-style: bgp_vrf bound to a static-mode locator via
+	 * "srv6-locator WORD".
+	 */
+	if (bgp_vrf->srv6_vrf_locator_name[0] != '\0')
+		return ensure_vrf_tovpn_sid_static_locator(bgp_vrf);
 }
 
 void delete_vrf_tovpn_sid_per_af(struct bgp *bgp_vpn, struct bgp *bgp_vrf,
@@ -1871,21 +1919,21 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 			locator->function_bits_length;
 		static_attr.srv6_l3vpn->arg_len =
 			locator->argument_bits_length;
-		/* alibgp 8.2.2-style on-wire SID: fold the auto-allocated
-		 * function value back into the SID (so the SID Sub-TLV
-		 * carries the complete 128-bit SID), and zero the
+		/* alibgp 8.2.2-style on-wire SID: copy the full SID zebra
+		 * returned (via SID_NOTIFY) directly into the attr. Works
+		 * uniformly for both auto-allocated (locator prefix + func)
+		 * and opcode-derived (full opcode SID) cases. Zero the
 		 * transposition fields so 8.2.2 peers do not attempt to
 		 * re-transpose from the BGP label.
 		 */
-		memcpy(&static_attr.srv6_l3vpn->sid,
-		       &locator->prefix.prefix,
-		       sizeof(struct in6_addr));
-		transpose_sid(&static_attr.srv6_l3vpn->sid,
-			      from_bgp->vpn_policy[afi]
-				      .tovpn_sid_transpose_label,
-			      locator->block_bits_length +
-				      locator->node_bits_length,
-			      locator->function_bits_length);
+		if (from_bgp->vpn_policy[afi].tovpn_sid)
+			memcpy(&static_attr.srv6_l3vpn->sid,
+			       from_bgp->vpn_policy[afi].tovpn_sid,
+			       sizeof(struct in6_addr));
+		else
+			memcpy(&static_attr.srv6_l3vpn->sid,
+			       &locator->prefix.prefix,
+			       sizeof(struct in6_addr));
 		static_attr.srv6_l3vpn->transposition_len = 0;
 		static_attr.srv6_l3vpn->transposition_offset = 0;
 	} else if (from_bgp->tovpn_sid_locator) {
@@ -1908,18 +1956,20 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 			locator->function_bits_length;
 		static_attr.srv6_l3vpn->arg_len =
 			locator->argument_bits_length;
-		/* alibgp 8.2.2-style on-wire SID: fold the auto-allocated
-		 * function value back into the SID and zero transposition
-		 * fields. See twin branch above for rationale.
+		/* alibgp 8.2.2-style on-wire SID: copy the full per-VRF SID
+		 * zebra returned (auto-allocated DT46 OR opcode-derived DT46
+		 * via "srv6-locator WORD" static-mode binding). Zero the
+		 * transposition fields so 8.2.2 peers treat the SID as
+		 * complete.
 		 */
-		memcpy(&static_attr.srv6_l3vpn->sid,
-		       &locator->prefix.prefix,
-		       sizeof(struct in6_addr));
-		transpose_sid(&static_attr.srv6_l3vpn->sid,
-			      from_bgp->tovpn_sid_transpose_label,
-			      locator->block_bits_length +
-				      locator->node_bits_length,
-			      locator->function_bits_length);
+		if (from_bgp->tovpn_sid)
+			memcpy(&static_attr.srv6_l3vpn->sid,
+			       from_bgp->tovpn_sid,
+			       sizeof(struct in6_addr));
+		else
+			memcpy(&static_attr.srv6_l3vpn->sid,
+			       &locator->prefix.prefix,
+			       sizeof(struct in6_addr));
 		static_attr.srv6_l3vpn->transposition_len = 0;
 		static_attr.srv6_l3vpn->transposition_offset = 0;
 	}

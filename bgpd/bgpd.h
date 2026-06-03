@@ -962,6 +962,13 @@ struct bgp {
 	struct srv6_locator *tovpn_sid_locator;
 	uint32_t tovpn_sid_transpose_label;
 	struct in6_addr *tovpn_zebra_vrf_sid_last_sent;
+	/* alibgp: per-VRF static-SID locator binding (8.2.2-style).
+	 * When non-empty on a bgp_vrf instance, BGP requests its tovpn
+	 * SID from zebra in static-only mode, expecting an opcode-derived
+	 * SID (typically END_DT46). Mutually exclusive with "sid vpn
+	 * export auto|<idx>" on any AF of the same VRF.
+	 */
+	char srv6_vrf_locator_name[SRV6_LOCNAME_SIZE];
 
 	/* TCP keepalive parameters for BGP connection */
 	uint16_t tcp_keepalive_idle;

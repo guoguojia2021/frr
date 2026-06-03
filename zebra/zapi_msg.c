@@ -3180,6 +3180,7 @@ static void zread_srv6_manager_get_srv6_sid(struct zserv *client,
 	uint16_t len;
 	struct zebra_srv6_sid *sid = NULL;
 	uint8_t flags;
+	bool static_only;
 
 	/* Get input stream */
 	s = msg;
@@ -3195,9 +3196,12 @@ static void zread_srv6_manager_get_srv6_sid(struct zserv *client,
 		STREAM_GETW(s, len);
 		STREAM_GET(locator, s, len);
 	}
+	static_only = CHECK_FLAG(flags,
+				 ZAPI_SRV6_MANAGER_SID_FLAG_STATIC_ONLY);
 
 	/* Call hook to get a SID using wrapper */
-	srv6_manager_get_sid_call(&sid, client, &ctx, sid_value_ptr, locator);
+	srv6_manager_get_sid_call(&sid, client, &ctx, sid_value_ptr, locator,
+				  static_only);
 
 stream_failure:
 	return;

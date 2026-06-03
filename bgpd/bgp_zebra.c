@@ -4567,7 +4567,8 @@ int bgp_zebra_srv6_manager_get_locator(const char *name)
  */
 bool bgp_zebra_request_srv6_sid(const struct srv6_sid_ctx *ctx,
 				struct in6_addr *sid_value,
-				const char *locator_name, uint32_t *sid_func)
+				const char *locator_name, uint32_t *sid_func,
+				bool static_only)
 {
 	int ret;
 
@@ -4579,7 +4580,7 @@ bool bgp_zebra_request_srv6_sid(const struct srv6_sid_ctx *ctx,
 	 * result
 	 */
 	ret = srv6_manager_get_sid(zclient, ctx, sid_value, locator_name,
-				   sid_func);
+				   sid_func, static_only);
 	if (ret < 0) {
 		zlog_warn("%s: error getting SRv6 SID!", __func__);
 		return false;

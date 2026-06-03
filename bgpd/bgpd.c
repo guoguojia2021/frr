@@ -1498,6 +1498,8 @@ static void bgp_srv6_init(struct bgp *bgp)
 {
 	bgp->srv6_enabled = false;
 	memset(bgp->srv6_locator_name, 0, sizeof(bgp->srv6_locator_name));
+	memset(bgp->srv6_vrf_locator_name, 0,
+	       sizeof(bgp->srv6_vrf_locator_name));
 	bgp->srv6_locator_chunks = list_new();
 	bgp->srv6_locator_chunks->del = srv6_locator_chunk_list_free;
 	bgp->srv6_functions = list_new();

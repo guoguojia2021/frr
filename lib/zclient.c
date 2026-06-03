@@ -3529,7 +3529,7 @@ int srv6_manager_get_locator(struct zclient *zclient, const char *locator_name)
  */
 int srv6_manager_get_sid(struct zclient *zclient, const struct srv6_sid_ctx *ctx,
 			 struct in6_addr *sid_value, const char *locator_name,
-			 uint32_t *sid_func)
+			 uint32_t *sid_func, bool static_only)
 {
 	struct stream *s;
 	uint8_t flags = 0;
@@ -3543,8 +3543,9 @@ int srv6_manager_get_sid(struct zclient *zclient, const struct srv6_sid_ctx *ctx
 	}
 
 	if (zclient_debug)
-		zlog_debug("Getting SRv6 SID: %s",
-			   srv6_sid_ctx2str(buf, sizeof(buf), ctx));
+		zlog_debug("Getting SRv6 SID: %s%s",
+			   srv6_sid_ctx2str(buf, sizeof(buf), ctx),
+			   static_only ? " (static-only)" : "");
 
 	/* send request */
 	s = zclient->obuf;
@@ -3560,6 +3561,8 @@ int srv6_manager_get_sid(struct zclient *zclient, const struct srv6_sid_ctx *ctx
 		SET_FLAG(flags, ZAPI_SRV6_MANAGER_SID_FLAG_HAS_SID_VALUE);
 	if (locator_name)
 		SET_FLAG(flags, ZAPI_SRV6_MANAGER_SID_FLAG_HAS_LOCATOR);
+	if (static_only)
+		SET_FLAG(flags, ZAPI_SRV6_MANAGER_SID_FLAG_STATIC_ONLY);
 	stream_putc(s, flags);
 
 	/* SRv6 SID value */
