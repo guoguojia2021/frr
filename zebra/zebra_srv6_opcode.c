@@ -93,6 +93,121 @@ opcode_sid_endx_lookup(const struct srv6_locator *locator,
 	return NULL;
 }
 
+/* alibgp: pack the opcode WORD's function bytes into a uint32 suitable
+ * for the BGP "label/func" field. The opcode WORD is right-aligned in
+ * the function portion of the SID; we right-pack the (function_bits_length)
+ * bits starting at byte offset (block+node)/8.
+ *
+ * Note: BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH is 20 bits today; if the
+ * configured function length exceeds 20 the upper bits are truncated.
+ * For 8.2.2-style opcodes that's acceptable because the receiver will
+ * use the full SID (transposition_len=0) directly, not reconstruct from
+ * the label.
+ */
+static uint32_t opcode_func_from_word(const struct zebra_srv6_opcode_sid *osid)
+{
+	const struct srv6_locator *loc = osid->locator;
+	uint16_t func_start_bit, func_len_bits;
+	uint32_t func = 0;
+	uint16_t i;
+
+	if (!loc)
+		return 0;
+
+	func_start_bit = loc->block_bits_length + loc->node_bits_length;
+	func_len_bits = loc->function_bits_length;
+	if (func_len_bits == 0)
+		return 0;
+	if (func_len_bits > 32)
+		func_len_bits = 32;
+
+	for (i = 0; i < func_len_bits; i++) {
+		uint16_t bit_idx = func_start_bit + i;
+		uint8_t b = osid->value.s6_addr[bit_idx / 8];
+
+		if (b & (0x80 >> (bit_idx % 8)))
+			func |= 1U << (func_len_bits - 1 - i);
+	}
+	return func;
+}
+
+int zebra_srv6_opcode_lookup_for_request(const char *locator_name,
+					 const struct srv6_sid_ctx *ctx,
+					 struct in6_addr *value, uint32_t *func)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+	struct zebra_srv6_opcode_sid *fallback = NULL;
+	bool want_fuzzy;
+
+	if (!g_opcode_sids || !ctx || !locator_name || !value || !func)
+		return -1;
+	if (ctx->vrf_id == VRF_UNKNOWN)
+		return -1;
+
+	/* DT4/DT6 requests can fall back to a DT46 opcode in the same vrf. */
+	want_fuzzy = (ctx->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+		      ctx->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6);
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (!osid->locator || !osid->installed)
+			continue;
+		if (strcmp(osid->locator->name, locator_name) != 0)
+			continue;
+		if (osid->ctx.vrf_id != ctx->vrf_id)
+			continue;
+		if (osid->ctx.behavior == ctx->behavior) {
+			*value = osid->value;
+			*func = opcode_func_from_word(osid);
+			return 0;
+		}
+		if (want_fuzzy && !fallback &&
+		    osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+			fallback = osid;
+	}
+
+	if (fallback) {
+		*value = fallback->value;
+		*func = opcode_func_from_word(fallback);
+		return 0;
+	}
+	return -1;
+}
+
+struct zebra_srv6_sid *
+zebra_srv6_opcode_get_sm_sid_for_request(const char *locator_name,
+					 const struct srv6_sid_ctx *ctx)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+	struct zebra_srv6_opcode_sid *fallback = NULL;
+	bool want_fuzzy;
+
+	if (!g_opcode_sids || !ctx || !locator_name)
+		return NULL;
+	if (ctx->vrf_id == VRF_UNKNOWN)
+		return NULL;
+
+	want_fuzzy = (ctx->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+		      ctx->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6);
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (!osid->locator || !osid->installed || !osid->sm_sid)
+			continue;
+		if (strcmp(osid->locator->name, locator_name) != 0)
+			continue;
+		if (osid->ctx.vrf_id != ctx->vrf_id)
+			continue;
+		if (osid->ctx.behavior == ctx->behavior)
+			return osid->sm_sid;
+		if (want_fuzzy && !fallback &&
+		    osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+			fallback = osid;
+	}
+
+	return fallback ? fallback->sm_sid : NULL;
+}
+
 /* ------------------------------------------------------------------ */
 /* Route install / uninstall                                          */
 /* ------------------------------------------------------------------ */
@@ -349,6 +464,10 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			return -1;
 		}
 		osid->sm_sid = sm_sid;
+		/* alibgp: SID is owned by the opcode CLI; prevent BGP's
+		 * release path from freeing it when its client_list drains.
+		 */
+		sm_sid->config_held = true;
 	}
 
 	/* Install seg6local route into RIB */
@@ -458,6 +577,10 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 				continue;
 			}
 			osid->sm_sid = sm_sid;
+			/* alibgp: opcode CLI owns the SID; protect from BGP
+			 * release path freeing it when its client_list drains.
+			 */
+			sm_sid->config_held = true;
 		}
 
 		if (opcode_sid_install(osid) < 0)

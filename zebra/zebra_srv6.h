@@ -171,6 +171,13 @@ struct zebra_srv6_sid {
 
 	/* List of clients that are using the SID */
 	struct list *client_list;
+
+	/* alibgp: SID is owned by zebra-internal config (e.g. opcode CLI).
+	 * release_srv6_sid() must not free it when client_list becomes empty;
+	 * only release_srv6_sid_internal() (called from the config tear-down
+	 * path) may free it.
+	 */
+	bool config_held;
 };
 
 /*
@@ -234,8 +241,8 @@ DECLARE_HOOK(srv6_manager_release_chunk,
 DECLARE_HOOK(srv6_manager_get_sid,
 	     (struct zebra_srv6_sid **sid, struct zserv *client,
 	      struct srv6_sid_ctx *ctx, struct in6_addr *sid_value,
-	      const char *locator_name),
-	     (sid, client, ctx, sid_value, locator_name));
+	      const char *locator_name, bool static_only),
+	     (sid, client, ctx, sid_value, locator_name, static_only));
 DECLARE_HOOK(srv6_manager_release_sid,
 	     (struct zserv *client, struct srv6_sid_ctx *ctx), (client, ctx));
 DECLARE_HOOK(srv6_manager_get_locator,
@@ -297,11 +304,17 @@ zebra_srv6_sid_alloc(struct zebra_srv6_sid_ctx *ctx, struct in6_addr *sid_value,
 extern void zebra_srv6_sid_free(struct zebra_srv6_sid *sid);
 extern void delete_zebra_srv6_sid(void *val);
 
+/* alibgp: static_only=true asks the SID Manager to consider only
+ * statically configured opcode SIDs (zebra "opcode WORD end-dt46 vrf X");
+ * if no matching opcode exists the manager notifies FAIL_ALLOC without
+ * dynamic auto-allocation.
+ */
 extern void srv6_manager_get_sid_call(struct zebra_srv6_sid **sid,
 				      struct zserv *client,
 				      struct srv6_sid_ctx *ctx,
 				      struct in6_addr *sid_value,
-				      const char *locator_name);
+				      const char *locator_name,
+				      bool static_only);
 extern void srv6_manager_release_sid_call(struct zserv *client,
 					  struct srv6_sid_ctx *ctx);
 

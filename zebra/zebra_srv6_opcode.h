@@ -101,4 +101,37 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator);
 void zebra_srv6_opcode_config_write(struct vty *vty,
 				    const struct srv6_locator *locator);
 
+/*
+ * alibgp: lookup an opcode SID matching a (locator_name, ctx) request
+ * issued by a client (typically bgpd in 8.2.2-style srv6-locator mode).
+ *
+ * Matching rule:
+ *   - locator name matches
+ *   - ctx.vrf_id matches (must be a resolved vrf_id; VRF_UNKNOWN never matches)
+ *   - behavior: exact match preferred; if ctx.behavior is END_DT4 or
+ *     END_DT6 and no exact-match opcode exists, an END_DT46 opcode in
+ *     the same vrf is accepted as a fallback (DT46 covers DT4 + DT6).
+ *
+ * On match, *value receives the full SID value and *func receives the
+ * function bits derived from the opcode WORD (right-aligned in the
+ * function portion of the SID).
+ *
+ * Returns 0 on success, -1 if no matching opcode is configured.
+ */
+int zebra_srv6_opcode_lookup_for_request(const char *locator_name,
+					 const struct srv6_sid_ctx *ctx,
+					 struct in6_addr *value,
+					 uint32_t *func);
+
+/*
+ * alibgp: return the SID Manager handle (sm_sid) of the opcode that
+ * matches a (locator_name, ctx) request. Uses the same matching rule as
+ * zebra_srv6_opcode_lookup_for_request().  Returns NULL if no matching
+ * opcode is configured or its SID Manager registration has not happened
+ * yet (e.g. the opcode references a VRF that is not enabled).
+ */
+struct zebra_srv6_sid *
+zebra_srv6_opcode_get_sm_sid_for_request(const char *locator_name,
+					 const struct srv6_sid_ctx *ctx);
+
 #endif /* _ZEBRA_SRV6_OPCODE_H */

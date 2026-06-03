@@ -64,8 +64,8 @@ DEFINE_HOOK(srv6_manager_release_chunk,
 DEFINE_HOOK(srv6_manager_get_sid,
 	    (struct zebra_srv6_sid **sid, struct zserv *client,
 	     struct srv6_sid_ctx *ctx, struct in6_addr *sid_value,
-	     const char *locator_name),
-	    (sid, client, ctx, sid_value, locator_name));
+	     const char *locator_name, bool static_only),
+	    (sid, client, ctx, sid_value, locator_name, static_only));
 DEFINE_HOOK(srv6_manager_release_sid,
 	    (struct zserv *client, struct srv6_sid_ctx *ctx), (client, ctx));
 DEFINE_HOOK(srv6_manager_get_locator,
@@ -107,10 +107,10 @@ int srv6_manager_client_disconnect_cb(struct zserv *client)
 void srv6_manager_get_sid_call(struct zebra_srv6_sid **sid,
 			       struct zserv *client, struct srv6_sid_ctx *ctx,
 			       struct in6_addr *sid_value,
-			       const char *locator_name)
+			       const char *locator_name, bool static_only)
 {
 	hook_call(srv6_manager_get_sid, sid, client, ctx, sid_value,
-		  locator_name);
+		  locator_name, static_only);
 }
 
 void srv6_manager_release_sid_call(struct zserv *client,
@@ -2175,6 +2175,20 @@ int release_srv6_sid(struct zserv *client, struct zebra_srv6_sid_ctx *zctx)
 	 * and remove it from the SRv6 database.
 	 */
 	if (listcount(zctx->sid->client_list) == 0) {
+		/* alibgp: opcode-owned SIDs stay registered with the SID
+		 * Manager until the opcode CLI tears them down via
+		 * release_srv6_sid_internal(); BGP's release just unhooks
+		 * itself from the client_list.
+		 */
+		if (zctx->sid->config_held) {
+			if (IS_ZEBRA_DEBUG_SRV6)
+				zlog_debug("%s: SRv6 SID %pI6 (ctx %s) is config-held; client_list empty but keeping SID",
+					   __func__, &zctx->sid->value,
+					   srv6_sid_ctx2str(buf, sizeof(buf),
+							    &zctx->ctx));
+			return 0;
+		}
+
 		if (IS_ZEBRA_DEBUG_SRV6)
 			zlog_debug("%s: SRv6 SID %pI6 associated with ctx %s is no longer in use, removing it from SRv6 database",
 				   __func__, &zctx->sid->value,
@@ -2314,7 +2328,8 @@ static int srv6_manager_get_sid_internal(struct zebra_srv6_sid **sid,
 					 struct zserv *client,
 					 struct srv6_sid_ctx *ctx,
 					 struct in6_addr *sid_value,
-					 const char *locator_name)
+					 const char *locator_name,
+					 bool static_only)
 {
 	int ret = -1;
 	struct listnode *node;
@@ -2322,9 +2337,58 @@ static int srv6_manager_get_sid_internal(struct zebra_srv6_sid **sid,
 	char buf[256];
 
 	if (IS_ZEBRA_DEBUG_SRV6)
-		zlog_debug("%s: getting SRv6 SID for ctx %s, sid_value=%pI6, locator_name=%s",
+		zlog_debug("%s: getting SRv6 SID for ctx %s, sid_value=%pI6, locator_name=%s%s",
 			   __func__, srv6_sid_ctx2str(buf, sizeof(buf), ctx),
-			   sid_value ? sid_value : &in6addr_any, locator_name);
+			   sid_value ? sid_value : &in6addr_any, locator_name,
+			   static_only ? " (static-only)" : "");
+
+	/* alibgp: static-only mode — look up an opcode-owned SID Manager
+	 * handle for ctx under locator_name. The opcode CLI registered this
+	 * sm_sid earlier (with config_held=true), so it lives in srv6->sids
+	 * and is discoverable by the normal release-by-ctx path. Add the
+	 * client to its client_list mirroring the normal path so subsequent
+	 * release_srv6_sid() requests from the same client match cleanly
+	 * (avoids the "Daemon mismatch" loop) and so the SID is not freed
+	 * when its client_list drains (config_held protects it).
+	 */
+	if (static_only) {
+		struct zebra_srv6_sid *sm_sid;
+
+		sm_sid = zebra_srv6_opcode_get_sm_sid_for_request(locator_name,
+								  ctx);
+		if (!sm_sid) {
+			zlog_warn("%s: no opcode SID for ctx %s under locator %s (static-only)",
+				  __func__,
+				  srv6_sid_ctx2str(buf, sizeof(buf), ctx),
+				  locator_name);
+			if (sid)
+				*sid = NULL;
+			zsend_srv6_sid_notify(client, ctx, sid_value, 0, 0,
+					      NULL, ZAPI_SRV6_SID_FAIL_ALLOC);
+			return -1;
+		}
+
+		if (!listnode_lookup(sm_sid->client_list, client))
+			listnode_add(sm_sid->client_list, client);
+
+		if (sid)
+			*sid = sm_sid;
+
+		if (IS_ZEBRA_DEBUG_SRV6)
+			zlog_debug("%s: opcode SID %pI6 (func=%u, wide=%u) returned for ctx %s under locator %s (proto=%u, instance=%u, sessionId=%u)",
+				   __func__, &sm_sid->value, sm_sid->func,
+				   sm_sid->wide_func,
+				   srv6_sid_ctx2str(buf, sizeof(buf), ctx),
+				   locator_name, client->proto,
+				   client->instance, client->session_id);
+
+		zsend_srv6_sid_notify(client, ctx, &sm_sid->value,
+				      sm_sid->func, sm_sid->wide_func,
+				      sm_sid->locator ? sm_sid->locator->name
+						      : locator_name,
+				      ZAPI_SRV6_SID_ALLOCATED);
+		return 0;
+	}
 
 	ret = get_srv6_sid(sid, ctx, sid_value, locator_name);
 	if (ret < 0) {
