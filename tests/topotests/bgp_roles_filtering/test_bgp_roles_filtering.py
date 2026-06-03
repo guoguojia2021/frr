@@ -86,39 +86,54 @@ def test_r10_routes(tgen):
 
 
 def test_r1_routes(tgen):
-    routes = json.loads(tgen.gears["r1"].vtysh_cmd("show bgp ipv4 json"))["routes"]
-    routes_list = sorted(routes.keys())
-    assert routes_list == [
-        "192.0.2.1/32",  # own
-        "192.0.2.3/32",
-        "192.0.2.4/32",
-        "192.0.2.5/32",
-    ]
+    def _r1_converged():
+        routes = json.loads(tgen.gears["r1"].vtysh_cmd("show bgp ipv4 json"))["routes"]
+        routes_list = sorted(routes.keys())
+        expected = [
+            "192.0.2.1/32",
+            "192.0.2.3/32",
+            "192.0.2.4/32",
+            "192.0.2.5/32",
+        ]
+        return routes_list == expected
+
+    success, _ = topotest.run_and_expect(_r1_converged, True, count=20, wait=3)
+    assert success, "R1 routes did not converge"
 
 
 def test_r6_routes(tgen):
-    routes = json.loads(tgen.gears["r6"].vtysh_cmd("show bgp ipv4 json"))["routes"]
-    routes_list = sorted(routes.keys())
-    assert routes_list == [
-        "192.0.2.3/32",
-        "192.0.2.4/32",
-        "192.0.2.5/32",
-        "192.0.2.6/32",  # own
-    ]
+    def _r6_converged():
+        routes = json.loads(tgen.gears["r6"].vtysh_cmd("show bgp ipv4 json"))["routes"]
+        routes_list = sorted(routes.keys())
+        expected = [
+            "192.0.2.3/32",
+            "192.0.2.4/32",
+            "192.0.2.5/32",
+            "192.0.2.6/32",
+        ]
+        return routes_list == expected
+
+    success, _ = topotest.run_and_expect(_r6_converged, True, count=20, wait=3)
+    assert success, "R6 routes did not converge"
 
 
 def test_r4_routes(tgen):
-    routes = json.loads(tgen.gears["r4"].vtysh_cmd("show bgp ipv4 json"))["routes"]
-    routes_list = sorted(routes.keys())
-    assert routes_list == [
-        "192.0.2.1/32",
-        "192.0.2.2/32",
-        "192.0.2.3/32",
-        "192.0.2.4/32",
-        "192.0.2.5/32",
-        "192.0.2.6/32",
-        "192.0.2.7/32",
-    ]
+    def _r4_converged():
+        routes = json.loads(tgen.gears["r4"].vtysh_cmd("show bgp ipv4 json"))["routes"]
+        routes_list = sorted(routes.keys())
+        expected = [
+            "192.0.2.1/32",
+            "192.0.2.2/32",
+            "192.0.2.3/32",
+            "192.0.2.4/32",
+            "192.0.2.5/32",
+            "192.0.2.6/32",
+            "192.0.2.7/32",
+        ]
+        return routes_list == expected
+
+    success, _ = topotest.run_and_expect(_r4_converged, True, count=20, wait=3)
+    assert success, "R4 routes did not converge"
 
 
 if __name__ == "__main__":
