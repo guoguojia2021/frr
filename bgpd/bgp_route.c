@@ -3711,8 +3711,13 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 	case ANNOUNCE_CHK_SUCCESS:
 		advertise = bgp_check_advertise(bgp, dest, safi);
 		if (advertise) {
-			if (!bgp_adj_out_set_subgroup(dest, subgrp, &attr, pi))
+			if (!bgp_check_withdrawal(bgp, dest, safi)) {
+				if (!bgp_adj_out_set_subgroup(dest, subgrp, &attr, pi))
+					bgp_attr_flush(&attr);
+			} else {
+				bgp_adj_out_unset_subgroup(dest, subgrp, 1, addpath_tx_id);
 				bgp_attr_flush(&attr);
+			}
 		} else {
 			bgp_attr_flush(&attr);
 		}
