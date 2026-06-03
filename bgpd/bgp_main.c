@@ -314,6 +314,20 @@ static int bgp_vrf_enable(struct vrf *vrf)
 				    bgp_get_default(), bgp);
 		vpn_leak_postchange(BGP_VPN_POLICY_DIR_FROMVPN, AFI_IP6,
 				    bgp_get_default(), bgp);
+
+		/* alibgp: 8.2.2-style `srv6-locator WORD` static-mode
+		 * binding. The CLI handler runs ensure_vrf_tovpn_sid_static_locator()
+		 * at config-from-file time, but the bgp_vrf may not yet have
+		 * a resolved vrf_id then — the request gets deferred. The
+		 * vpn_leak_postchange calls above re-evaluate ensure for the
+		 * other modes (per-AF/per-VRF AUTO) but the static-locator
+		 * branch was historically only invoked from postchange and
+		 * not from any vrf-resolution callback; force a re-check now
+		 * that vrf_id is known so the deferred SID request actually
+		 * gets sent.
+		 */
+		if (bgp->srv6_vrf_locator_name[0] != '\0' && !bgp->tovpn_sid)
+			ensure_vrf_tovpn_sid_static_locator(bgp);
 	}
 
 	return 0;
