@@ -5512,6 +5512,16 @@ void zapi_route_init(struct zapi_route *api)
 
 	api->nexthop_num = 0;
 	api->backup_nexthop_num = 0;
+	/* alibgp: must zero the nexthop arrays themselves, not just the
+	 * counts. Encoders such as zsend_redistribute_route fill only the
+	 * fields they need on each nexthop and rely on the rest (label_num,
+	 * seg_num, seg6 segments, etc.) being zero; stack garbage there
+	 * trips the MPLS_MAX_LABELS=16 sanity check in zapi_route_encode
+	 * and silently drops the whole route. Mirrors the memset already
+	 * present in zapi_route_decode().
+	 */
+	memset(api->nexthops, 0, sizeof(api->nexthops));
+	memset(api->backup_nexthops, 0, sizeof(api->backup_nexthops));
 
 	api->nhgid = 0;
 	api->distance = 0;
