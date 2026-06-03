@@ -3455,6 +3455,7 @@ static void process_subq_early_route_delete(struct zebra_early_route *ere)
 					UNSET_FLAG(rtnh->flags,
 						   NEXTHOP_FLAG_FIB);
 
+				rib_uninstall_kernel(rn, fib);
 				/*
 				 * This is a non FRR route
 				 * as such we should mark
