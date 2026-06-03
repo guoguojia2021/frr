@@ -42,6 +42,40 @@ static void opcode_sid_free(void *arg)
 	XFREE(MTYPE_ZSRV6_OPCODE, arg);
 }
 
+/* alibgp: release the SID Manager state owned by this osid, without
+ * trusting osid->sm_sid as a pointer. The sm_sid pointer can be stale
+ * if a sibling code path (locator redefine, vrf disable, etc.) has
+ * already freed the underlying zebra_srv6_sid struct without updating
+ * osid->sm_sid. Look up the live zctx in srv6->sids by content match
+ * (ctx struct + SID value), call release_srv6_sid_internal on the
+ * live zctx, and always clear osid->sm_sid afterwards.
+ */
+static void opcode_sid_release_sm(struct zebra_srv6_opcode_sid *osid)
+{
+	struct zebra_srv6 *srv6;
+	struct listnode *node;
+	struct zebra_srv6_sid_ctx *zctx;
+
+	if (!osid)
+		return;
+
+	srv6 = zebra_srv6_get_default();
+	if (srv6 && srv6->sids) {
+		for (ALL_LIST_ELEMENTS_RO(srv6->sids, node, zctx)) {
+			if (!zctx->sid)
+				continue;
+			if (memcmp(&zctx->ctx, &osid->ctx,
+				   sizeof(struct srv6_sid_ctx)) != 0)
+				continue;
+			if (!IPV6_ADDR_SAME(&zctx->sid->value, &osid->value))
+				continue;
+			release_srv6_sid_internal(zctx);
+			break;
+		}
+	}
+	osid->sm_sid = NULL;
+}
+
 /* Lookup non-end-x SID by full SID value. */
 static struct zebra_srv6_opcode_sid *
 opcode_sid_lookup(const struct srv6_locator *locator,
@@ -503,10 +537,7 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 	opcode_sid_uninstall(osid);
 
 	/* Release SID Manager state before freeing the local entry. */
-	if (osid->sm_sid) {
-		release_srv6_sid_internal(osid->sm_sid->ctx);
-		osid->sm_sid = NULL;
-	}
+	opcode_sid_release_sm(osid);
 
 	listnode_delete(g_opcode_sids, osid);
 	opcode_sid_free(osid);
@@ -604,10 +635,7 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 		opcode_sid_uninstall(osid);
 
 		/* Release SID Manager state before unlinking the entry. */
-		if (osid->sm_sid) {
-			release_srv6_sid_internal(osid->sm_sid->ctx);
-			osid->sm_sid = NULL;
-		}
+		opcode_sid_release_sm(osid);
 
 		listnode_delete(g_opcode_sids, osid);
 		opcode_sid_free(osid);

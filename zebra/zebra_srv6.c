@@ -213,6 +213,28 @@ void zebra_srv6_locator_format_set(struct srv6_locator *locator,
 	if (!locator)
 		return;
 
+	/* alibgp: idempotent no-op when nothing actually changed. The
+	 * locator-prefix CLI handler calls this unconditionally on every
+	 * re-issue of the prefix command, even when params are identical;
+	 * without this guard the unconditional teardown destroys any
+	 * configured static-opcode SIDs and leaves their function slots
+	 * dangling in the (refcount-shared) block, breaking subsequent
+	 * re-allocations.
+	 */
+	block_pfx_new = locator->prefix;
+	if (format)
+		block_pfx_new.prefixlen = format->block_len;
+	else
+		block_pfx_new.prefixlen = locator->block_bits_length;
+	apply_mask(&block_pfx_new);
+
+	if (locator->sid_format == format && locator->sid_block != NULL &&
+	    prefix_same((struct prefix *)&((struct zebra_srv6_sid_block *)
+						   locator->sid_block)
+				    ->prefix,
+			(struct prefix *)&block_pfx_new))
+		return;
+
 	locator->sid_format = format;
 
 	if (IS_ZEBRA_DEBUG_SRV6)
@@ -2356,7 +2378,15 @@ static int srv6_manager_get_sid_internal(struct zebra_srv6_sid **sid,
 
 		sm_sid = zebra_srv6_opcode_get_sm_sid_for_request(locator_name,
 								  ctx);
-		if (!sm_sid) {
+		/* sm_sid->client_list NULL is treated the same as missing:
+		 * happens transiently when the underlying SID has been freed
+		 * (e.g. opcode_del → release_srv6_sid_internal → list_delete
+		 * sets it to NULL on the freed struct) but g_opcode_sids has
+		 * not yet been re-traversed by the lookup. Use the _nocheck
+		 * variant + explicit NULL guard so we never assert into
+		 * listnode_lookup's required-non-NULL contract.
+		 */
+		if (!sm_sid || !sm_sid->client_list) {
 			zlog_warn("%s: no opcode SID for ctx %s under locator %s (static-only)",
 				  __func__,
 				  srv6_sid_ctx2str(buf, sizeof(buf), ctx),
@@ -2368,7 +2398,7 @@ static int srv6_manager_get_sid_internal(struct zebra_srv6_sid **sid,
 			return -1;
 		}
 
-		if (!listnode_lookup(sm_sid->client_list, client))
+		if (!listnode_lookup_nocheck(sm_sid->client_list, client))
 			listnode_add(sm_sid->client_list, client);
 
 		if (sid)
