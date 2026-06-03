@@ -32,7 +32,8 @@ from lib.topolog import logger
 # Required to instantiate the topology builder class.
 
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.esr]
+pytestmark = [pytest.mark.bgpd, pytest.mark.esr,
+              pytest.mark.skip(reason="alibgp disallows prefix loops through itself (8.2.2 behavior)")]
 
 
 def build_topo(tgen):
