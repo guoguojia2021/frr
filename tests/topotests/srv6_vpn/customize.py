@@ -137,9 +137,9 @@ def ltemplatePreRouterStartHook():
         cc.doCmd(tgen, rtr, "ip link set dev {0}-eth4 master PUBLIC-TC0".format(rtr))
     # set PUBLIC-TC1 to redistribute
     cmds = [
-        "ip link add PUBLIC-TC1 type vrf table 10",
-        "ip ru add oif PUBLIC-TC1 table 10",
-        "ip ru add iif PUBLIC-TC1 table 10",
+        "ip link add PUBLIC-TC1 type vrf table 11",
+        "ip ru add oif PUBLIC-TC1 table 11",
+        "ip ru add iif PUBLIC-TC1 table 11",
         "ip link set dev PUBLIC-TC1 up",
     ]
     for rtr in rtrs:
@@ -148,9 +148,9 @@ def ltemplatePreRouterStartHook():
 
     # set PRIVATE-TC0
     cmds = [
-        "ip link add PRIVATE-TC0 type vrf table 10",
-        "ip ru add oif PRIVATE-TC0 table 10",
-        "ip ru add iif PRIVATE-TC0 table 10",
+        "ip link add PRIVATE-TC0 type vrf table 12",
+        "ip ru add oif PRIVATE-TC0 table 12",
+        "ip ru add iif PRIVATE-TC0 table 12",
         "ip link set dev PRIVATE-TC0 up",
     ]
     for rtr in rtrs:
