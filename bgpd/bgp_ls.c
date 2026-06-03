@@ -32,17 +32,17 @@ static json_object *node_desc_to_json(struct bgp_ls_node_descriptor *node)
 {
 	json_object *json_node = json_object_new_object();
 
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_AS_BIT))
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_AS_BIT))
 		json_object_int_add(json_node, "asn", node->asn);
 
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_BGP_LS_ID_BIT))
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_BGP_LS_ID_BIT))
 		json_object_int_add(json_node, "bgplsId", node->bgp_ls_id);
 
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_OSPF_AREA_BIT))
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_OSPF_AREA_BIT))
 		json_object_string_addf(json_node, "ospfAreaId", "%pI4",
 					(in_addr_t *)&node->ospf_area_id);
 
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT)) {
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT)) {
 		char igp_router_id[256];
 		char *p = igp_router_id;
 
@@ -65,28 +65,28 @@ static json_object *link_desc_to_json(struct bgp_ls_link_descriptor *link_desc)
 {
 	json_object *json_link = json_object_new_object();
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_LINK_ID_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_LINK_ID_BIT)) {
 		json_object_int_add(json_link, "linkLocalId", link_desc->link_local_id);
 		json_object_int_add(json_link, "linkRemoteId", link_desc->link_remote_id);
 	}
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_INTF_BIT))
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_INTF_BIT))
 		json_object_string_addf(json_link, "ipv4InterfaceAddress", "%pI4",
 					&link_desc->ipv4_intf_addr);
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_NEIGH_BIT))
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_NEIGH_BIT))
 		json_object_string_addf(json_link, "ipv4NeighborAddress", "%pI4",
 					&link_desc->ipv4_neigh_addr);
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_INTF_BIT))
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_INTF_BIT))
 		json_object_string_addf(json_link, "ipv6InterfaceAddress", "%pI6",
 					&link_desc->ipv6_intf_addr);
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT))
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT))
 		json_object_string_addf(json_link, "ipv6NeighborAddress", "%pI6",
 					&link_desc->ipv6_neigh_addr);
 
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_MT_ID_BIT) &&
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_MT_ID_BIT) &&
 	    link_desc->mt_id_count > 0)
 		json_object_int_add(json_link, "mtId", link_desc->mt_id[0]);
 
@@ -184,14 +184,14 @@ static void format_node_desc(char **p, size_t *remain, struct bgp_ls_node_descri
 	*remain -= len;
 
 	/* AS Number */
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_AS_BIT)) {
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_AS_BIT)) {
 		len = snprintfrr(*p, *remain, "[c%u]", node->asn);
 		*p += len;
 		*remain -= len;
 	}
 
 	/* BGP-LS Identifier (deprecated but still used) */
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_BGP_LS_ID_BIT)) {
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_BGP_LS_ID_BIT)) {
 		len = snprintfrr(*p, *remain, "[b%u.%u.%u.%u]", (node->bgp_ls_id >> 24) & 0xFF,
 				 (node->bgp_ls_id >> 16) & 0xFF, (node->bgp_ls_id >> 8) & 0xFF,
 				 node->bgp_ls_id & 0xFF);
@@ -200,7 +200,7 @@ static void format_node_desc(char **p, size_t *remain, struct bgp_ls_node_descri
 	}
 
 	/* IGP Router ID */
-	if (BGP_LS_TLV_CHECK(node->present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT)) {
+	if (CHECK_FLAG(node->present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT)) {
 		len = snprintfrr(*p, *remain, "[s");
 		*p += len;
 		*remain -= len;
@@ -234,7 +234,7 @@ static void format_link_desc(char **p, size_t *remain, struct bgp_ls_link_descri
 	*remain -= len;
 
 	/* Link Local/Remote Identifiers (TLV 258) */
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_LINK_ID_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_LINK_ID_BIT)) {
 		len = snprintfrr(*p, *remain, "[l%u/%u]", link_desc->link_local_id,
 				 link_desc->link_remote_id);
 		*p += len;
@@ -242,28 +242,28 @@ static void format_link_desc(char **p, size_t *remain, struct bgp_ls_link_descri
 	}
 
 	/* IPv4 Interface Address (TLV 259) */
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_INTF_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_INTF_BIT)) {
 		len = snprintfrr(*p, *remain, "[i%pI4]", &link_desc->ipv4_intf_addr);
 		*p += len;
 		*remain -= len;
 	}
 
 	/* IPv4 Neighbor Address (TLV 260) */
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_NEIGH_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_NEIGH_BIT)) {
 		len = snprintfrr(*p, *remain, "[n%pI4]", &link_desc->ipv4_neigh_addr);
 		*p += len;
 		*remain -= len;
 	}
 
 	/* IPv6 Interface Address (TLV 261) */
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_INTF_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_INTF_BIT)) {
 		len = snprintfrr(*p, *remain, "[i%pI6]", &link_desc->ipv6_intf_addr);
 		*p += len;
 		*remain -= len;
 	}
 
 	/* IPv6 Neighbor Address (TLV 262) */
-	if (BGP_LS_TLV_CHECK(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT)) {
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT)) {
 		len = snprintfrr(*p, *remain, "[n%pI6]", &link_desc->ipv6_neigh_addr);
 		*p += len;
 		*remain -= len;
