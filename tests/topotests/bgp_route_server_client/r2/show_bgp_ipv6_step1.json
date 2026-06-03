@@ -19,14 +19,14 @@
             "ip": "2001:db8:1::2",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r1:r1-eth0",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       },
@@ -36,14 +36,14 @@
             "ip": "2001:db8:1::3",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r4:r4-eth0",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -55,14 +55,14 @@
             "ip": "2001:db8:3::2",
             "hostname": "r3",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r3:r3-eth0",
             "hostname": "r3",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -74,14 +74,14 @@
             "ip": "2001:db8:1::2",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r1:r1-eth0",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       },
@@ -91,14 +91,14 @@
             "ip": "2001:db8:1::3",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r4:r4-eth0",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -110,14 +110,14 @@
             "ip": "2001:db8:3::2",
             "hostname": "r3",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r3:r3-eth0",
             "hostname": "r3",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -129,14 +129,14 @@
             "ip": "2001:db8:1::3",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r4:r4-eth0",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       },
@@ -146,14 +146,14 @@
             "ip": "2001:db8:1::2",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r1:r1-eth0",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
@@ -175,14 +175,14 @@
             "ip": "2001:db8:1::2",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r1:r1-eth0",
             "hostname": "r1",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       },
@@ -192,14 +192,14 @@
             "ip": "2001:db8:1::3",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "global"
+            "scope": "global",
+            "used": true
           },
           {
             "ip": "link-local:r4:r4-eth0",
             "hostname": "r4",
             "afi": "ipv6",
-            "scope": "link-local",
-            "used": true
+            "scope": "link-local"
           }
         ]
       }
