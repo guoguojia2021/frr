@@ -434,10 +434,12 @@ static int netlink_information_fetch(struct nlmsghdr *h, ns_id_t ns_id,
 		return 0;
 
 	/* Messages handled in the dplane thread */
-	case RTM_NEWLINK:
-	case RTM_DELLINK:
 	case RTM_NEWADDR:
 	case RTM_DELADDR:
+		return netlink_interface_addr(h, ns_id, startup);
+
+	case RTM_NEWLINK:
+	case RTM_DELLINK:
 	case RTM_NEWNETCONF:
 	case RTM_DELNETCONF:
 	case RTM_NEWTUNNEL:
