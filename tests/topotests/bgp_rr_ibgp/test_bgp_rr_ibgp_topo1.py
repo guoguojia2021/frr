@@ -21,6 +21,7 @@ import os
 import sys
 import pytest
 import json
+from functools import partial
 
 # Save the Current Working Directory to find configuration files.
 CWD = os.path.dirname(os.path.realpath(__file__))
@@ -135,14 +136,17 @@ def test_zebra_ipv4_routingTable():
 
     router_list = tgen.routers().values()
     for router in router_list:
-        output = router.vtysh_cmd("show ip route json", isjson=True)
         refTableFile = "{}/{}/show_ip_route.json_ref".format(CWD, router.name)
         expected = json.loads(open(refTableFile).read())
 
+        test_func = partial(
+            topotest.router_json_cmp, router, "show ip route json", expected
+        )
+        _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
         assertmsg = "Zebra IPv4 Routing Table verification failed for router {}".format(
             router.name
         )
-        assert topotest.json_cmp(output, expected) is None, assertmsg
+        assert result is None, assertmsg
 
 
 def test_shutdown_check_stderr():
