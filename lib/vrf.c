@@ -26,7 +26,7 @@
 bool vrf_notify_oper_changes;
 
 /* default VRF name value used when VRF backend is not NETNS */
-#define VRF_DEFAULT_NAME_INTERNAL "Default"
+#define VRF_DEFAULT_NAME_INTERNAL "default"
 
 DEFINE_MTYPE_STATIC(LIB, VRF, "VRF");
 DEFINE_MTYPE_STATIC(LIB, VRF_BITMAP, "VRF bit-map");
