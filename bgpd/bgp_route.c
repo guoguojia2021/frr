@@ -5831,6 +5831,7 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 	 */
 	if (soft_reconfig && evpn && afi == AFI_L2VPN) {
 		bgp_attr_set_evpn_overlay(&new_attr, evpn);
+		evpn = NULL;
 		p_evpn = NULL;
 	}
 
