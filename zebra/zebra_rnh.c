@@ -842,8 +842,9 @@ zebra_rnh_resolve_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
 				continue;
 			}
 
-			if (CHECK_FLAG(re->status, ROUTE_ENTRY_QUEUED) 
-					&& !CHECK_FLAG(re->status, ROUTE_ENTRY_ROUTE_REPLACING)) {
+			if (CHECK_FLAG(re->status, ROUTE_ENTRY_QUEUED) &&
+			    !CHECK_FLAG(re->status, ROUTE_ENTRY_INSTALLED) &&
+			    !CHECK_FLAG(re->status, ROUTE_ENTRY_ROUTE_REPLACING)) {
 				if (IS_ZEBRA_DEBUG_NHT_DETAILED)
 					zlog_debug(
 						"        Route Entry %s queued 0x%0x",
