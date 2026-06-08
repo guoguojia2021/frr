@@ -178,8 +178,6 @@ struct fpm_nl_ctx {
 	 * When a FPM server connection becomes a bottleneck, we must keep the
 	 * data plane contexts until we get a chance to process them.
 	 */
-    struct dplane_ctx_list_head ctxprequeue;
-	pthread_mutex_t ctxprequeue_mutex;
 	struct dplane_ctx_list_head ctxqueue;
 	pthread_mutex_t ctxqueue_mutex;
 
@@ -1336,7 +1334,7 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	if (CHECK_FLAG(flag, ZEBRA_FLAG_FIB_BYPASS)) {
 		return 0;
 	}
-
+	
 	nl_buf_len = 0;
 
 	frr_mutex_lock_autounlock(&fnc->obuf_mutex);
@@ -2086,9 +2084,7 @@ static int fpm_nl_start(struct zebra_dplane_provider *prov)
 	fnc->disabled = true;
 	fnc->prov = prov;
 	dplane_ctx_q_init(&fnc->ctxqueue);
-	dplane_ctx_q_init(&fnc->ctxprequeue);
 	pthread_mutex_init(&fnc->ctxqueue_mutex, NULL);
-	pthread_mutex_init(&fnc->ctxprequeue_mutex, NULL);
 
 	/* Set default values. */
 	fnc->use_nhg = true;
