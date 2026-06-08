@@ -1148,7 +1148,7 @@ static bool leak_update_nexthop_valid(struct bgp *to_bgp, struct bgp_dest *bn,
 	 * the SID allocation. If the sid is not allocated, the rib
 	 * will be invalid.
 	 */
-	if (to_bgp->srv6_enabled &&
+	if (safi != SAFI_UNICAST && to_bgp->srv6_enabled &&
 	    (!new_attr->srv6_l3vpn && !new_attr->srv6_vpn)) {
 		nh_valid = false;
 	}
@@ -3090,6 +3090,8 @@ static void vpn_policy_routemap_update(struct bgp *bgp, const char *rmap_name)
 					bgp_vrf = bgp_lookup_by_name(
 						tmp_vr->vrfname);
 					if (bgp_vrf) {
+						vrf_leak_from_vrf_withdraw_all(
+							bgp, bgp_vrf, afi);
 						tmp_vr->rmap.map = rmap;
 						vrf_leak_from_vrf_update_all(
 							bgp, bgp_vrf, afi);
