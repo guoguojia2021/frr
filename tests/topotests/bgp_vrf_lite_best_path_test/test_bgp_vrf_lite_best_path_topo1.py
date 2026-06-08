@@ -467,7 +467,7 @@ def test_bgp_best_path_with_dynamic_import_p0(request):
 
         input_dict_1 = {}
         DUT = ["r1", "r2", "r3", "r4"]
-        VRFS = ["ISR", "ISR", "default", "default"]
+        VRFS = ["ISR", "ISR", "Default", "Default"]
         AS_NUM = [100, 100, 300, 400]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
@@ -520,7 +520,7 @@ def test_bgp_best_path_with_dynamic_import_p0(request):
 
         input_dict_default = {}
         DUT = ["r1", "r2"]
-        VRFS = ["default", "default"]
+        VRFS = ["Default", "Default"]
         AS_NUM = [100, 100]
 
         for dut, vrf, as_num in zip(DUT, VRFS, AS_NUM):
