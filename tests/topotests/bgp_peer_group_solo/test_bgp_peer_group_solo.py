@@ -85,8 +85,8 @@ def test_bgp_remote_as_auto():
         # update-group's number can be random and it's not deterministic,
         # so we need to normalize the data a bit before checking.
         # We care here about the `peers` array only actually.
-        for updgrp in output["default"].keys():
-            actual.append(output["default"][updgrp])
+        for updgrp in output["Default"].keys():
+            actual.append(output["Default"][updgrp])
 
         return topotest.json_cmp(actual, expected)
 
