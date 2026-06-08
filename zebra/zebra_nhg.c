@@ -3578,6 +3578,7 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_FPM);
+			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 		}
 		/* We already free'd the data, nothing to do */
