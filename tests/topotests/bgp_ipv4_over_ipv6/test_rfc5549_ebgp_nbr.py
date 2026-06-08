@@ -455,13 +455,13 @@ def test_ext_nh_cap_remove_red_static_network_ebgp_peer_tc10_p1(request):
                 {
                     "network": NETWORK["ipv4"][0],
                     "no_of_ip": NO_OF_RTES,
-                    "next_hop": get_glipv6,
+                    "next_hop": glipv6,
                 }
             ]
         }
     }
     bgp_rib = verify_bgp_rib(
-        tgen, "ipv4", dut, verify_nh_for_static_rtes, next_hop=get_glipv6
+        tgen, "ipv4", dut, verify_nh_for_static_rtes, next_hop=glipv6
     )
     assert bgp_rib is True, "Testcase {} : Failed \n Error: {}".format(tc_name, bgp_rib)
     result = verify_rib(
@@ -469,7 +469,7 @@ def test_ext_nh_cap_remove_red_static_network_ebgp_peer_tc10_p1(request):
         "ipv4",
         dut,
         verify_nh_for_static_rtes,
-        next_hop=get_glipv6,
+        next_hop=glipv6,
         protocol=protocol,
     )
     assert result is True, "Testcase {} : Failed \n Error: {}".format(tc_name, result)
