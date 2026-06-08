@@ -380,7 +380,7 @@ def test_dynamic_import_routes_between_two_tenant_vrf_p0(request):
             "and default".format(action)
         )
         bgp_disable = {"r3": {"bgp": []}}
-        for vrf_name in ["GREEN", "BLUE", "default"]:
+        for vrf_name in ["GREEN", "BLUE", "Default"]:
             temp = {}
             for addr_type in ADDR_TYPES:
                 temp.update(
@@ -773,7 +773,7 @@ def test_dynamic_import_routes_between_two_tenant_vrf_p0(request):
             )
         )
         bgp_disable = {"r2": {"bgp": []}}
-        for vrf_name in ["GREEN", "BLUE", "default"]:
+        for vrf_name in ["GREEN", "BLUE", "Default"]:
             temp = {}
             for addr_type in ADDR_TYPES:
                 temp.update(
