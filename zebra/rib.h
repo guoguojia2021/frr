@@ -357,6 +357,12 @@ enum rib_update_event {
 	RIB_UPDATE_OTHER,
 	RIB_UPDATE_MAX
 };
+
+struct zebra_trackroute_node {
+	vrf_id_t vrf_id;
+	struct prefix p;
+	char *eventname;
+};
 void rib_update_finish(void);
 
 int route_entry_update_nhe(struct route_entry *re,

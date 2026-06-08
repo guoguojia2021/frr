@@ -77,6 +77,8 @@ bool fib_threshold_alarm_switch = true;
 
 struct pend_list pending_list = {0};
 
+struct list *zebra_track_routes = NULL;
+
 DEFINE_HOOK(rib_update, (struct route_node * rn, const char *reason),
 	    (rn, reason));
 DEFINE_HOOK(rib_shutdown, (struct route_node * rn), (rn));
@@ -981,6 +983,8 @@ static void rib_pending_list_del(afi_t afi, rib_dest_t *dest)
 	dest->next = NULL;
 }
 
+
+
 static void rib_install_ipv6_pending_to_fib(rib_dest_t *dest)
 {
 	if (dest) {
@@ -995,6 +999,36 @@ static void rib_install_ipv6_pending_to_fib(rib_dest_t *dest)
 		}
 		rib_pending_list_del(AFI_IP6, dest);
 	}
+}
+
+
+static void zebra_track_per_prefix(const struct prefix *p, vrf_id_t vrf_id,
+				struct list *per_prefix_list)
+{
+	struct zebra_trackroute_node *trackp;
+	struct listnode *node, *nnode;
+	char buf_prefix[PREFIX_STRLEN];
+	char timebuf[MONOTIME_STRLEN];
+	time_t cur_time;
+
+	/* We are debugging all prefixes so return true */
+	if (!per_prefix_list || list_isempty(per_prefix_list))
+		return;
+	else {
+		if (!p)
+			return;
+		for (ALL_LIST_ELEMENTS(per_prefix_list, node, nnode,
+				       trackp))
+			if (trackp->p.prefixlen == p->prefixlen && prefix_match(&(trackp->p), p)
+				&& trackp->vrf_id == vrf_id) {
+					prefix2str(p, buf_prefix, sizeof(buf_prefix));
+					cur_time = monotime(NULL);
+					frrtime_to_interval(cur_time, timebuf, sizeof(timebuf));
+					zlog_warn("%%TRACKEVENT: %s, Route %s has been deleted. time :%s",
+									trackp->eventname, buf_prefix, timebuf);
+				}
+	}
+	return;
 }
 
 static void rib_install_ipv4_pending_to_fib(rib_dest_t *dest)
@@ -1072,11 +1106,16 @@ static void rib_pending_list_add(afi_t afi, rib_dest_t *dest)
 int rib_gc_dest(struct route_node *rn)
 {
 	rib_dest_t *dest;
+	struct zebra_vrf *zvrf = NULL;
+	vrf_id_t vrf_id = VRF_UNKNOWN;
 
 	struct rib_table_info *info = srcdest_rnode_table_info(rn);
 	dest = rib_dest_from_rnode(rn);
 	if (!dest)
 		return 0;
+
+	zvrf = rib_dest_vrf(dest);
+	vrf_id = zvrf_id(zvrf);
 
 	if (!rib_can_delete_dest(dest))
 		return 0;
@@ -1087,6 +1126,8 @@ int rib_gc_dest(struct route_node *rn)
 		zvrf = rib_dest_vrf(dest);
 		rnode_debug(rn, zvrf_id(zvrf), "removing dest from table");
 	}
+
+	zebra_track_per_prefix(&rn->p, vrf_id, zebra_track_routes);
 
 	zebra_rib_evaluate_rn_nexthops(rn, zebra_router_get_next_sequence(),
 				       true);
@@ -5636,6 +5677,8 @@ void zebra_rib_init(void)
 	pthread_mutex_init(&dplane_mutex, NULL);
 	dplane_ctx_q_init(&rib_dplane_q);
 	zebra_dplane_init(rib_dplane_results);
+
+	zebra_track_routes = list_new();
 }
 
 void zebra_rib_terminate(void)
