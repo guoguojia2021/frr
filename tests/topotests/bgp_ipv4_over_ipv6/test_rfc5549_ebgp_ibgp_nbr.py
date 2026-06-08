@@ -280,7 +280,7 @@ def test_ibgp_to_ibgp_p1(request):
         "verify using show ip bgp, show ip route for IPv4 routes ."
     )
 
-    gllip = get_llip("r1", "r2-link0")
+    gllip = get_glipv6("r1", "r2-link0")
     assert gllip is not None, "Testcase {} : Failed \n Error: {}".format(
         tc_name, result
     )
@@ -493,7 +493,7 @@ def test_ext_nh_cap_red_static_network_ibgp_peer_p1(request):
     result = create_router_bgp(tgen, topo, configure_bgp_on_r1)
     assert result is True, "Testcase {} : Failed \n Error: {}".format(tc_name, result)
 
-    gllip = get_llip("r1", "r2-link0")
+    gllip = get_glipv6("r1", "r2-link0")
     assert gllip is not None, "Testcase {} : Failed \n Error: {}".format(
         tc_name, result
     )
@@ -744,7 +744,7 @@ def test_bgp_peer_group_p1(request):
         "verify using show ip bgp, show ip route for IPv4 routes ."
     )
 
-    gllip = get_llip("r1", "r2-link0")
+    gllip = get_glipv6("r1", "r2-link0")
     assert gllip is not None, "Testcase {} : Failed \n Error: {}".format(
         tc_name, result
     )
@@ -915,7 +915,7 @@ def test_bgp_peer_group_p1(request):
         "verify using show ip bgp, show ip route for IPv4 routes ."
     )
 
-    gllip = get_llip("r1", "r2-link0")
+    gllip = get_glipv6("r1", "r2-link0")
     assert gllip is not None, "Testcase {} : Failed \n Error: {}".format(
         tc_name, result
     )

@@ -376,6 +376,8 @@ static int bgp_interface_address_add(ZAPI_CALLBACK_ARGS)
 				    ((IS_MAPPED_IPV6(
 					     &peer->nexthop.v6_global)) ||
 				     IN6_IS_ADDR_LINKLOCAL(
+					     &peer->nexthop.v6_global) ||
+				     IN6_IS_ADDR_UNSPECIFIED(
 					     &peer->nexthop.v6_global))) {
 
 					if (bgp_debug_zebra(ifc->address)) {
@@ -401,8 +403,11 @@ static int bgp_interface_address_add(ZAPI_CALLBACK_ARGS)
 
 static int bgp_interface_address_delete(ZAPI_CALLBACK_ARGS)
 {
+	struct listnode *node, *nnode;
 	struct connected *ifc;
+	struct peer *peer;
 	struct bgp *bgp;
+	struct prefix *addr;
 
 	bgp = bgp_lookup_by_vrf_id(vrf_id);
 
@@ -417,6 +422,30 @@ static int bgp_interface_address_delete(ZAPI_CALLBACK_ARGS)
 
 	if (bgp && if_is_operative(ifc->ifp)) {
 		bgp_connected_delete(bgp, ifc);
+	}
+
+	addr = ifc->address;
+
+	if (bgp) {
+		for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
+			afi_t afi;
+			safi_t safi;
+
+			if (addr->family == AF_INET)
+				continue;
+
+			if (peer->conf_if &&
+			    (strcmp(peer->conf_if, ifc->ifp->name) == 0) &&
+			    !IN6_IS_ADDR_LINKLOCAL(&addr->u.prefix6) &&
+			    memcmp(&peer->nexthop.v6_global, &addr->u.prefix6,
+				   IPV6_MAX_BYTELEN) == 0) {
+				memset(&peer->nexthop.v6_global, 0,
+				       IPV6_MAX_BYTELEN);
+				FOREACH_AFI_SAFI (afi, safi)
+					bgp_announce_route(peer, afi, safi,
+							   true);
+			}
+		}
 	}
 
 	connected_free(&ifc);
