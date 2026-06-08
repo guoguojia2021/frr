@@ -25,6 +25,7 @@ Test cases:
   9. Re-leak to VPN — redistributed routes appear in VPN RIB via export vpn
   10-12. VPN peer verification — routes propagate/add/remove at remote PE (r2)
   13-15. Withdrawal tests
+  16. Instance delete with active redistribute+route-map (cleanup callback)
 """
 
 import os
@@ -540,6 +541,46 @@ def test_redistribute_vrf_withdraw_last():
     test_func = functools.partial(check_routes_absent, r1, "vrf30", VRF10_ROUTES)
     _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
     assert result is None, "vrf30 still has routes after withdraw: {}".format(result)
+
+
+# ---------------------------------------------------------------------------
+# Test 16: Delete BGP VRF instance while redistribute + route-map still active
+#   Exercises the list ->del cleanup callback (bgp_redistribute_import_vrf_delete).
+#   Without the callback, rmap.name leaks and route_map counter is never decremented.
+# ---------------------------------------------------------------------------
+def test_redistribute_vrf_instance_delete_with_rmap():
+    """Set up redistribute vrf with route-map on vrf20, then delete the entire
+    BGP VRF instance without removing redistribute first. Verifies no crash
+    and that the rest of the router stays healthy."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+
+    r1.vtysh_cmd(
+        "conf t\n"
+        "router bgp 65001 vrf vrf20\n"
+        "address-family ipv4 unicast\n"
+        "redistribute vrf vrf10 route-map RM_FILTER"
+    )
+
+    test_func = functools.partial(
+        check_routes_present, r1, "vrf20", FILTERED_ROUTES
+    )
+    _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
+    assert result is None, "vrf20 missing routes before delete: {}".format(result)
+
+    r1.vtysh_cmd(
+        "conf t\n"
+        "no router bgp 65001 vrf vrf20"
+    )
+
+    test_func = functools.partial(
+        check_routes_present, r1, "vrf10", VRF10_ROUTES
+    )
+    _, result = topotest.run_and_expect(test_func, None, count=10, wait=1)
+    assert result is None, "vrf10 routes lost after vrf20 delete: {}".format(result)
 
 
 if __name__ == "__main__":

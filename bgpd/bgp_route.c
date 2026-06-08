@@ -2687,7 +2687,7 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 	((safi != SAFI_ENCAP && safi != SAFI_MPLS_VPN                          \
 	  && (p->family == AF_INET6 || peer_cap_enhe(peer, afi, safi)))        \
 	 || ((safi == SAFI_ENCAP || safi == SAFI_MPLS_VPN)                     \
-	     && attr->mp_nexthop_len >= IPV6_MAX_BYTELEN))
+	     && (attr->mp_nexthop_len >= IPV6_MAX_BYTELEN || peer_cap_enhe(peer, afi, safi))))
 
 	/* IPv6/MP starts with 1 nexthop. The link-local address is passed only
 	 * if
@@ -11906,8 +11906,12 @@ void route_vty_out_detail(struct vty *vty, struct bgp *bgp, struct bgp_dest *bn,
 				struct vrf *vrf;
 
 				vrf = vrf_lookup_by_id(nexthop_vrfid);
-				vty_out(vty, " vrf %s(%u)",
-					VRF_LOGNAME(vrf), nexthop_vrfid);
+				if (vrf->aliasName[0] != '\0')
+					vty_out(vty, " vrf %s(%u)",
+						vrf->aliasName, nexthop_vrfid);
+				else
+					vty_out(vty, " vrf %s(%u)",
+						VRF_LOGNAME(vrf), nexthop_vrfid);
 			}
 		}
 	}
