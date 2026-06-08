@@ -3649,6 +3649,10 @@ peer_init:
 			bgp->vpn_policy[afi].export_vrf->del =
 				bgp_vrf_string_name_delete;
 		}
+		bgp->vpn_policy[afi].redistribute_import_vrf = list_new();
+		bgp->vpn_policy[afi].redistribute_export_vrf = list_new();
+		bgp->vpn_policy[afi].redistribute_export_vrf->del =
+			bgp_vrf_string_name_delete;
 		SET_FLAG(bgp->af_flags[afi][SAFI_MPLS_VPN],
 			 BGP_VPNVX_RETAIN_ROUTE_TARGET_ALL);
 	}
@@ -4379,6 +4383,10 @@ int bgp_delete(struct bgp *bgp, int check_gr)
 
 			if (bgp->vpn_policy[afi].import_vrf)
 				list_delete(&bgp->vpn_policy[afi].import_vrf);
+			if (bgp->vpn_policy[afi].redistribute_import_vrf)
+				list_delete(&bgp->vpn_policy[afi].redistribute_import_vrf);
+			if (bgp->vpn_policy[afi].redistribute_export_vrf)
+				list_delete(&bgp->vpn_policy[afi].redistribute_export_vrf);
 
 			dir = BGP_VPN_POLICY_DIR_FROMVPN;
 			if (bgp->vpn_policy[afi].rtlist[dir])
@@ -4494,6 +4502,22 @@ void bgp_free(struct bgp *bgp)
 			list_delete(&bgp->vpn_policy[afi].import_vrf);
 		if (bgp->vpn_policy[afi].export_vrf)
 			list_delete(&bgp->vpn_policy[afi].export_vrf);
+		if (bgp->vpn_policy[afi].redistribute_import_vrf) {
+			struct listnode *rnode, *rnnode;
+			struct vrf_redist *vr;
+
+			for (ALL_LIST_ELEMENTS(bgp->vpn_policy[afi].redistribute_import_vrf,
+					       rnode, rnnode, vr)) {
+				if (vr->rmap.name) {
+					XFREE(MTYPE_ROUTE_MAP_NAME, vr->rmap.name);
+					route_map_counter_decrement(vr->rmap.map);
+				}
+				XFREE(MTYPE_TMP, vr);
+			}
+			list_delete(&bgp->vpn_policy[afi].redistribute_import_vrf);
+		}
+		if (bgp->vpn_policy[afi].redistribute_export_vrf)
+			list_delete(&bgp->vpn_policy[afi].redistribute_export_vrf);
 
 		dir = BGP_VPN_POLICY_DIR_FROMVPN;
 		if (bgp->vpn_policy[afi].rtlist[dir])

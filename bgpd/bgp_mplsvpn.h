@@ -57,6 +57,15 @@ extern void vpn_leak_from_vrf_update_all(struct bgp *to_bgp,
 
 extern void vpn_leak_to_vrf_withdraw_all(struct bgp *to_bgp, afi_t afi);
 
+extern void vrf_leak_from_vrf_update(struct bgp *to_vrf, struct bgp *from_vrf,
+				     struct bgp_path_info *path_vrf);
+extern void vrf_leak_from_vrf_withdraw(struct bgp *to_vrf, struct bgp *from_vrf,
+				       struct bgp_path_info *path_vrf);
+extern void vrf_leak_from_vrf_update_all(struct bgp *to_vrf,
+					 struct bgp *from_vrf, afi_t afi);
+extern void vrf_leak_from_vrf_withdraw_all(struct bgp *to_vrf,
+					   struct bgp *from_vrf, afi_t afi);
+
 extern void vpn_leak_no_retain(struct bgp *to_bgp, struct bgp *vpn_from,
 			       afi_t afi);
 

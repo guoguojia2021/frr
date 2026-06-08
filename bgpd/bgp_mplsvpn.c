@@ -2170,6 +2170,210 @@ void vpn_leak_from_vrf_update_all(struct bgp *to_bgp, struct bgp *from_bgp,
 	}
 }
 
+void vrf_leak_from_vrf_update(struct bgp *to_vrf, struct bgp *from_vrf,
+			     struct bgp_path_info *path_vrf)
+{
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+	const struct prefix *p = bgp_dest_get_prefix(path_vrf->net);
+	afi_t afi = family2afi(p->family);
+	struct attr static_attr = {0};
+	struct attr *new_attr = NULL;
+	safi_t safi = SAFI_UNICAST;
+	struct bgp_dest *bn;
+	int nexthop_self_flag = 0;
+	struct listnode *node;
+	struct vrf_redist *tmp_vrf_red = NULL;
+	struct route_map *red_map = NULL;
+
+	if (debug)
+		zlog_debug("%s: from vrf %s", __func__, from_vrf->name_pretty);
+
+	if (!to_vrf || !from_vrf)
+		return;
+
+	if (!afi) {
+		if (debug)
+			zlog_debug("%s: can't get afi of prefix", __func__);
+		return;
+	}
+
+	if (path_vrf->sub_type == BGP_ROUTE_IMPORTED && path_vrf->extra
+	    && path_vrf->extra->vrfleak && path_vrf->extra->vrfleak->parent)
+		return;
+
+	static_attr = *path_vrf->attr;
+
+	for (ALL_LIST_ELEMENTS_RO(
+		     to_vrf->vpn_policy[afi].redistribute_import_vrf, node,
+		     tmp_vrf_red)) {
+		const char *from_vrf_name =
+			from_vrf->name ? from_vrf->name : VRF_DEFAULT_NAME;
+		if (strcmp(tmp_vrf_red->vrfname, from_vrf_name) == 0) {
+			red_map = tmp_vrf_red->rmap.map;
+			break;
+		}
+	}
+
+	if (red_map) {
+		struct bgp_path_info info;
+		route_map_result_t ret;
+
+		memset(&info, 0, sizeof(info));
+		info.peer = to_vrf->peer_self;
+		info.attr = &static_attr;
+		ret = route_map_apply(red_map, p, &info);
+		if (RMAP_DENYMATCH == ret) {
+			bgp_attr_flush(&static_attr);
+			if (debug)
+				zlog_debug(
+					"%s: vrf %s route map \"%s\" says DENY, returning",
+					__func__, from_vrf->name_pretty,
+					red_map->name);
+			vrf_leak_from_vrf_withdraw(to_vrf, from_vrf, path_vrf);
+			return;
+		}
+	}
+
+	if (afi == AFI_IP) {
+		static_attr.mp_nexthop_global_in = static_attr.nexthop;
+		static_attr.mp_nexthop_len = BGP_ATTR_NHLEN_IPV4;
+		static_attr.flag &= ~ATTR_FLAG_BIT(BGP_ATTR_NEXT_HOP);
+	} else {
+		if (afi == AFI_IP
+		    && !BGP_ATTR_NEXTHOP_AFI_IP6(path_vrf->attr)) {
+			static_attr.mp_nexthop_global_in.s_addr =
+				static_attr.nexthop.s_addr;
+			static_attr.mp_nexthop_len = BGP_ATTR_NHLEN_IPV4;
+			static_attr.flag |=
+				ATTR_FLAG_BIT(BGP_ATTR_NEXT_HOP);
+		}
+	}
+	nexthop_self_flag = 1;
+
+	SET_FLAG(static_attr.flag, ATTR_FLAG_BIT(BGP_ATTR_ORIGINATOR_ID));
+	static_attr.originator_id = to_vrf->router_id;
+
+	static_attr.srv6_l3vpn = NULL;
+	static_attr.srv6_vpn = NULL;
+
+	new_attr = bgp_attr_intern(&static_attr);
+	bgp_attr_flush(&static_attr);
+
+	bn = bgp_afi_node_get(to_vrf->rib[afi][safi], afi, safi, p,
+			      &(to_vrf->vpn_policy[afi].tovpn_rd));
+
+	struct bgp_path_info *new_info;
+
+	new_info = leak_update(to_vrf, bn, new_attr, afi, safi, path_vrf, NULL,
+			       0, from_vrf, NULL, nexthop_self_flag, debug);
+
+	if (new_info)
+		vpn_leak_from_vrf_update(bgp_get_default(), to_vrf, new_info);
+	else
+		bgp_dest_unlock_node(bn);
+}
+
+void vrf_leak_from_vrf_withdraw(struct bgp *to_vrf, struct bgp *from_vrf,
+				struct bgp_path_info *path_vrf)
+{
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+	const struct prefix *p = bgp_dest_get_prefix(path_vrf->net);
+	afi_t afi = family2afi(p->family);
+	safi_t safi = SAFI_UNICAST;
+	struct bgp_path_info *bpi;
+	struct bgp_dest *bn;
+
+	if (debug)
+		zlog_debug(
+			"%s: entry: leak-from=%s, p=%pBD, type=%d, sub_type=%d",
+			__func__, from_vrf->name_pretty, path_vrf->net,
+			path_vrf->type, path_vrf->sub_type);
+
+	if (!to_vrf)
+		return;
+
+	if (!afi) {
+		if (debug)
+			zlog_debug("%s: can't get afi of prefix", __func__);
+		return;
+	}
+
+	bn = bgp_afi_node_get(to_vrf->rib[afi][safi], afi, safi, p,
+			      &(to_vrf->vpn_policy[afi].tovpn_rd));
+
+	if (!bn)
+		return;
+
+	for (bpi = bgp_dest_get_bgp_path_info(bn); bpi; bpi = bpi->next) {
+		if (bpi->extra && bpi->extra->vrfleak
+		    && bpi->extra->vrfleak->parent == path_vrf)
+			break;
+	}
+
+	if (bpi) {
+		vpn_leak_from_vrf_withdraw(bgp_get_default(), to_vrf, bpi);
+		bgp_aggregate_decrement(to_vrf, p, bpi, afi, safi);
+		bgp_path_info_delete(bn, bpi);
+		bgp_process(to_vrf, bn, bpi, afi, safi);
+	}
+	bgp_dest_unlock_node(bn);
+}
+
+void vrf_leak_from_vrf_update_all(struct bgp *to_vrf, struct bgp *from_vrf,
+				  afi_t afi)
+{
+	struct bgp_dest *bn;
+	struct bgp_path_info *bpi;
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+
+	if (debug)
+		zlog_debug("%s: entry, afi=%d, vrf=%s", __func__, afi,
+			   from_vrf->name_pretty);
+
+	for (bn = bgp_table_top(from_vrf->rib[afi][SAFI_UNICAST]); bn;
+	     bn = bgp_route_next(bn)) {
+		for (bpi = bgp_dest_get_bgp_path_info(bn); bpi;
+		     bpi = bpi->next) {
+			vrf_leak_from_vrf_update(to_vrf, from_vrf, bpi);
+		}
+	}
+}
+
+void vrf_leak_from_vrf_withdraw_all(struct bgp *to_vrf, struct bgp *from_vrf,
+				    afi_t afi)
+{
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+	safi_t safi = SAFI_UNICAST;
+	struct bgp_dest *bn;
+	struct bgp_path_info *bpi, *next;
+
+	for (bn = bgp_table_top(to_vrf->rib[afi][SAFI_UNICAST]); bn;
+	     bn = bgp_route_next(bn)) {
+		bpi = bgp_dest_get_bgp_path_info(bn);
+
+		for (; (bpi != NULL) && (next = bpi->next, 1); bpi = next) {
+			if (bpi->sub_type != BGP_ROUTE_IMPORTED)
+				continue;
+			if (!bpi->extra)
+				continue;
+			if (bpi->extra->vrfleak
+			    && !is_pi_family_vpn(bpi->extra->vrfleak->parent)
+			    && (struct bgp *)bpi->extra->vrfleak->bgp_orig
+				       == from_vrf) {
+				if (debug)
+					zlog_debug("%s: deleting it", __func__);
+				vpn_leak_from_vrf_withdraw(bgp_get_default(),
+							   to_vrf, bpi);
+				bgp_aggregate_decrement(
+					to_vrf, bgp_dest_get_prefix(bn), bpi,
+					afi, safi);
+				bgp_path_info_delete(bn, bpi);
+				bgp_process(to_vrf, bn, bpi, afi, safi);
+			}
+		}
+	}
+}
+
 static struct bgp *bgp_lookup_by_rd(struct bgp_path_info *bpi,
 				    struct prefix_rd *rd, afi_t afi)
 {
@@ -2869,6 +3073,29 @@ static void vpn_policy_routemap_update(struct bgp *bgp, const char *rmap_name)
 
 			vpn_leak_postchange(BGP_VPN_POLICY_DIR_FROMVPN, afi,
 					    bgp_get_default(), bgp);
+		}
+
+		{
+			struct listnode *rnode;
+			struct vrf_redist *tmp_vr;
+			struct bgp *bgp_vrf;
+
+			for (ALL_LIST_ELEMENTS_RO(
+				     bgp->vpn_policy[afi]
+					     .redistribute_import_vrf,
+				     rnode, tmp_vr)) {
+				if (tmp_vr->rmap.name
+				    && strcmp(tmp_vr->rmap.name, rmap_name)
+					       == 0) {
+					bgp_vrf = bgp_lookup_by_name(
+						tmp_vr->vrfname);
+					if (bgp_vrf) {
+						tmp_vr->rmap.map = rmap;
+						vrf_leak_from_vrf_update_all(
+							bgp, bgp_vrf, afi);
+					}
+				}
+			}
 		}
 	}
 }
