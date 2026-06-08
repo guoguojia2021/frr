@@ -1240,6 +1240,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
                     {
                         "network": [NETWORK1_2[addr_type]],
                         "next_hop": "blackhole",
+                        "vrf": "Default",
                         "delete": True,
                     }
                 ]
