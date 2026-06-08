@@ -719,7 +719,15 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 
 	/* If we found an existing object, we're done */
 	if (*nhe)
+	{
+		/* Maintain the inactive_reason in *nhe. */
+		if((*nhe)->nhg.nexthop != NULL && (*nhe)->nhg.nexthop->next == NULL	&& 	\
+			lookup != NULL && lookup->nhg.nexthop != NULL && lookup->nhg.nexthop->next == NULL) {
+			(*nhe)->nhg.nexthop->inactive_reason = lookup->nhg.nexthop->inactive_reason;
+		}
 		goto done;
+	}
+		
 
 	/* We're going to create/insert a new nhe:
 	 * assign the next global id value if necessary.
@@ -2271,8 +2279,10 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 		/* If the interface exists and its operative, it's active */
 		if (ifp && (if_is_operative(ifp)))
 			return 1;
-		else
+		else {
+			nexthop->inactive_reason = 11;
 			return 0;
+		}
 		break;
 
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
@@ -2283,8 +2293,10 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 						 nexthop->vrf_id);
 			if (ifp && if_is_operative(ifp))
 				return 1;
-			else
+			else {
+				nexthop->inactive_reason = 12;
 				return 0;
+			}
 		}
 		break;
 
@@ -2316,12 +2328,14 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 				zlog_debug("nexthop %pNHv marked onlink but nhif %u doesn't exist",
 					   nexthop, nexthop->ifindex);
+			nexthop->inactive_reason = 13;
 			return 0;
 		}
 		if (!if_is_operative(ifp)) {
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 				zlog_debug("nexthop %pNHv marked onlink but nhif %s is not operational",
 					   nexthop, ifp->name);
+			nexthop->inactive_reason = 14;
 			return 0;
 		}
 		return 1;
@@ -2420,6 +2434,7 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 			zlog_debug(
 				"        :%s: Attempting to install a max prefixlength route through itself",
 				__func__);
+		nexthop->inactive_reason = 15;
 		return 0;
 	}
 
@@ -2430,6 +2445,7 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 	if (!table || !zvrf) {
 		if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 			zlog_debug("        %s: Table not found", __func__);
+		nexthop->inactive_reason = 16;
 		return 0;
 	}
 
@@ -2463,6 +2479,7 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 				zlog_debug("        :%s: %pFX Resolved against default route",
 					   __func__, &p);
+			nexthop->inactive_reason = 18;
 			return 0;
 		}
 
@@ -2654,6 +2671,7 @@ done_with_match:
 	if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 		zlog_debug("        %s: Nexthop did not lookup in table",
 			   __func__);
+	nexthop->inactive_reason = 21;
 	return 0;
 }
 

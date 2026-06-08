@@ -100,6 +100,8 @@ struct nexthop {
 	/* Weight of the nexthop ( for unequal cost ECMP ) */
 	uint8_t weight;
 
+	uint16_t inactive_reason;       /* Record why the nexthop is inactive. */
+
 	uint16_t flags;
 #define NEXTHOP_FLAG_ACTIVE     (1 << 0) /* This nexthop is alive. */
 #define NEXTHOP_FLAG_FIB        (1 << 1) /* FIB nexthop. */
