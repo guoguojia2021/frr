@@ -3510,19 +3510,19 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 
 void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 {
-	/*
-	 * Clearly if the nexthop group is installed we should
-	 * remove it.  Additionally If the nexthop is already
-	 * QUEUED for installation, we should also just send
-	 * a deletion down as well.  We cannot necessarily pluck
-	 * the installation out of the queue ( since it may have
-	 * already been acted on, but not processed yet in the
-	 * main pthread ).
-	 */
-	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) ||
-	    CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED) ||
-	    CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM)) {
-		int ret = dplane_nexthop_delete(nhe);
+	int ret = 0;
+
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) || CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED)
+		|| CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM)) {
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM))
+			SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
+		// hcjxxx:pic to fix this
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT))
+		//if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+			ret = dplane_nexthop_delete(nhe);
+		// hcjxxx:pic to fix this
+		// else
+		// 	ret = dplane_pic_context_delete(nhe);
 
 		switch (ret) {
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
@@ -3539,7 +3539,6 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 			break;
 		}
 	}
-
 	zebra_nhg_handle_uninstall(nhe);
 }
 
