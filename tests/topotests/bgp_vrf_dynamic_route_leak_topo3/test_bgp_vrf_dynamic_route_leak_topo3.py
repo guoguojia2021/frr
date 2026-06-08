@@ -975,7 +975,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
         "Configure static routes on R3 for each tenant vrf and redistribute "
         "in respective BGP instance"
     )
-    vrf_list = VRF_LIST + ["default"]
+    vrf_list = VRF_LIST + ["Default"]
     for vrf_name, network in zip(
         vrf_list, [NETWORK1_1, NETWORK2_1, NETWORK3_1, NETWORK1_2]
     ):
@@ -1040,7 +1040,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
     step("Import routes among vrfs as mentioned below on router R3")
 
     for vrf_name, vrf_import in zip(
-        ["GREEN", "BLUE", "default"], ["RED", "GREEN", "BLUE"]
+        ["GREEN", "BLUE", "Default"], ["RED", "GREEN", "BLUE"]
     ):
         temp = {}
         for addr_type in ADDR_TYPES:
@@ -1056,7 +1056,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
         )
 
     for vrf_name, vrf_import, installed, not_installed in zip(
-        ["BLUE", "default"],
+        ["BLUE", "Default"],
         ["GREEN", "BLUE"],
         [NETWORK3_1, NETWORK2_1],
         [NETWORK1_1, NETWORK3_1],
@@ -1201,7 +1201,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
             "Verify on {}, that only default and BLUE vrf's RIB/FIB "
             "withdraw deleted routes".format(dut)
         )
-        for vrf_name in ["BLUE", "default"]:
+        for vrf_name in ["BLUE", "Default"]:
             for addr_type in ADDR_TYPES:
                 static_routes = {
                     "r3": {
@@ -1261,7 +1261,7 @@ def test_dynamic_import_routes_delete_static_route_p1(request):
             static_routes = {
                 "r3": {
                     "static_routes": [
-                        {"network": [NETWORK1_2[addr_type]], "vrf": vrf_name}
+                        {"network": [NETWORK1_2[addr_type]], "vrf": "Default"}
                     ]
                 }
             }
