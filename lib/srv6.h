@@ -66,6 +66,13 @@ enum seg6local_action_t {
 	ZEBRA_SEG6_LOCAL_ACTION_END_AM       = 14,
 	ZEBRA_SEG6_LOCAL_ACTION_END_BPF      = 15,
 	ZEBRA_SEG6_LOCAL_ACTION_END_DT46     = 16,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UDX6     = 17,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UDX4     = 18,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UDT6     = 19,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UDT4     = 20,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UDT46    = 21,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UN       = 22,
+	ZEBRA_SEG6_LOCAL_ACTION_END_UA       = 23,
 };
 
 /* Flavor operations for SRv6 End* Behaviors */
@@ -402,7 +409,22 @@ static inline const char *srv6_sid_ctx2str(char *str, size_t size,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
 		snprintf(str + len, size - len, " vrf_id %u", ctx->vrf_id);
+		break;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+		snprintfrr(str + len, size - len, " nh6 %pI6", &ctx->nh6);
+		break;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+		snprintfrr(str + len, size - len, " nh4 %pI4", &ctx->nh4);
+		break;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
 		break;
 
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:

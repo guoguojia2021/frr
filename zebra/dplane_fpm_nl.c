@@ -1288,7 +1288,13 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_AS:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_AM:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_BPF:
-	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
 	default:
 		zlog_err("%s: unsupported seg6local behaviour action=%u",
 			 __func__, nexthop->nh_srv6->seg6local_action);

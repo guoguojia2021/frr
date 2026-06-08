@@ -49,6 +49,20 @@ const char *seg6local_action2str(uint32_t action)
 		return "End.AM";
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
 		return "End.DT46";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+		return "End.UDX6";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+		return "End.UDX4";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+		return "End.UDT6";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+		return "End.UDT4";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
+		return "End.UDT46";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+		return "End.UN";
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
+		return "End.UA";
 	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 		return "unspec";
 	default:
@@ -96,7 +110,19 @@ void seg6local_context2json(const struct seg6local_context *ctx,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
 		json_object_int_add(json, "table", ctx->table);
+		return;
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+		json_object_string_addf(json, "nh6", "%pI6", &ctx->nh6);
+		return;
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+		json_object_string_addf(json, "nh4", "%pI4", &ctx->nh4);
+		return;
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
 		return;
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
 		json_object_boolean_add(json, "none", true);
@@ -139,7 +165,23 @@ const char *seg6local_context2str(char *str, size_t size,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
 		snprintf(str, size, "table %u", ctx->table);
+		return str;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+		snprintfrr(str, size, "nh6 %pI6", &ctx->nh6);
+		return str;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+		snprintfrr(str, size, "nh4 %pI4", &ctx->nh4);
+		return str;
+
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
+		snprintf(str, size, "-");
 		return str;
 
 	case ZEBRA_SEG6_LOCAL_ACTION_END_B6:
