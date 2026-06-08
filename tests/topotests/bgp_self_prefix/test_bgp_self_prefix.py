@@ -18,7 +18,13 @@ sys.path.append(os.path.join(CWD, "../"))
 from lib import topotest
 from lib.topogen import Topogen, get_topogen
 
-pytestmark = [pytest.mark.bgpd]
+pytestmark = [
+    pytest.mark.bgpd,
+    pytest.mark.skip(
+        reason="[ali-feature-divergence] self-recursion unconditionally prohibited in AliBGP; "
+        "test validates prefix==nexthop scenario which conflicts with Ali behavior"
+    ),
+]
 
 
 def setup_module(mod):
