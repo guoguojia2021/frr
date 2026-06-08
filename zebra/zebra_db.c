@@ -54,9 +54,9 @@ void zebra_db_init(void)
         (void (*)(char *key_prefix, char *field, char* result, int resultlen, char *dbErrMsg, int msglen, int *errNo, DB_TYPE_E enDbType))
         dlsym(g_zebrahandleRedis, "Redis_Db_HGetKeyAndValueNoCursor");
 
-    g_zebra_redis.redis_Db_HGetAllKeyAndValueNoCursor =
-        (DB_KeyFieldValue_List* (*)(char *key_prefix, char *dbErrMsg, int msglen, DB_TYPE_E enDbType))
-        dlsym(g_zebrahandleRedis, "Redis_Db_HGetAllKeyAndValueNoCursor");
+    // g_zebra_redis.redis_Db_HGetAllKeyAndValueNoCursor =
+    //     (DB_KeyFieldValue_List* (*)(char *key_prefix, char *dbErrMsg, int msglen, DB_TYPE_E enDbType))
+    //     dlsym(g_zebrahandleRedis, "Redis_Db_HGetAllKeyAndValueNoCursor");
     g_zebra_redis.redis_Db_GetKey =
         (DB_Key_List* (*)(char *key_prefix, char *dbErrMsg, int msglen, DB_TYPE_E enDbType))
         dlsym(g_zebrahandleRedis, "Redis_Db_GetKey");
@@ -99,6 +99,9 @@ int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName, int aliasNameLen)
     DB_Key_List *pKeyList = NULL;
     DB_Key_List *pKeyNode = NULL;
     char aliasId[10] = {0};
+    char VRF_NAME[] = "vrf_name";
+    char ALIAS_NAME[] = "alias_name";
+    char VRF_NAMEID[] = "vrf_nameid";
 
     if (!g_bZebraRedisInUse)
     {
@@ -108,11 +111,11 @@ int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName, int aliasNameLen)
 
     /*1.try to check mgmt vrf*/
     snprintf(keyType, ZEBRA_DB_MAX_KEY_LEN, "MGMT_VRF_CONFIG|vrf_global");
-    g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(keyType, (char *)"vrf_name", result,
+    g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(keyType, VRF_NAME, result,
                                     ZEBRA_DB_MAX_VALUE_LEN, dbErrMsg, sizeof(dbErrMsg), &errNo, REDIS_CONFIG_DB);
     if (strlen(result) && (strlen(result) == strlen(vrfname)) && !strncmp(vrfname, result, strlen(result)))
     {
-        g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(keyType, (char *)"alias_name", result,
+        g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(keyType, ALIAS_NAME, result,
                                     ZEBRA_DB_MAX_VALUE_LEN, dbErrMsg, sizeof(dbErrMsg), &errNo, REDIS_CONFIG_DB);
         if (strlen(result))
         {
@@ -128,7 +131,7 @@ int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName, int aliasNameLen)
 
     while(pKeyList)
     {
-        g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(pKeyList->key, (char *)"vrf_nameid", result, ZEBRA_DB_MAX_VALUE_LEN,
+        g_zebra_redis.redis_Db_HGetKeyAndValueNoCursor(pKeyList->key, VRF_NAMEID, result, ZEBRA_DB_MAX_VALUE_LEN,
                                                                             dbErrMsg, sizeof(dbErrMsg), &errNo, REDIS_STATE_DB);
         if (strlen(result) && (strlen(result) == strlen(aliasId)) &&!strncmp(aliasId, result, strlen(result)))
         {
