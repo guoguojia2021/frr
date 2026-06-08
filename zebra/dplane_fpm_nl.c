@@ -1036,7 +1036,6 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 						uint8_t *data, size_t datalen)
 {
 	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
-	struct zebra_vrf *zvrf;
 	struct srv6_locator *l, *locator = NULL;
 	struct listnode *node;
 	struct rtattr *nest;
@@ -1281,6 +1280,15 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 			return -1;
 		break;
 	}
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_BM:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_S:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_AS:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_AM:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_BPF:
+	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	default:
 		zlog_err("%s: unsupported seg6local behaviour action=%u",
 			 __func__, nexthop->nh_srv6->seg6local_action);
