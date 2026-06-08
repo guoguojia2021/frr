@@ -794,6 +794,7 @@ void subgroup_announce_table(struct update_subgroup *subgrp,
 		for (ri = bgp_dest_get_bgp_path_info(dest); ri; ri = ri->next) {
 			if (addpath_capable &&
 			    peer->addpath_type[afi][safi] != BGP_ADDPATH_BEST_SELECTED &&
+			    !peer->addpath_paths_limit[afi][safi].receive &&
 			    bgp_addpath_tx_path(peer->addpath_type[afi][safi],
 						ri))
 				subgroup_announce_action(
