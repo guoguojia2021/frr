@@ -84,7 +84,7 @@ def test_issue_12502():
                         "prefix": "192.168.2.0",
                         "prefixLen": 24,
                         "path": "65002",
-                        "nhVrfName": "default",
+                        "nhVrfName": "Default",
                         "nexthops": [
                             {
                                 "ip": "192.168.179.5",
