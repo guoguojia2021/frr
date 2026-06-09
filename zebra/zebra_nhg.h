@@ -89,6 +89,8 @@ struct nhg_hash_entry {
 	 */
 	struct nhg_connected_tree_head nhg_depends, nhg_dependents;
 
+	struct nhg_hash_entry *pic_nhe;
+
 	struct event *timer;
 
 /*

@@ -34,6 +34,8 @@ enum nexthop_types_t {
 	NEXTHOP_TYPE_IPV6,	 /* IPv6 nexthop.  */
 	NEXTHOP_TYPE_IPV6_IFINDEX, /* IPv6 nexthop with ifindex.  */
 	NEXTHOP_TYPE_BLACKHOLE,    /* Null0 nexthop.  */
+	NEXTHOP_TYPE_IPV4_SEGMENTLIST, /* Segment list */
+	NEXTHOP_TYPE_IPV6_SEGMENTLIST, /* Segment list */
 };
 
 enum blackhole_type {
@@ -118,7 +120,7 @@ struct nexthop {
 #define NEXTHOP_FLAG_SRTE       (1 << 7) /* SR-TE color used for BGP traffic */
 #define NEXTHOP_FLAG_EVPN       (1 << 8) /* nexthop is EVPN */
 #define NEXTHOP_FLAG_LINKDOWN   (1 << 9) /* is not removed on link down */
-
+#define NEXTHOP_FLAG_IS_BACKUP    (1 << 10)
 	/* which flags are part of nexthop_hash().  Should probably be split
 	 * off into a separate field...
 	 */
