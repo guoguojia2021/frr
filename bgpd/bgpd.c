@@ -9049,6 +9049,7 @@ void bgp_master_init(struct event_loop *master, const int buffer_size,
 	bm->v_update_delay = BGP_UPDATE_DELAY_DEFAULT;
 	bm->v_establish_wait = BGP_UPDATE_DELAY_DEFAULT;
 	bm->v_advertise_delay = BGP_ADVERTISE_DELAY_DEF;
+	bm->v_onstartup_advertise_delay = 0;
 	bm->terminating = false;
 	bm->socket_buffer = buffer_size;
 	bm->wait_for_fib = false;

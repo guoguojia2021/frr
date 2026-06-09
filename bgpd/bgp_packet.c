@@ -472,6 +472,9 @@ void bgp_generate_updgrp_packets(struct event *thread)
 	    || bgp_update_delay_active(peer->bgp))
 		return;
 
+	if (bgp_advertise_delay_onstartup_active(peer->bgp))
+		return;
+
 	if (peer->advertise_update_hold) {
 		bool has_advdelaymap = false;
 		afi_t afi_chk;

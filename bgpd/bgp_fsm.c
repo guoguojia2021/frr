@@ -1361,6 +1361,86 @@ static void bgp_advertise_delay_process_status_change(struct peer *peer)
 		bgp_advertise_delay_begin(peer);
 }
 
+/* advertise-delay-onstartup: one-shot instance-level delay */
+
+bool bgp_advertise_delay_onstartup_configured(void)
+{
+	return bm->v_onstartup_advertise_delay != 0;
+}
+
+bool bgp_advertise_delay_onstartup_active(struct bgp *bgp)
+{
+	return bgp->t_onstartup_advertise_delay != NULL;
+}
+
+static bool bgp_advertise_delay_onstartup_applicable(struct bgp *bgp)
+{
+	return bgp_advertise_delay_onstartup_configured()
+	       && !bgp->onstartup_advertise_delay_over;
+}
+
+static void bgp_advertise_delay_onstartup_end(struct bgp *bgp)
+{
+	struct peer *peer;
+	struct listnode *node;
+
+	bgp->onstartup_advertise_delay_over = 1;
+
+	frr_timestamp(3, bgp->advertise_delay_onstartup_end_time,
+		      sizeof(bgp->advertise_delay_onstartup_end_time));
+
+	for (ALL_LIST_ELEMENTS_RO(bgp->peer, node, peer)) {
+		if (peer->connection->status == Established) {
+			struct peer_connection *connection = peer->connection;
+
+			EVENT_OFF(connection->t_routeadv);
+			BGP_TIMER_ON(connection->t_routeadv,
+				     bgp_routeadv_timer, 0);
+		}
+	}
+
+	if (bgp_debug_neighbor_events(NULL))
+		zlog_debug("advertise-delay-onstartup ended for instance %s",
+			   bgp->name_pretty);
+}
+
+static void bgp_advertise_delay_onstartup_timer(struct event *thread)
+{
+	struct bgp *bgp = EVENT_ARG(thread);
+
+	bgp->t_onstartup_advertise_delay = NULL;
+	bgp_advertise_delay_onstartup_end(bgp);
+}
+
+static void bgp_advertise_delay_onstartup_begin(struct bgp *bgp)
+{
+	frr_timestamp(3, bgp->advertise_delay_onstartup_start_time,
+		      sizeof(bgp->advertise_delay_onstartup_start_time));
+
+	event_add_timer(bm->master, bgp_advertise_delay_onstartup_timer, bgp,
+			bm->v_onstartup_advertise_delay,
+			&bgp->t_onstartup_advertise_delay);
+
+	if (bgp_debug_neighbor_events(NULL))
+		zlog_debug(
+			"advertise-delay-onstartup %us started for instance %s",
+			bm->v_onstartup_advertise_delay, bgp->name_pretty);
+}
+
+static void
+bgp_advertise_delay_onstartup_process_status_change(struct peer *peer)
+{
+	struct bgp *bgp = peer->bgp;
+
+	if (peer->connection->status != Established)
+		return;
+
+	if (bgp->t_onstartup_advertise_delay != NULL)
+		return;
+
+	bgp_advertise_delay_onstartup_begin(bgp);
+}
+
 /* Called after event occurred, this function change status and reset
    read/write and timer thread. */
 void bgp_fsm_change_status(struct peer_connection *connection,
@@ -1467,6 +1547,9 @@ void bgp_fsm_change_status(struct peer_connection *connection,
 	if (bgp_advertise_delay_configured(peer->bgp)
 	    && bgp_advertise_delay_applicable(peer))
 		bgp_advertise_delay_process_status_change(peer);
+
+	if (bgp_advertise_delay_onstartup_applicable(peer->bgp))
+		bgp_advertise_delay_onstartup_process_status_change(peer);
 
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("%s fd %d went from %s to %s for %s", peer->host, connection->fd,
@@ -2484,7 +2567,8 @@ bgp_establish(struct peer_connection *connection)
 	 * of read-only mode.
 	 */
 	if (!bgp_update_delay_active(peer->bgp)
-	    && !bgp_advertise_delay_active(peer)) {
+	    && !bgp_advertise_delay_active(peer)
+	    && !bgp_advertise_delay_onstartup_active(peer->bgp)) {
 		EVENT_OFF(peer->connection->t_routeadv);
 		BGP_TIMER_ON(peer->connection->t_routeadv, bgp_routeadv_timer,
 			     0);

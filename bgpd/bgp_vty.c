@@ -2597,6 +2597,12 @@ static int bgp_global_advertise_delay_config_vty(struct vty *vty,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	if (bm->v_onstartup_advertise_delay != 0) {
+		vty_out(vty,
+			"%%Failed: advertise-delay-onstartup is configured, mutually exclusive with advertise-delay\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
 	bm->v_advertise_delay = delay;
 
 	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp))
@@ -2637,6 +2643,54 @@ DEFPY (no_bgp_global_advertise_delay,
        "Delay in seconds\n")
 {
 	return bgp_global_advertise_delay_deconfig_vty(vty);
+}
+
+/* Advertise-delay-onstartup configuration */
+
+static int bgp_global_advertise_delay_onstartup_config_vty(struct vty *vty,
+							   uint16_t delay)
+{
+	if (bm->v_advertise_delay != BGP_ADVERTISE_DELAY_DEF) {
+		vty_out(vty,
+			"%%Failed: advertise-delay is configured, mutually exclusive with advertise-delay-onstartup\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	if (bm->v_update_delay != BGP_UPDATE_DELAY_DEFAULT) {
+		vty_out(vty,
+			"%%Failed: update-delay is configured, mutually exclusive with advertise-delay-onstartup\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	bm->v_onstartup_advertise_delay = delay;
+	return CMD_SUCCESS;
+}
+
+static int bgp_global_advertise_delay_onstartup_deconfig_vty(struct vty *vty)
+{
+	bm->v_onstartup_advertise_delay = 0;
+	return CMD_SUCCESS;
+}
+
+DEFPY (bgp_global_advertise_delay_onstartup,
+       bgp_global_advertise_delay_onstartup_cmd,
+       "bgp advertise-delay-onstartup (0-3600)$delay",
+       BGP_STR
+       "One-shot delay of outbound UPDATEs after first peer establishment\n"
+       "Delay in seconds\n")
+{
+	return bgp_global_advertise_delay_onstartup_config_vty(vty, delay);
+}
+
+DEFPY (no_bgp_global_advertise_delay_onstartup,
+       no_bgp_global_advertise_delay_onstartup_cmd,
+       "no bgp advertise-delay-onstartup [(0-3600)]",
+       NO_STR
+       BGP_STR
+       "One-shot delay of outbound UPDATEs after first peer establishment\n"
+       "Delay in seconds\n")
+{
+	return bgp_global_advertise_delay_onstartup_deconfig_vty(vty);
 }
 
 static int bgp_wpkt_quanta_config_vty(struct vty *vty, uint32_t quanta,
@@ -20327,6 +20381,10 @@ int bgp_config_write(struct vty *vty)
 		vty_out(vty, "bgp advertise-delay %d\n",
 			bm->v_advertise_delay);
 
+	if (bm->v_onstartup_advertise_delay != 0)
+		vty_out(vty, "bgp advertise-delay-onstartup %d\n",
+			bm->v_onstartup_advertise_delay);
+
 	if (bm->wait_for_fib)
 		vty_out(vty, "bgp suppress-fib-pending\n");
 
@@ -21386,6 +21444,9 @@ void bgp_vty_init(void)
 	install_element(CONFIG_NODE, &no_bgp_global_update_delay_cmd);
 	install_element(CONFIG_NODE, &bgp_global_advertise_delay_cmd);
 	install_element(CONFIG_NODE, &no_bgp_global_advertise_delay_cmd);
+	install_element(CONFIG_NODE, &bgp_global_advertise_delay_onstartup_cmd);
+	install_element(CONFIG_NODE,
+			&no_bgp_global_advertise_delay_onstartup_cmd);
 
 	/* global bgp graceful-shutdown command */
 	install_element(CONFIG_NODE, &bgp_graceful_shutdown_cmd);

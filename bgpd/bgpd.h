@@ -188,6 +188,9 @@ struct bgp_master {
 	/* global advertise-delay timer value (mutually exclusive with update-delay) */
 	uint16_t v_advertise_delay;
 
+	/* global advertise-delay-onstartup timer (one-shot, first peer established) */
+	uint16_t v_onstartup_advertise_delay;
+
 	uint32_t flags;
 #define BM_FLAG_GRACEFUL_SHUTDOWN        (1 << 0)
 #define BM_FLAG_SEND_EXTRA_DATA_TO_ZEBRA (1 << 1)
@@ -609,6 +612,12 @@ struct bgp {
 	/* advertise-delay per-peer state (timer driven from struct peer) */
 	uint16_t v_advertise_delay;
 #define BGP_ADVERTISE_DELAY_DEF 0
+
+	/* advertise-delay-onstartup: one-shot timer on first peer Established */
+	struct event *t_onstartup_advertise_delay;
+	uint8_t onstartup_advertise_delay_over;
+	char advertise_delay_onstartup_start_time[64];
+	char advertise_delay_onstartup_end_time[64];
 
 	/* Reference bandwidth for BGP link-bandwidth. Used when
 	 * the LB value has to be computed based on some other
