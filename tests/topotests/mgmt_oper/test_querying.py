@@ -62,25 +62,25 @@ def test_oper_simple(tgen):
         '/frr-interface:lib/interface[contains(name,"eth")]',
         #
         # Specific list entry after non-specific lists
-        '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+        '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
         'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
         'route/route-entry[protocol="connected"]',
         # crashes: All specific until the end, then walk
-        '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+        '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
         'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
         'route[prefix="1.1.1.0/24"]/route-entry[protocol="connected"]',
         # Does nothing: Root level query
         "//metric",
         # specific leaf after non-specific lists
-        '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+        '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
         'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
         "route/route-entry/metric",
         # All specific until the end generic.
-        '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+        '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
         'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
         'route[prefix="1.1.1.0/24"]/route-entry',
         # All specific until the penultimate generic with a specific leaf child.
-        '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+        '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
         'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/'
         'route[prefix="1.1.1.0/24"]/route-entry/metric',
         # All generic until the end (middle) specific with unspecified

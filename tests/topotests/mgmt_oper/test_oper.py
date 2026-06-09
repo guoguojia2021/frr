@@ -62,23 +62,23 @@ def test_oper(tgen):
         ("/frr-vrf:lib", "oper-results/result-lib.json"),
         ("/frr-vrf:lib/vrf", "oper-results/result-lib-vrf-nokey.json"),
         (
-            '/frr-vrf:lib/vrf[name="default"]',
+            '/frr-vrf:lib/vrf[name="Default"]',
             "oper-results/result-lib-vrf-default.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra',
             "oper-results/result-lib-vrf-zebra.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs',
             "oper-results/result-lib-vrf-zebra-ribs.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib',
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib',
             "oper-results/result-ribs-rib-nokeys.json",
         ),
         (
-            '/frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/'
+            '/frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/'
             'rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]',
             "oper-results/result-ribs-rib-ipv4-unicast.json",
         ),
@@ -104,13 +104,13 @@ scriptdir=~chopps/w/frr/tests/topotests/mgmt_oper
 resdir=${scriptdir}/oper-results
 vtysh -c 'show mgmt get-data /frr-vrf:lib'      > ${resdir}/result-lib.json
 vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf'  > ${resdir}/result-lib-vrf-nokey.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]'  > ${resdir}/result-lib-vrf-default.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]'  > ${resdir}/result-lib-vrf-default.json
 vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="red"]'      > ${resdir}/result-lib-vrf-red.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra'          > ${resdir}/result-lib-vrf-zebra.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs'     > ${resdir}/result-lib-vrf-zebra-ribs.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib' > ${resdir}/result-ribs-rib-nokeys.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]' > ${resdir}/result-ribs-rib-ipv4-unicast.json
-vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route' > ${resdir}/result-ribs-rib-route-nokey.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra'          > ${resdir}/result-lib-vrf-zebra.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs'     > ${resdir}/result-lib-vrf-zebra-ribs.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib' > ${resdir}/result-ribs-rib-nokeys.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]' > ${resdir}/result-ribs-rib-ipv4-unicast.json
+vtysh -c 'show mgmt get-data /frr-vrf:lib/vrf[name="Default"]/frr-zebra:zebra/ribs/rib[afi-safi-name="frr-routing:ipv4-unicast"][table-id="254"]/route' > ${resdir}/result-ribs-rib-route-nokey.json
 
 for f in ${resdir}/result-*; do
    sed -i -e 's/"uptime": ".*"/"uptime": "rubout"/;s/"id": [0-9][0-9]*/"id": "rubout"/' $f
