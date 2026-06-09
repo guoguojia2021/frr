@@ -1399,6 +1399,25 @@ static void bgp_advertise_delay_onstartup_end(struct bgp *bgp)
 		}
 	}
 
+	/* If an onstartup prefix-list was configured, re-announce routes
+	 * that were filtered during the delay.
+	 */
+	if (bm->onstartup_ipv4_plist_name || bm->onstartup_ipv6_plist_name) {
+		for (ALL_LIST_ELEMENTS_RO(bgp->peer, node, peer)) {
+			if (peer->connection->status == Established) {
+				afi_t afi;
+				safi_t safi;
+
+				FOREACH_AFI_SAFI (afi, safi) {
+					if (peer->afc_nego[afi][safi])
+						bgp_announce_route(peer, afi,
+								   safi,
+								   false);
+				}
+			}
+		}
+	}
+
 	if (bgp_debug_neighbor_events(NULL))
 		zlog_debug("advertise-delay-onstartup ended for instance %s",
 			   bgp->name_pretty);
@@ -2566,9 +2585,7 @@ bgp_establish(struct peer_connection *connection)
 	 * end
 	 * of read-only mode.
 	 */
-	if (!bgp_update_delay_active(peer->bgp)
-	    && !bgp_advertise_delay_active(peer)
-	    && !bgp_advertise_delay_onstartup_active(peer->bgp)) {
+	if (!bgp_update_delay_active(peer->bgp)) {
 		EVENT_OFF(peer->connection->t_routeadv);
 		BGP_TIMER_ON(peer->connection->t_routeadv, bgp_routeadv_timer,
 			     0);

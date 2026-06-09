@@ -214,6 +214,13 @@ static void conf_copy(struct peer *dst, struct peer *src, afi_t afi,
 	}
 
 	dstfilter->advmap.update_type = srcfilter->advmap.update_type;
+
+	if (srcfilter->advdelaymap.name) {
+		XFREE(MTYPE_BGP_FILTER_NAME, dstfilter->advdelaymap.name);
+		dstfilter->advdelaymap.name = XSTRDUP(
+			MTYPE_BGP_FILTER_NAME, srcfilter->advdelaymap.name);
+		dstfilter->advdelaymap.map = srcfilter->advdelaymap.map;
+	}
 }
 
 /**
@@ -240,6 +247,8 @@ static void conf_release(struct peer *src, afi_t afi, safi_t safi)
 	XFREE(MTYPE_BGP_FILTER_NAME, srcfilter->advmap.aname);
 
 	XFREE(MTYPE_BGP_FILTER_NAME, srcfilter->advmap.cname);
+
+	XFREE(MTYPE_BGP_FILTER_NAME, srcfilter->advdelaymap.name);
 
 	XFREE(MTYPE_BGP_PEER_HOST, src->host);
 
@@ -412,6 +421,12 @@ static unsigned int updgrp_hash_key_make(const void *p)
 
 	if (filter->advmap.update_type)
 		key = jhash_1word(filter->advmap.update_type, key);
+
+	if (filter->advdelaymap.name)
+		key = jhash_1word(jhash(filter->advdelaymap.name,
+					strlen(filter->advdelaymap.name),
+					SEED1),
+				  key);
 
 	if (peer->default_rmap[afi][safi].name)
 		key = jhash_1word(
@@ -655,6 +670,12 @@ static bool updgrp_hash_cmp(const void *p1, const void *p2)
 		return false;
 
 	if (fl1->advmap.update_type != fl2->advmap.update_type)
+		return false;
+
+	if ((fl1->advdelaymap.name && !fl2->advdelaymap.name)
+	    || (!fl1->advdelaymap.name && fl2->advdelaymap.name)
+	    || (fl1->advdelaymap.name && fl2->advdelaymap.name
+		&& strcmp(fl1->advdelaymap.name, fl2->advdelaymap.name)))
 		return false;
 
 	if ((pe1->default_rmap[afi][safi].name

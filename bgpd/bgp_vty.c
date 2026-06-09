@@ -19233,6 +19233,8 @@ static bool peergroup_filter_check(struct peer *peer, afi_t afi, safi_t safi,
 		return !!(filter->advmap.aname
 			  && ((filter->advmap.condition == direct)
 			      && filter->advmap.cname));
+	case PEER_FT_ADVERTISE_DELAY_MAP:
+		return !!(filter->advdelaymap.name);
 	default:
 		return false;
 	}

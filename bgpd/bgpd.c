@@ -7666,6 +7666,13 @@ static void peer_prefix_list_update(struct prefix_list *plist)
 			}
 		}
 	}
+
+	if (bm->onstartup_ipv4_plist_name)
+		bm->onstartup_ipv4_plist =
+			prefix_list_lookup(AFI_IP, bm->onstartup_ipv4_plist_name);
+	if (bm->onstartup_ipv6_plist_name)
+		bm->onstartup_ipv6_plist =
+			prefix_list_lookup(AFI_IP6, bm->onstartup_ipv6_plist_name);
 }
 
 int peer_aslist_set(struct peer *peer, afi_t afi, safi_t safi, int direct,

@@ -2518,24 +2518,31 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 		}
 
 	/* Advertise-delay-map: during advertise-delay, filter routes
-	 * not permitted by the delay-map.
+	 * not permitted by the delay-map.  Use the actual peer's
+	 * advertise_update_hold (the conf/template peer never has it set).
 	 */
-	if (peer->advertise_update_hold && ADVERTISE_DELAY_MAP(filter)) {
-		struct bgp_path_info adm_path = {0};
-		struct bgp_path_info_extra adm_extra = {0};
-		struct attr adm_attr = *piattr;
-		route_map_result_t adv_ret;
+	if (ADVERTISE_DELAY_MAP(filter)) {
+		struct peer *adm_peer = (SUBGRP_PCOUNT(subgrp) == 1)
+			? SUBGRP_PFIRST(subgrp)->peer : onlypeer;
 
-		prep_for_rmap_apply(&adm_path, &adm_extra, dest, pi, peer,
-				    NULL, &adm_attr);
-		adv_ret = route_map_apply(ADVERTISE_DELAY_MAP(filter), p,
-					  &adm_path);
-		if (adv_ret == RMAP_DENYMATCH) {
-			if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
-				zlog_debug(
-					"%pBP [Update:SEND] %pFX denied by advertise-delay-map",
-					peer, p);
-			return false;
+		if (adm_peer && adm_peer->advertise_update_hold) {
+			struct bgp_path_info adm_path = {0};
+			struct bgp_path_info_extra adm_extra = {0};
+			struct attr adm_attr = *piattr;
+			route_map_result_t adv_ret;
+
+			prep_for_rmap_apply(&adm_path, &adm_extra, dest, pi,
+					    peer, NULL, &adm_attr);
+			adv_ret = route_map_apply(ADVERTISE_DELAY_MAP(filter),
+						  p, &adm_path);
+			if (adv_ret == RMAP_DENYMATCH) {
+				if (bgp_debug_update(NULL, p,
+						     subgrp->update_group, 0))
+					zlog_debug(
+						"%pBP [Update:SEND] %pFX denied by advertise-delay-map",
+						peer, p);
+				return false;
+			}
 		}
 	}
 
