@@ -31,7 +31,14 @@ from lib.topolog import logger
 
 # Required to instantiate the topology builder class.
 
-pytestmark = [pytest.mark.bgpd]
+pytestmark = [
+    pytest.mark.bgpd,
+    pytest.mark.skip(
+        reason="[ali-feature-divergence] test relies on 'no bgp network import-check' "
+        "which is not used in AliBGP; nonconnected alone cannot fix the 50 "
+        "non-connected network statements without import-check bypass"
+    ),
+]
 
 #
 # Basic scenario for BGP-LU. Nodes are directly connected.
