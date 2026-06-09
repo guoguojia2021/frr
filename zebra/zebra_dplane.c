@@ -6302,7 +6302,10 @@ int dplane_show_provs_helper(struct vty *vty, bool detailed)
 			prov->dp_name, prov->dp_id, in, in_q, in_max, out,
 			out_q, out_max);
 
+		DPLANE_LOCK();
 		prov = dplane_prov_list_next(&zdplane_info.dg_providers, prov);
+		DPLANE_UNLOCK();
+
 	}
 
 	out = zebra_rib_dplane_results_count();

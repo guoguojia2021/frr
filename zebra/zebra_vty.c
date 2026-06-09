@@ -4804,4 +4804,6 @@ void zebra_vty_init(void)
 	install_element(CONFIG_NODE, &set_fib_count_cmd);
 	install_element(VIEW_NODE, &show_fib_route_statistics_cmd);
 	install_element(VIEW_NODE, &zebra_vrfdevname_cmd);
+	install_element(CONFIG_NODE, &zebra_track_route_cmd);
+	install_element(CONFIG_NODE, &no_zebra_track_route_cmd);
 }
