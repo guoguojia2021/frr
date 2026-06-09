@@ -2539,6 +2539,27 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 		}
 	}
 
+	/* Advertise-delay-onstartup prefix-list filter: during onstartup
+	 * delay, only permit prefixes matching the configured prefix-list.
+	 */
+	if (bgp_advertise_delay_onstartup_active(peer->bgp)
+	    && (bm->onstartup_ipv4_plist || bm->onstartup_ipv6_plist)) {
+		struct prefix_list *plist = NULL;
+
+		if (p->family == AF_INET)
+			plist = bm->onstartup_ipv4_plist;
+		else if (p->family == AF_INET6)
+			plist = bm->onstartup_ipv6_plist;
+
+		if (!plist || prefix_list_apply(plist, p) != PREFIX_PERMIT) {
+			if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
+				zlog_debug(
+					"%pBP [Update:SEND] %pFX denied by onstartup prefix-list",
+					peer, p);
+			return false;
+		}
+	}
+
 	/* Output filter check. */
 	if (bgp_output_filter(peer, p, piattr, afi, safi) == FILTER_DENY) {
 		if (bgp_debug_update(NULL, p, subgrp->update_group, 0))

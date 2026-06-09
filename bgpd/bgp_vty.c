@@ -2693,6 +2693,59 @@ DEFPY (no_bgp_global_advertise_delay_onstartup,
 	return bgp_global_advertise_delay_onstartup_deconfig_vty(vty);
 }
 
+DEFPY (bgp_global_advertise_delay_onstartup_filter,
+       bgp_global_advertise_delay_onstartup_filter_cmd,
+       "bgp advertise-delay-onstartup <prefix-list|ipv6-prefix-list> WORD$name",
+       BGP_STR
+       "One-shot delay of outbound UPDATEs after first peer establishment\n"
+       "IPv4 prefix-list for selective release during onstartup delay\n"
+       "IPv6 prefix-list for selective release during onstartup delay\n"
+       "Name of prefix-list\n")
+{
+	int idx = 2;
+	const char *type = argv[idx]->text;
+
+	if (strmatch(type, "prefix-list")) {
+		XFREE(MTYPE_BGP_FILTER_NAME, bm->onstartup_ipv4_plist_name);
+		bm->onstartup_ipv4_plist_name =
+			XSTRDUP(MTYPE_BGP_FILTER_NAME, name);
+		bm->onstartup_ipv4_plist = prefix_list_lookup(AFI_IP, name);
+	} else {
+		XFREE(MTYPE_BGP_FILTER_NAME, bm->onstartup_ipv6_plist_name);
+		bm->onstartup_ipv6_plist_name =
+			XSTRDUP(MTYPE_BGP_FILTER_NAME, name);
+		bm->onstartup_ipv6_plist = prefix_list_lookup(AFI_IP6, name);
+	}
+
+	return CMD_SUCCESS;
+}
+
+DEFPY (no_bgp_global_advertise_delay_onstartup_filter,
+       no_bgp_global_advertise_delay_onstartup_filter_cmd,
+       "no bgp advertise-delay-onstartup <prefix-list|ipv6-prefix-list> [WORD]",
+       NO_STR
+       BGP_STR
+       "One-shot delay of outbound UPDATEs after first peer establishment\n"
+       "IPv4 prefix-list for selective release during onstartup delay\n"
+       "IPv6 prefix-list for selective release during onstartup delay\n"
+       "Name of prefix-list\n")
+{
+	int idx = 3;
+	const char *type = argv[idx]->text;
+
+	if (strmatch(type, "prefix-list")) {
+		XFREE(MTYPE_BGP_FILTER_NAME, bm->onstartup_ipv4_plist_name);
+		bm->onstartup_ipv4_plist_name = NULL;
+		bm->onstartup_ipv4_plist = NULL;
+	} else {
+		XFREE(MTYPE_BGP_FILTER_NAME, bm->onstartup_ipv6_plist_name);
+		bm->onstartup_ipv6_plist_name = NULL;
+		bm->onstartup_ipv6_plist = NULL;
+	}
+
+	return CMD_SUCCESS;
+}
+
 static int bgp_wpkt_quanta_config_vty(struct vty *vty, uint32_t quanta,
 				      bool set)
 {
@@ -20385,6 +20438,15 @@ int bgp_config_write(struct vty *vty)
 		vty_out(vty, "bgp advertise-delay-onstartup %d\n",
 			bm->v_onstartup_advertise_delay);
 
+	if (bm->onstartup_ipv4_plist_name)
+		vty_out(vty, "bgp advertise-delay-onstartup prefix-list %s\n",
+			bm->onstartup_ipv4_plist_name);
+
+	if (bm->onstartup_ipv6_plist_name)
+		vty_out(vty,
+			"bgp advertise-delay-onstartup ipv6-prefix-list %s\n",
+			bm->onstartup_ipv6_plist_name);
+
 	if (bm->wait_for_fib)
 		vty_out(vty, "bgp suppress-fib-pending\n");
 
@@ -21447,6 +21509,10 @@ void bgp_vty_init(void)
 	install_element(CONFIG_NODE, &bgp_global_advertise_delay_onstartup_cmd);
 	install_element(CONFIG_NODE,
 			&no_bgp_global_advertise_delay_onstartup_cmd);
+	install_element(CONFIG_NODE,
+			&bgp_global_advertise_delay_onstartup_filter_cmd);
+	install_element(CONFIG_NODE,
+			&no_bgp_global_advertise_delay_onstartup_filter_cmd);
 
 	/* global bgp graceful-shutdown command */
 	install_element(CONFIG_NODE, &bgp_graceful_shutdown_cmd);

@@ -191,6 +191,12 @@ struct bgp_master {
 	/* global advertise-delay-onstartup timer (one-shot, first peer established) */
 	uint16_t v_onstartup_advertise_delay;
 
+	/* prefix-lists for selective release during onstartup delay */
+	char *onstartup_ipv4_plist_name;
+	struct prefix_list *onstartup_ipv4_plist;
+	char *onstartup_ipv6_plist_name;
+	struct prefix_list *onstartup_ipv6_plist;
+
 	uint32_t flags;
 #define BM_FLAG_GRACEFUL_SHUTDOWN        (1 << 0)
 #define BM_FLAG_SEND_EXTRA_DATA_TO_ZEBRA (1 << 1)
