@@ -3256,8 +3256,8 @@ int nexthop_active_update(struct route_node *rn, struct route_entry *re,
 		rn, re, curr_nhe->backup_info->nhe, true /*is_backup*/);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
-		zlog_debug("%s: re %p backup_active %u", __func__, re,
-			   backup_active);
+		zlog_debug("%s: re %p state %u curr_active %u curr_nhe %pNG", __func__, re, 
+					re->status, curr_active, curr_nhe);
 
 backups_done:
 
@@ -3499,7 +3499,7 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 			flog_err(
 				EC_ZEBRA_DP_INSTALL_FAIL,
 				"Failed to install Nexthop ID (%pNG) into the kernel",
-				nhe);
+				nhe_resolve);
 			break;
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			break;
@@ -3565,8 +3565,8 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			if (nhe)
 				flog_err(
 					EC_ZEBRA_DP_DELETE_FAIL,
-					"Failed to uninstall Nexthop ID (%u) Flags (0x%x) from the kernel",
-					id, nhe->flags);
+					"Failed to uninstall Nexthop ID (%pNG)from the kernel",
+					nhe);
 			else
 				flog_err(
 					EC_ZEBRA_DP_DELETE_FAIL,
@@ -3623,8 +3623,8 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			      !PROTO_OWNED(nhe)))
 				flog_err(
 					EC_ZEBRA_DP_INSTALL_FAIL,
-					"Failed to install Nexthop (%pNG) Flags (0x%x) into the kernel",
-					nhe, nhe->flags);
+					"Failed to install Nexthop (%pNG) into the kernel",
+					nhe);
 			break;
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
 			flog_err(EC_ZEBRA_DP_INVALID_RC,
@@ -4021,6 +4021,7 @@ unsigned long zebra_nhg_score_proto(int type)
 	return count;
 }
 
+// hcjxxx: todo
 printfrr_ext_autoreg_p("NG", printfrr_nhghe);
 static ssize_t printfrr_nhghe(struct fbuf *buf, struct printfrr_eargs *ea,
 			      const void *ptr)
