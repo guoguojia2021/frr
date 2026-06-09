@@ -72,8 +72,10 @@ unsigned long ip6_sent_fib_count = 0;
 unsigned long ip6_pending_fib_count = 0;
 bool fib_max_alarm_switch = true;
 bool fib_threshold_alarm_switch = true;
+struct event *t_rib_evaluate_nexthop_delay;
 #define ZEBRA_TABLE_FIB_THRESHOLD           0.8
 #define ZEBRA_TABLE_FIB_MAX_ALARM_RESUME    0.6
+#define RIB_EVALUATE_NEXTHOP_DELAY_TIME     5
 
 struct pend_list pending_list = {0};
 
@@ -808,6 +810,10 @@ void zebra_rib_evaluate_rn_nexthops(struct route_node *rn, uint32_t seq,
 	rib_dest_t *dest = rib_dest_from_rnode(rn);
 	struct rnh *rnh;
 
+	if (dest && CHECK_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT)) {
+		UNSET_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT);
+		zlog_warn("%pRN has been rejected by the kernel.", rn);
+	}
 	/*
 	 * We are storing the rnh's associated with
 	 * the tracked nexthop as a list of the rnh's
@@ -899,6 +905,10 @@ void zebra_rib_evaluate_rn_nexthops(struct route_node *rn, uint32_t seq,
 			if (rn)
 				dest = rib_dest_from_rnode(rn);
 			continue;
+		}
+		if (CHECK_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT)) {
+			UNSET_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT);
+			zlog_warn("%pRN has been rejected by the kernel.", rn);
 		}
 		/*
 		 * If we have any rnh's stored in the nht list
@@ -2362,6 +2372,62 @@ done:
 	return rn;
 }
 
+static void zebra_rib_evaluate_nexthop_delay(struct event *thread)
+{
+	struct route_table *ipv4_table = NULL;
+	struct route_table *ipv6_table = NULL;
+	struct route_node *rn;
+	rib_dest_t *dest;
+
+	/*onley support default vrf*/
+	ipv4_table = zebra_vrf_table(AFI_IP, SAFI_UNICAST, VRF_DEFAULT);
+	ipv6_table = zebra_vrf_table(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT);
+
+	zlog_warn("%s: route reject by kernel, neet to evaluate nexthop.", __func__);
+
+	if (ipv4_table) {
+		for (rn = route_top(ipv4_table); rn; rn = srcdest_route_next(rn)) {
+			dest = rib_dest_from_rnode(rn);
+			if (!dest)
+				continue;
+
+			if (!CHECK_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT))
+				continue;
+			zlog_warn("%s: rib ipv4 node %pRN.", __func__, rn);
+			zebra_rib_evaluate_rn_nexthops(rn, zebra_router_get_next_sequence(), false);
+			// if (re)
+			// 	UNSET_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL);
+			zebra_rib_evaluate_mpls(rn);
+		}
+	}
+	if (ipv6_table) {
+		for (rn = route_top(ipv6_table); rn; rn = srcdest_route_next(rn)) {
+			dest = rib_dest_from_rnode(rn);
+			if (!dest)
+				continue;
+			if (!CHECK_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT))
+				continue;
+			zlog_warn("%s: rib ipv4 node %pRN.", __func__, rn);
+			zebra_rib_evaluate_rn_nexthops(rn, zebra_router_get_next_sequence(), false);
+			// if (re)
+			// 	UNSET_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL);
+			zebra_rib_evaluate_mpls(rn);
+		}
+	}
+	t_rib_evaluate_nexthop_delay = NULL;
+}
+
+static void zebra_rib_evaluate_nexthop_timer(void)
+{
+	zlog_warn("%s: start timer to delay evaluate nexthop.", __func__);
+
+	EVENT_OFF(t_rib_evaluate_nexthop_delay);
+	event_add_timer(zrouter.master, zebra_rib_evaluate_nexthop_delay,
+			NULL,
+			RIB_EVALUATE_NEXTHOP_DELAY_TIME,
+			&t_rib_evaluate_nexthop_delay);
+	return;
+}
 
 
 /*
@@ -2381,6 +2447,7 @@ static void rib_process_result(struct zebra_dplane_ctx *ctx)
 	bool fib_changed = false;
 	struct rib_table_info *info;
 	bool rt_delete = false;
+	bool reject = false;
 
 	zvrf = zebra_vrf_lookup_by_id(dplane_ctx_get_vrf(ctx));
 	vrf = vrf_lookup_by_id(dplane_ctx_get_vrf(ctx));
@@ -2559,7 +2626,7 @@ static void rib_process_result(struct zebra_dplane_ctx *ctx)
 				zsend_route_notify_owner(
 					rn, re, ZAPI_ROUTE_FAIL_INSTALL,
 					info->afi, info->safi);
-
+			reject = true;
 			zlog_warn("%s(%u:%u):%pRN: Route install failed",
 				  VRF_LOGNAME(vrf), dplane_ctx_get_vrf(ctx),
 				  dplane_ctx_get_table(ctx), rn);
@@ -2587,7 +2654,7 @@ static void rib_process_result(struct zebra_dplane_ctx *ctx)
 				SET_FLAG(re->status, ROUTE_ENTRY_FAILED);
 			zsend_route_notify_owner_ctx(ctx,
 						     ZAPI_ROUTE_REMOVE_FAIL);
-
+			reject = true;
 			zlog_warn("%s(%u:%u):%pRN: Route Deletion failure",
 				  VRF_LOGNAME(vrf), dplane_ctx_get_vrf(ctx),
 				  dplane_ctx_get_table(ctx), rn);
@@ -2605,11 +2672,22 @@ static void rib_process_result(struct zebra_dplane_ctx *ctx)
 			zebra_rib_fixup_system(rn);
 	}
 
-	zebra_rib_evaluate_rn_nexthops(rn, seq, rt_delete);
-	if (re)
-		UNSET_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL);
+	if (reject) {
+		if (dest)
+			SET_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT);
+		if (re)
+			UNSET_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL);
+		zebra_rib_evaluate_nexthop_timer();
+	}
+	else {
+		zebra_rib_evaluate_rn_nexthops(rn, seq, rt_delete);
+		if (re)
+			UNSET_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL);
 
-	zebra_rib_evaluate_mpls(rn);
+		zebra_rib_evaluate_mpls(rn);
+	}
+
+
 done:
 
 	if (rn)
@@ -4622,10 +4700,12 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 		break;
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		inet_ntop(AF_INET, &nexthop->gate, nhname, INET6_ADDRSTRLEN);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		inet_ntop(AF_INET6, &nexthop->gate, nhname, INET6_ADDRSTRLEN);
 		break;
 	}
