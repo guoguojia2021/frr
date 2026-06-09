@@ -63,7 +63,7 @@ pytestmark = [pytest.mark.bgpd, pytest.mark.staticd]
 NETWORK = {"ipv4": "100.0.10.1/32", "ipv6": "1::1/128"}
 NEXT_HOP_IP_1 = {"ipv4": "10.0.2.1", "ipv6": "fd00:0:0:1::1"}
 NEXT_HOP_IP_2 = {"ipv4": "10.0.4.2", "ipv6": "fd00:0:0:3::2"}
-PREFERRED_NEXT_HOP = "link_local"
+PREFERRED_NEXT_HOP = "global"
 BGP_CONVERGENCE = False
 
 
@@ -146,6 +146,8 @@ def next_hop_per_address_family(
     intferface = topo["routers"][peer]["links"]["{}".format(dut)]["interface"]
     if addr_type == "ipv6" and "link_local" in preferred_next_hop:
         next_hop = get_frr_ipv6_linklocal(tgen, peer, intf=intferface)
+    elif addr_type == "ipv6":
+        next_hop = topo["routers"][peer]["links"][dut]["ipv6"].split("/")[0]
     else:
         next_hop = next_hop_dict[addr_type]
 
