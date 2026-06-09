@@ -436,7 +436,8 @@ static void static_fixup_vrf(struct vrf *vrf, struct route_table *stable,
 			continue;
 		frr_each(static_path_list, &si->path_list, pn) {
 			frr_each(static_nexthop_list, &pn->nexthop_list, nh) {
-				if (strcmp(vrf->name, nh->nh_vrfname) != 0)
+				if (strcmp(vrf->aliasName, nh->nh_vrfname) != 0
+				    && strcmp(vrf->name, nh->nh_vrfname) != 0)
 					continue;
 
 				nh->nh_vrf_id = vrf->vrf_id;
@@ -534,7 +535,8 @@ static void static_cleanup_vrf(struct vrf *vrf, struct route_table *stable,
 			continue;
 		frr_each(static_path_list, &si->path_list, pn) {
 			frr_each(static_nexthop_list, &pn->nexthop_list, nh) {
-				if (strcmp(vrf->name, nh->nh_vrfname) != 0)
+				if (strcmp(vrf->aliasName, nh->nh_vrfname) != 0
+				    && strcmp(vrf->name, nh->nh_vrfname) != 0)
 					continue;
 
 				static_uninstall_nexthop(nh);
