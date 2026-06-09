@@ -34,18 +34,17 @@
 #include "bgpd/bgp_mplsvpn.h"
 #include "bgpd/bgp_ecommunity.h"
 #include "bgpd/bgp_trace.h"
+#include "bgpd/bgp_conditional_adv.h"
 
 extern struct zclient *zclient;
 
-static void register_zebra_rnh(struct bgp_nexthop_cache *bnc);
-static void unregister_zebra_rnh(struct bgp_nexthop_cache *bnc);
 static int make_prefix(int afi, struct bgp_path_info *pi, struct prefix *p);
 static void bgp_nht_ifp_initial(struct event *thread);
 
 DEFINE_HOOK(bgp_nht_path_update, (struct bgp *bgp, struct bgp_path_info *pi, bool valid),
 	    (bgp, pi, valid));
 
-static int bgp_isvalid_nexthop(struct bgp_nexthop_cache *bnc)
+int bgp_isvalid_nexthop(struct bgp_nexthop_cache *bnc)
 {
 	return (bgp_zebra_num_connects() == 0
 		|| (bnc && CHECK_FLAG(bnc->flags, BGP_NEXTHOP_VALID)
@@ -795,6 +794,56 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 	evaluate_paths(bnc);
 }
 
+static void bgp_process_cond_nexthop_update(struct bgp_nexthop_cache *bnc,
+					    struct zapi_route *nhr)
+{
+	struct nexthop *nexthop;
+	struct nexthop *nhlist_head = NULL;
+	struct nexthop *nhlist_tail = NULL;
+	int i;
+
+	bnc->last_update = monotime(NULL);
+	bnc->change_flags = 0;
+
+	if (BGP_DEBUG(nht, NHT))
+		zlog_debug(
+			"%s(%u): Rcvd cond NH update %pFX(%u) - metric %d/%d #nhops %d/%d",
+			bnc->bgp->name_pretty, bnc->bgp->vrf_id,
+			&nhr->prefix, bnc->srte_color, nhr->metric,
+			bnc->metric, nhr->nexthop_num, bnc->nexthop_num);
+
+	if (nhr->nexthop_num != bnc->nexthop_num &&
+	    (nhr->nexthop_num == 0 || bnc->nexthop_num == 0))
+		bnc->change_flags |= BGP_NEXTHOP_CHANGED;
+
+	if (nhr->nexthop_num) {
+		bnc->flags |= BGP_NEXTHOP_VALID;
+		bnc->metric = nhr->metric;
+		bnc->nexthop_num = nhr->nexthop_num;
+
+		for (i = 0; i < nhr->nexthop_num; i++) {
+			nexthop = nexthop_from_zapi_nexthop(&nhr->nexthops[i]);
+
+			if (nhlist_tail) {
+				nhlist_tail->next = nexthop;
+				nhlist_tail = nexthop;
+			} else {
+				nhlist_tail = nexthop;
+				nhlist_head = nexthop;
+			}
+		}
+		bnc_nexthop_free(bnc);
+		bnc->nexthop = nhlist_head;
+	} else {
+		bnc->flags &= ~BGP_NEXTHOP_VALID;
+		bnc->nexthop_num = nhr->nexthop_num;
+		bnc_nexthop_free(bnc);
+		bnc->nexthop = NULL;
+	}
+
+	bgp_notify_condition_peer(bnc);
+}
+
 static void bgp_nht_ifp_table_handle(struct bgp *bgp,
 				     struct bgp_nexthop_cache_head *table,
 				     struct interface *ifp, bool up)
@@ -964,7 +1013,7 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 			struct zapi_route *nhr)
 {
 	struct bgp_nexthop_cache_head *tree = NULL;
-	struct bgp_nexthop_cache *bnc_nhc, *bnc_import;
+	struct bgp_nexthop_cache *bnc_nhc, *bnc_import, *bnc_cond;
 	struct bgp *bgp, *bgp_default;
 	struct bgp_path_info *pi;
 	struct bgp_dest *dest;
@@ -1023,6 +1072,11 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 		zlog_debug("parse nexthop update %pFX(%u)(%s): bnc info not found for import check",
 			   &nhr->prefix, nhr->srte_color,
 			   bgp->name_pretty);
+
+	tree = &bgp->condition_track_table[afi];
+	bnc_cond = bnc_find(tree, match, nhr->srte_color, 0);
+	if (bnc_cond && bnc_cond->srte_color == 0)
+		bgp_process_cond_nexthop_update(bnc_cond, nhr);
 
 	/*
 	 * HACK: if any BGP route is dependant on an SR-policy that doesn't
@@ -1238,7 +1292,7 @@ static void sendmsg_zebra_rnh(struct bgp_nexthop_cache *bnc, int command)
  * RETURNS:
  *   void.
  */
-static void register_zebra_rnh(struct bgp_nexthop_cache *bnc)
+void register_zebra_rnh(struct bgp_nexthop_cache *bnc)
 {
 	/* Check if we have already registered */
 	if (CHECK_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED))
@@ -1259,7 +1313,7 @@ static void register_zebra_rnh(struct bgp_nexthop_cache *bnc)
  * RETURNS:
  *   void.
  */
-static void unregister_zebra_rnh(struct bgp_nexthop_cache *bnc)
+void unregister_zebra_rnh(struct bgp_nexthop_cache *bnc)
 {
 	struct bgp_nexthop_cache *import;
 	struct bgp_nexthop_cache *nexthop;
@@ -1581,6 +1635,28 @@ void path_nh_map(struct bgp_path_info *path, struct bgp_nexthop_cache *bnc,
 	}
 }
 
+void peer_nh_map(struct peer *peer, struct bgp_nexthop_cache *bnc, afi_t afi,
+		 safi_t safi, bool make)
+{
+	struct bgp_filter *filter;
+
+	filter = &peer->filter[afi][safi];
+	if (filter->advmap.condition_nexthop) {
+		LIST_REMOVE(filter, nh_thread);
+		filter->advmap.condition_nexthop->peerfilters_count--;
+		filter->advmap.condition_nexthop = NULL;
+		filter->peer = NULL;
+	}
+	if (make) {
+		LIST_INSERT_HEAD(&(bnc->peer_filters), filter, nh_thread);
+		filter->advmap.condition_nexthop = bnc;
+		filter->advmap.condition_nexthop->peerfilters_count++;
+		filter->peer = peer;
+		filter->afi = afi;
+		filter->safi = safi;
+	}
+}
+
 /*
  * This function is called to register nexthops to zebra
  * as that we may have tried to install the nexthops
@@ -1607,15 +1683,14 @@ void bgp_nht_register_nexthops(struct bgp *bgp)
 		}
 	}
 
-	// XXX TODO
-	// for (afi_t afi = AFI_IP; afi < AFI_MAX; afi++) {
-	// 	struct bgp_nexthop_cache *bnc;
+	for (afi_t afi = AFI_IP; afi < AFI_MAX; afi++) {
+		struct bgp_nexthop_cache *bnc;
 
-	// 	frr_each (bgp_nexthop_cache, &bgp->condition_track_table[afi],
-	// 		  bnc) {
-	// 		register_zebra_rnh(bnc);
-	// 	}
-	// }
+		frr_each (bgp_nexthop_cache, &bgp->condition_track_table[afi],
+			  bnc) {
+			register_zebra_rnh(bnc);
+		}
+	}
 }
 
 void bgp_nht_reg_enhe_cap_intfs(struct peer *peer)

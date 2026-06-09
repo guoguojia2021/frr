@@ -61,6 +61,13 @@ extern void bgp_cleanup_nexthops(struct bgp *bgp);
  */
 extern void path_nh_map(struct bgp_path_info *path,
 			struct bgp_nexthop_cache *bnc, bool make);
+extern void peer_nh_map(struct peer *peer, struct bgp_nexthop_cache *bnc,
+			afi_t afi, safi_t safi, bool make);
+
+extern void register_zebra_rnh(struct bgp_nexthop_cache *bnc);
+extern void unregister_zebra_rnh(struct bgp_nexthop_cache *bnc);
+extern int bgp_isvalid_nexthop(struct bgp_nexthop_cache *bnc);
+
 /*
  * When we actually have the connection to
  * the zebra daemon, we need to reregister

@@ -46,6 +46,20 @@ extern int peer_advertise_map_unset(struct peer *peer, afi_t afi, safi_t safi,
 				    const char *condition_name,
 				    struct route_map *condition_map,
 				    bool condition);
+
+extern void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
+				       safi_t safi, struct bgp_table *table,
+				       struct route_map *rmap,
+				       enum update_type update_type);
+
+extern void bgp_trackroute_adv_enable(struct peer *peer, afi_t afi,
+				       safi_t safi,
+				       struct bgp_filter *filter);
+extern void bgp_trackroute_adv_disable(struct peer *peer, afi_t afi,
+					safi_t safi,
+					struct bgp_filter *filter);
+extern void bgp_notify_condition_peer(struct bgp_nexthop_cache *bnc);
+
 #ifdef __cplusplus
 }
 #endif

@@ -11,6 +11,8 @@
 #include "prefix.h"
 #include "bgp_table.h"
 
+struct bgp_filter;
+
 #define NEXTHOP_FAMILY(nexthop_len)                                            \
 	(((nexthop_len) == 4 || (nexthop_len) == 12                            \
 		  ? AF_INET                                                    \
@@ -83,6 +85,7 @@ struct bgp_nexthop_cache {
  *                | INCOMPLETE = 0 | INCOMPLETE = 0
  */
 #define BGP_NEXTHOP_EVPN_INCOMPLETE (1 << 8)
+#define BGP_CONDITION_TRACK_ROUTE   (1 << 9)
 
 	uint32_t srte_color;
 
@@ -94,6 +97,10 @@ struct bgp_nexthop_cache {
 	void *nht_info; /* In BGP, peer session */
 	LIST_HEAD(path_list, bgp_path_info) paths;
 	unsigned int path_count;
+
+	LIST_HEAD(filter_list, bgp_filter) peer_filters;
+	unsigned int peerfilters_count;
+
 	struct bgp *bgp;
 };
 

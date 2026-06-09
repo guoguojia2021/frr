@@ -9,6 +9,7 @@
 
 #include "bgpd/bgp_conditional_adv.h"
 #include "bgpd/bgp_vty.h"
+#include "bgpd/bgp_nht.h"
 
 static route_map_result_t
 bgp_check_rmap_prefixes_in_bgp_table(struct bgp_table *table,
@@ -55,10 +56,10 @@ bgp_check_rmap_prefixes_in_bgp_table(struct bgp_table *table,
 	return ret;
 }
 
-static void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
-				       safi_t safi, struct bgp_table *table,
-				       struct route_map *rmap,
-				       enum update_type update_type)
+void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
+				safi_t safi, struct bgp_table *table,
+				struct route_map *rmap,
+				enum update_type update_type)
 {
 	bool addpath_capable;
 	struct bgp_dest *dest;
@@ -519,6 +520,251 @@ int peer_advertise_map_unset(struct peer *peer, afi_t afi, safi_t safi,
 		bgp_cond_adv_debug("%s: Send normal update to %s for %s ",
 				   __func__, member->host,
 				   get_afi_safi_str(afi, safi, false));
+	}
+
+	return 0;
+}
+
+void bgp_trackroute_adv_enable(struct peer *peer, afi_t afi, safi_t safi,
+			       struct bgp_filter *filter)
+{
+	struct bgp *bgp = peer->bgp;
+	struct bgp_nexthop_cache_head *tree = NULL;
+	struct bgp_nexthop_cache *bnc = NULL;
+
+	assert(bgp);
+
+	peer->advmap_config_change[afi][safi] = true;
+
+	tree = &bgp->condition_track_table[afi];
+	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0);
+	if (!bnc) {
+		bnc = bnc_new(tree, &filter->advmap.condition_route, 0, 0);
+		bnc->bgp = bgp;
+		bnc->afi = afi;
+		bnc->ifindex_ipv6_ll = 0;
+
+		if (BGP_DEBUG(nht, NHT))
+			zlog_debug("Allocated bnc %pFX(%u)(%s) peer %s --track route",
+				   &bnc->prefix, bnc->srte_color,
+				   bnc->bgp->name_pretty, peer->host);
+	} else {
+		if (BGP_DEBUG(nht, NHT))
+			zlog_debug("Found existing bnc %pFX(%s) flags 0x%x #peers %d peer %s ---track route",
+				   &bnc->prefix, bnc->bgp->name_pretty,
+				   bnc->flags, bnc->peerfilters_count,
+				   peer->host);
+	}
+	SET_FLAG(bnc->flags, BGP_CONDITION_TRACK_ROUTE);
+	SET_FLAG(bnc->flags, BGP_STATIC_ROUTE_EXACT_MATCH);
+
+	if (!CHECK_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED))
+		register_zebra_rnh(bnc);
+
+	if (filter->advmap.condition_nexthop != bnc)
+		peer_nh_map(peer, bnc, afi, safi, true);
+
+	if (CHECK_FLAG(bnc->flags, BGP_NEXTHOP_VALID))
+		filter->advmap.update_type = UPDATE_TYPE_ADVERTISE;
+	else
+		filter->advmap.update_type = UPDATE_TYPE_WITHDRAW;
+}
+
+void bgp_trackroute_adv_disable(struct peer *peer, afi_t afi, safi_t safi,
+				struct bgp_filter *filter)
+{
+	struct bgp *bgp = peer->bgp;
+	struct bgp_nexthop_cache_head *tree = NULL;
+	struct bgp_nexthop_cache *bnc = NULL;
+
+	assert(bgp);
+
+	peer->advmap_config_change[afi][safi] = true;
+
+	tree = &bgp->condition_track_table[afi];
+	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0);
+	if (!bnc)
+		return;
+
+	peer_nh_map(peer, bnc, afi, safi, false);
+
+	if (LIST_EMPTY(&(bnc->peer_filters))) {
+		if (!bnc_existing_for_prefix(bnc))
+			unregister_zebra_rnh(bnc);
+		bnc_free(bnc);
+	}
+}
+
+void bgp_notify_condition_peer(struct bgp_nexthop_cache *bnc)
+{
+	afi_t afi;
+	safi_t safi;
+	struct bgp_filter *filter = NULL;
+	struct peer *peer = NULL;
+	struct peer_af *paf = NULL;
+	bool bnc_is_valid_nexthop = false;
+	struct bgp_table *table = NULL;
+	struct bgp *bgp = NULL;
+	struct update_subgroup *subgrp = NULL;
+
+	LIST_FOREACH(filter, &(bnc->peer_filters), nh_thread) {
+		afi = filter->afi;
+		safi = filter->safi;
+		peer = filter->peer;
+		bgp = peer->bgp;
+
+		bnc_is_valid_nexthop = bgp_isvalid_nexthop(bnc) ? true : false;
+
+		if (bnc_is_valid_nexthop)
+			filter->advmap.update_type = UPDATE_TYPE_ADVERTISE;
+		else
+			filter->advmap.update_type = UPDATE_TYPE_WITHDRAW;
+
+		if (!peer_established(peer->connection))
+			continue;
+
+		paf = peer_af_find(peer, afi, safi);
+		if (paf && (SUBGRP_PEER(PAF_SUBGRP(paf))
+				    ->filter[afi][safi]
+				    .advmap.update_type !=
+			    filter->advmap.update_type))
+			update_group_adjust_peer(paf);
+
+		if (paf) {
+			update_subgroup_split_peer(paf, NULL);
+			subgrp = paf->subgroup;
+			if (subgrp && subgrp->update_group)
+				subgroup_announce_table(paf->subgroup, NULL);
+		}
+
+		table = bgp->rib[afi][safi];
+		if (!table)
+			continue;
+
+		bgp_conditional_adv_routes(peer, afi, safi, table,
+					   filter->advmap.amap,
+					   filter->advmap.update_type);
+	}
+
+	RESET_FLAG(bnc->change_flags);
+}
+
+static void peer_advertise_map_trackroute_update(struct peer *peer, afi_t afi,
+						 safi_t safi,
+						 const char *amap_name,
+						 struct route_map *amap,
+						 const char *croute, bool set)
+{
+	struct bgp_filter *filter;
+	int ret;
+
+	filter = &peer->filter[afi][safi];
+
+	/* Removed advertise-map configuration */
+	if (!set && filter->advmap.aname) {
+		bgp_trackroute_adv_disable(peer, afi, safi, filter);
+		route_map_counter_decrement(filter->advmap.amap);
+		XFREE(MTYPE_BGP_FILTER_NAME, filter->advmap.aname);
+		XFREE(MTYPE_BGP_FILTER_NAME, filter->advmap.cname);
+		memset(&filter->advmap, 0, sizeof(filter->advmap));
+		peer_on_policy_change(peer, afi, safi, 1);
+		return;
+	}
+
+	/* Update filter data with newly configured values. */
+	filter->advmap.aname = XSTRDUP(MTYPE_BGP_FILTER_NAME, amap_name);
+	filter->advmap.cname = XSTRDUP(MTYPE_BGP_FILTER_NAME, croute);
+	filter->advmap.amap = amap;
+	ret = str2prefix(croute, &filter->advmap.condition_route);
+	if (ret <= 0)
+		return;
+
+	filter->advmap.condition = true;
+	route_map_counter_increment(filter->advmap.amap);
+	peer->advmap_config_change[afi][safi] = true;
+
+	filter->advmap.update_type = UPDATE_TYPE_WITHDRAW;
+	bgp_trackroute_adv_enable(peer, afi, safi, filter);
+	peer_on_policy_change(peer, afi, safi, 1);
+}
+
+int peer_advertise_map_set_trackroute(struct peer *peer, afi_t afi, safi_t safi,
+				      const char *advertise_name,
+				      struct route_map *advertise_map,
+				      const char *condition_route)
+{
+	struct peer *member;
+	struct listnode *node, *nnode;
+
+	/* Set configuration on peer. */
+	peer_advertise_map_trackroute_update(peer, afi, safi, advertise_name,
+					     advertise_map, condition_route,
+					     true);
+
+	/* Check if handling a regular peer & Skip peer-group mechanics. */
+	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
+		SET_FLAG(peer->filter_override[afi][safi][RMAP_OUT],
+			 PEER_FT_ADVERTISE_MAP);
+		return 0;
+	}
+
+	for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode, member)) {
+		if (CHECK_FLAG(member->filter_override[afi][safi][RMAP_OUT],
+			       PEER_FT_ADVERTISE_MAP))
+			continue;
+
+		peer_advertise_map_trackroute_update(member, afi, safi,
+						     advertise_name,
+						     advertise_map,
+						     condition_route, true);
+	}
+
+	return 0;
+}
+
+int peer_advertise_map_unset_trackroute(struct peer *peer, afi_t afi,
+					safi_t safi,
+					const char *advertise_name,
+					struct route_map *advertise_map,
+					const char *condition_route)
+{
+	struct peer *member;
+	struct listnode *node, *nnode;
+
+	if (!peer->filter[afi][safi].advmap.aname)
+		return 0;
+
+	UNSET_FLAG(peer->filter_override[afi][safi][RMAP_OUT],
+		   PEER_FT_ADVERTISE_MAP);
+
+	if (peer_group_active(peer)) {
+		PEER_STR_ATTR_INHERIT(peer, peer->group,
+				      filter[afi][safi].advmap.aname,
+				      MTYPE_BGP_FILTER_NAME);
+		PEER_ATTR_INHERIT(peer, peer->group,
+				  filter[afi][safi].advmap.amap);
+	} else {
+		peer_advertise_map_trackroute_update(peer, afi, safi,
+						     advertise_name,
+						     advertise_map,
+						     condition_route, false);
+	}
+
+	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
+		peer_on_policy_change(peer, afi, safi, 1);
+		return 0;
+	}
+
+	for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode, member)) {
+		if (CHECK_FLAG(member->filter_override[afi][safi][RMAP_OUT],
+			       PEER_FT_ADVERTISE_MAP))
+			continue;
+
+		peer_advertise_map_trackroute_update(member, afi, safi,
+						     advertise_name,
+						     advertise_map,
+						     condition_route, false);
+		peer_on_policy_change(member, afi, safi, 1);
 	}
 
 	return 0;
