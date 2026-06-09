@@ -1422,6 +1422,9 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 			break;
 		}
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 
 	if (display_vrfid)
@@ -1459,6 +1462,8 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 

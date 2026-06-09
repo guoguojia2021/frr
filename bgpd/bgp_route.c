@@ -9850,6 +9850,9 @@ void bgp_redistribute_add(struct bgp *bgp, struct prefix *p,
 		}
 		attr.bh_type = bhtype;
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 	attr.nh_type = nhtype;
 	attr.nh_ifindex = ifindex;

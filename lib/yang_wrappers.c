@@ -1104,6 +1104,12 @@ const char *yang_nexthop_type2str(uint32_t ntype)
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return "blackhole";
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		return "ip4-segmentlist";
+		break;
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		return "ip6-segmentlist";
+		break;
 	default:
 		return "unknown";
 		break;

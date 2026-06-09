@@ -175,6 +175,9 @@ static struct nexthop *nhg_nh_find(const struct nexthop_group *nhg,
 			if (nexthop->bh_type != nh->bh_type)
 				continue;
 			break;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 
 		return nexthop;
@@ -1033,6 +1036,9 @@ void nexthop_group_write_nexthop_simple(struct vty *vty,
 	case NEXTHOP_TYPE_BLACKHOLE:
 		vty_out(vty, "%s", "drop");
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 }
 
@@ -1097,6 +1103,9 @@ void nexthop_group_json_nexthop(json_object *j, const struct nexthop *nh)
 				       ifindex2ifname(nh->ifindex, nh->vrf_id));
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 
@@ -1289,6 +1298,9 @@ void nexthop_group_interface_state_change(struct interface *ifp,
 				case NEXTHOP_TYPE_IPV4_IFINDEX:
 				case NEXTHOP_TYPE_IPV6_IFINDEX:
 					break;
+				case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+				case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+					break;
 				}
 				nh = nexthop_exists(&nhgc->nhg, &nhop);
 
@@ -1319,6 +1331,9 @@ void nexthop_group_interface_state_change(struct interface *ifp,
 				case NEXTHOP_TYPE_IFINDEX:
 				case NEXTHOP_TYPE_IPV4_IFINDEX:
 				case NEXTHOP_TYPE_IPV6_IFINDEX:
+					break;
+				case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+				case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 					break;
 				}
 

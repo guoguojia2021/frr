@@ -306,6 +306,9 @@ static int zclient_read_nexthop(struct pim_instance *pim,
 				"%s: found non-ifindex nexthop type=%d for address %pPAs(%s)",
 				__func__, nexthop_type, &addr, pim->vrf->name);
 			break;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 	}
 

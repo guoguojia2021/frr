@@ -158,6 +158,9 @@ static bool pbr_nh_hash_equal(const void *arg1, const void *arg2)
 			       &pbrnc2->nexthop.gate.ipv6, 16);
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return pbrnc1->nexthop.bh_type == pbrnc2->nexthop.bh_type;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 
 	/*
@@ -401,6 +404,9 @@ static afi_t pbr_nht_which_afi(struct nexthop_group nhg,
 		case NEXTHOP_TYPE_IFINDEX:
 		case NEXTHOP_TYPE_BLACKHOLE:
 			return AFI_MAX;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 	}
 
@@ -424,6 +430,9 @@ static afi_t pbr_nht_which_afi(struct nexthop_group nhg,
 			break;
 		case NEXTHOP_TYPE_BLACKHOLE:
 			bh = true;
+			break;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			break;
 		}
 	}
@@ -537,6 +546,9 @@ void pbr_nht_set_seq_nhg_data(struct pbr_map_sequence *pbrms,
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 }
@@ -805,6 +817,9 @@ pbr_nht_individual_nexthop_gw_update(struct pbr_nexthop_cache *pnhc,
 			if (pnhc->nexthop.ifindex == pnhi->ifp->ifindex)
 				is_valid = if_is_up(pnhi->ifp);
 			goto done;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			goto done;
 		}
 
 		goto done;
@@ -906,6 +921,9 @@ static void pbr_nht_individual_nexthop_update(struct pbr_nexthop_cache *pnhc,
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		pnhc->valid = true;
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 }

@@ -576,6 +576,9 @@ ldp_zebra_read_route(ZAPI_CALLBACK_ARGS)
 			break;
 		case NEXTHOP_TYPE_BLACKHOLE:
 			continue;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 
 		debug_zebra_in("route %s %s/%d nexthop %s ifindex %u (%s)",

@@ -872,6 +872,9 @@ bool pim_nht_bsr_rpf_check(struct pim_instance *pim, pim_addr bsr_addr,
 
 			case NEXTHOP_TYPE_BLACKHOLE:
 				continue;
+			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+				continue;
 			}
 
 			ifp = if_lookup_by_index(nh->ifindex, pim->vrf->vrf_id);
@@ -1592,6 +1595,9 @@ void pim_nexthop_update(struct vrf *vrf, struct prefix *match, struct zapi_route
 		case NEXTHOP_TYPE_IPV4_IFINDEX:
 		case NEXTHOP_TYPE_BLACKHOLE:
 			/* nothing to do for the other nexthop types */
+			break;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			break;
 		}
 

@@ -378,10 +378,12 @@ void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
 			break;
 		case NEXTHOP_TYPE_IPV4_IFINDEX:
 		case NEXTHOP_TYPE_IPV4:
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 			nhe->afi = AFI_IP;
 			break;
 		case NEXTHOP_TYPE_IPV6_IFINDEX:
 		case NEXTHOP_TYPE_IPV6:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			nhe->afi = AFI_IP6;
 			break;
 		}
@@ -914,10 +916,12 @@ static bool zebra_nhg_find(struct nhg_hash_entry **nhe, uint32_t id,
 			break;
 		case (NEXTHOP_TYPE_IPV4_IFINDEX):
 		case (NEXTHOP_TYPE_IPV4):
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 			lookup.afi = AFI_IP;
 			break;
 		case (NEXTHOP_TYPE_IPV6_IFINDEX):
 		case (NEXTHOP_TYPE_IPV6):
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			lookup.afi = AFI_IP6;
 			break;
 		}
@@ -1895,6 +1899,9 @@ static struct nexthop *nexthop_set_resolved(afi_t afi,
 		resolved_hop->type = NEXTHOP_TYPE_BLACKHOLE;
 		resolved_hop->bh_type = newhop->bh_type;
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		return NULL;
 	}
 
 	if (CHECK_FLAG(newhop->flags, NEXTHOP_FLAG_ONLINK))
@@ -2005,6 +2012,9 @@ static bool nexthop_valid_resolve(const struct nexthop *nexthop,
 	case NEXTHOP_TYPE_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		return false;
 	}
 
 	return true;
@@ -2310,6 +2320,9 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return 1;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		return 0;
 	}
 
 	/*
@@ -2757,6 +2770,26 @@ static unsigned nexthop_active_check(struct route_node *rn,
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		SET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		family = AFI_IP;
+		// hcjxxx: srv6 todo
+		// if (nexthop_seg_active(nexthop, nhe))
+		// 	SET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		// else {
+		// 	UNSET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		// 	nexthop->inactive_reason += 500;
+		// }
+		break;
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		family = AFI_IP6;
+		// hcjxxx: srv6 todo
+		// if (nexthop_seg_active(nexthop, nhe))
+		// 	SET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		// else {
+		// 	UNSET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		// 	nexthop->inactive_reason += 600;
+		// }
 		break;
 	default:
 		break;
@@ -3256,6 +3289,10 @@ int nexthop_active_update(struct route_node *rn, struct route_entry *re,
 		rn, re, curr_nhe->backup_info->nhe, true /*is_backup*/);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+		zlog_debug("%s: re %p backup_active %u", __func__, re,
+			   backup_active);
+
+	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: re %p state %u curr_active %u curr_nhe %pNG", __func__, re, 
 					re->status, curr_active, curr_nhe);
 
@@ -3499,7 +3536,7 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 			flog_err(
 				EC_ZEBRA_DP_INSTALL_FAIL,
 				"Failed to install Nexthop ID (%pNG) into the kernel",
-				nhe_resolve);
+				nhe);
 			break;
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			break;

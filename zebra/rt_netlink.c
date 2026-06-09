@@ -3153,8 +3153,19 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 						 IPV4_MAX_BYTELEN))
 					return 0;
 				break;
+			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+				req->nhm.nh_family = AF_INET6;
+				// hcjxxx srv6:todo
+				// ipv4_to_ipv4_mapped_ipv6(&ipv6,
+				// 	nh->gate.ipv4);
+				// if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
+				// 		 &ipv6,
+				// 		 IPV6_MAX_BYTELEN))
+				// 	return 0;
+				break;
 			case NEXTHOP_TYPE_IPV6:
 			case NEXTHOP_TYPE_IPV6_IFINDEX:
+			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 				if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
 						 &nh->gate.ipv6,
 						 IPV6_MAX_BYTELEN))

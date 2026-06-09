@@ -806,6 +806,9 @@ static int nhlfe_nexthop_active(struct zebra_nhlfe *nhlfe)
 
 	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 
 	return CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
@@ -1251,6 +1254,9 @@ static char *nhlfe2str(const struct zebra_nhlfe *nhlfe, char *buf, int size)
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 
 	return buf;
@@ -1292,6 +1298,9 @@ static int nhlfe_nhop_match(struct zebra_nhlfe *nhlfe,
 		cmp = !(nhop->ifindex == ifindex);
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 
@@ -1370,6 +1379,9 @@ nhlfe_alloc(struct zebra_lsp *lsp, enum lsp_types_t lsp_type,
 		nexthop_free(nexthop);
 		XFREE(MTYPE_NHLFE, nhlfe);
 		return NULL;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 	nhlfe->nexthop = nexthop;
 
@@ -1613,6 +1625,9 @@ static json_object *nhlfe_json(struct zebra_nhlfe *nhlfe)
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+		break;
 	}
 
 	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_HAS_BACKUP)) {
@@ -1679,6 +1694,9 @@ static void nhlfe_print(struct zebra_nhlfe *nhlfe, struct vty *vty,
 					       nexthop->vrf_id));
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 	vty_out(vty, "%s",
@@ -2906,6 +2924,9 @@ static bool ftn_update_znh(bool add_p, enum lsp_types_t type,
 		case NEXTHOP_TYPE_BLACKHOLE:
 			/* Not valid */
 			continue;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 
 		if (found)
@@ -3833,6 +3854,9 @@ void zebra_mpls_print_lsp_table(struct vty *vty, struct zebra_vrf *zvrf,
 					break;
 				case NEXTHOP_TYPE_BLACKHOLE:
 					break;
+				case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+				case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+					break;
 				}
 
 				if (nexthop->type != NEXTHOP_TYPE_IFINDEX &&
@@ -3898,6 +3922,9 @@ static char *nhlfe_config_str(const struct zebra_nhlfe *nhlfe, char *buf,
 				size);
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
+		break;
+	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 

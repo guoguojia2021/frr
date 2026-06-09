@@ -186,6 +186,10 @@ static int kernel_rtm(int cmd, const struct prefix *p,
 				gate = true;
 			} break;
 			}
+			break;
+		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+			break;
 		}
 
 		switch (p->family) {

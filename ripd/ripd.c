@@ -3106,6 +3106,9 @@ DEFUN (show_ip_rip,
 				vty_out(vty, "V6 Address Hidden    %2d ",
 					rinfo->metric);
 				break;
+			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
+			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+				break;
 			}
 
 			/* Route which exist in kernel routing table. */
