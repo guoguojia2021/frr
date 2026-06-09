@@ -584,6 +584,9 @@ typedef enum {
 #define UNSUPPRESS_MAP_NAME(F)  ((F)->usmap.name)
 #define UNSUPPRESS_MAP(F)       ((F)->usmap.map)
 
+#define ADVERTISE_DELAY_MAP_NAME(F) ((F)->advdelaymap.name)
+#define ADVERTISE_DELAY_MAP(F)      ((F)->advdelaymap.map)
+
 #define ADVERTISE_MAP_NAME(F)	((F)->advmap.aname)
 #define ADVERTISE_MAP(F)	((F)->advmap.amap)
 

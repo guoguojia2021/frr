@@ -472,8 +472,21 @@ void bgp_generate_updgrp_packets(struct event *thread)
 	    || bgp_update_delay_active(peer->bgp))
 		return;
 
-	if (peer->advertise_update_hold)
-		return;
+	if (peer->advertise_update_hold) {
+		bool has_advdelaymap = false;
+		afi_t afi_chk;
+		safi_t safi_chk;
+
+		FOREACH_AFI_SAFI (afi_chk, safi_chk) {
+			if (ADVERTISE_DELAY_MAP(
+				    &peer->filter[afi_chk][safi_chk])) {
+				has_advdelaymap = true;
+				break;
+			}
+		}
+		if (!has_advdelaymap)
+			return;
+	}
 
 	if (peer->connection->t_routeadv)
 		return;

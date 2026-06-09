@@ -1314,6 +1314,21 @@ void bgp_advertise_delay_end(struct peer *peer)
 
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("advertise-delay ended for peer %s", peer->host);
+
+	/* Re-announce routes for AFs that had an advdelaymap configured,
+	 * since some routes were selectively held during the delay.
+	 */
+	if (peer->connection->status == Established) {
+		afi_t afi;
+		safi_t safi;
+
+		FOREACH_AFI_SAFI (afi, safi) {
+			if (peer->afc_nego[afi][safi]
+			    && ADVERTISE_DELAY_MAP(
+				       &peer->filter[afi][safi]))
+				bgp_announce_route(peer, afi, safi, false);
+		}
+	}
 }
 
 static void bgp_advertise_delay_timer(struct event *thread)

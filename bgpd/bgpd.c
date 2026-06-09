@@ -8310,6 +8310,74 @@ int peer_unsuppress_map_unset(struct peer *peer, afi_t afi, safi_t safi)
 	return 0;
 }
 
+int peer_advertise_delay_map_set(struct peer *peer, afi_t afi, safi_t safi,
+				const char *name, struct route_map *route_map)
+{
+	struct peer *member;
+	struct listnode *node, *nnode;
+	struct bgp_filter *filter;
+
+	filter = &peer->filter[afi][safi];
+
+	XFREE(MTYPE_BGP_FILTER_NAME, filter->advdelaymap.name);
+	route_map_counter_decrement(filter->advdelaymap.map);
+
+	filter->advdelaymap.name = XSTRDUP(MTYPE_BGP_FILTER_NAME, name);
+	filter->advdelaymap.map = route_map;
+	route_map_counter_increment(route_map);
+
+	SET_FLAG(peer->filter_override[afi][safi][FILTER_OUT],
+		 PEER_FT_ADVERTISE_DELAY_MAP);
+
+	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
+		return 0;
+
+	for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode, member)) {
+		filter = &member->filter[afi][safi];
+
+		XFREE(MTYPE_BGP_FILTER_NAME, filter->advdelaymap.name);
+		route_map_counter_decrement(filter->advdelaymap.map);
+
+		filter->advdelaymap.name =
+			XSTRDUP(MTYPE_BGP_FILTER_NAME, name);
+		filter->advdelaymap.map = route_map;
+		route_map_counter_increment(route_map);
+	}
+
+	return 0;
+}
+
+int peer_advertise_delay_map_unset(struct peer *peer, afi_t afi, safi_t safi)
+{
+	struct peer *member;
+	struct listnode *node, *nnode;
+	struct bgp_filter *filter;
+
+	filter = &peer->filter[afi][safi];
+
+	XFREE(MTYPE_BGP_FILTER_NAME, filter->advdelaymap.name);
+	route_map_counter_decrement(filter->advdelaymap.map);
+	filter->advdelaymap.name = NULL;
+	filter->advdelaymap.map = NULL;
+
+	UNSET_FLAG(peer->filter_override[afi][safi][FILTER_OUT],
+		   PEER_FT_ADVERTISE_DELAY_MAP);
+
+	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
+		return 0;
+
+	for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode, member)) {
+		filter = &member->filter[afi][safi];
+
+		XFREE(MTYPE_BGP_FILTER_NAME, filter->advdelaymap.name);
+		route_map_counter_decrement(filter->advdelaymap.map);
+		filter->advdelaymap.name = NULL;
+		filter->advdelaymap.map = NULL;
+	}
+
+	return 0;
+}
+
 static bool peer_maximum_prefix_clear_overflow(struct peer *peer)
 {
 	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_PREFIX_OVERFLOW))

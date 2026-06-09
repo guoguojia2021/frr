@@ -2517,6 +2517,28 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 			return false;
 		}
 
+	/* Advertise-delay-map: during advertise-delay, filter routes
+	 * not permitted by the delay-map.
+	 */
+	if (peer->advertise_update_hold && ADVERTISE_DELAY_MAP(filter)) {
+		struct bgp_path_info adm_path = {0};
+		struct bgp_path_info_extra adm_extra = {0};
+		struct attr adm_attr = *piattr;
+		route_map_result_t adv_ret;
+
+		prep_for_rmap_apply(&adm_path, &adm_extra, dest, pi, peer,
+				    NULL, &adm_attr);
+		adv_ret = route_map_apply(ADVERTISE_DELAY_MAP(filter), p,
+					  &adm_path);
+		if (adv_ret == RMAP_DENYMATCH) {
+			if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
+				zlog_debug(
+					"%pBP [Update:SEND] %pFX denied by advertise-delay-map",
+					peer, p);
+			return false;
+		}
+	}
+
 	/* Output filter check. */
 	if (bgp_output_filter(peer, p, piattr, afi, safi) == FILTER_DENY) {
 		if (bgp_debug_update(NULL, p, subgrp->update_group, 0))

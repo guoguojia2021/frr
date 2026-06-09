@@ -8831,6 +8831,71 @@ ALIAS_HIDDEN(no_neighbor_unsuppress_map, no_neighbor_unsuppress_map_hidden_cmd,
 	     "Route-map to selectively unsuppress suppressed routes\n"
 	     "Name of route map\n")
 
+/* advertise-delay-map */
+static int peer_advertise_delay_map_set_vty(struct vty *vty, const char *ip_str,
+					    afi_t afi, safi_t safi,
+					    const char *name_str)
+{
+	int ret;
+	struct peer *peer;
+	struct route_map *route_map;
+
+	peer = peer_and_group_lookup_vty(vty, ip_str);
+	if (!peer)
+		return CMD_WARNING_CONFIG_FAILED;
+
+	route_map = route_map_lookup_warn_noexist(vty, name_str);
+	ret = peer_advertise_delay_map_set(peer, afi, safi, name_str, route_map);
+
+	return bgp_vty_return(vty, ret);
+}
+
+static int peer_advertise_delay_map_unset_vty(struct vty *vty,
+					      const char *ip_str, afi_t afi,
+					      safi_t safi)
+{
+	int ret;
+	struct peer *peer;
+
+	peer = peer_and_group_lookup_vty(vty, ip_str);
+	if (!peer)
+		return CMD_WARNING_CONFIG_FAILED;
+
+	ret = peer_advertise_delay_map_unset(peer, afi, safi);
+
+	return bgp_vty_return(vty, ret);
+}
+
+DEFUN (neighbor_advertise_delay_map,
+       neighbor_advertise_delay_map_cmd,
+       "neighbor <A.B.C.D|X:X::X:X|WORD> advertise-delay-map WORD",
+       NEIGHBOR_STR
+       NEIGHBOR_ADDR_STR2
+       "Route-map to selectively permit routes during advertise-delay\n"
+       "Name of route map\n")
+{
+	int idx_peer = 1;
+	int idx_word = 3;
+	return peer_advertise_delay_map_set_vty(
+		vty, argv[idx_peer]->arg, bgp_node_afi(vty), bgp_node_safi(vty),
+		argv[idx_word]->arg);
+}
+
+DEFUN (no_neighbor_advertise_delay_map,
+       no_neighbor_advertise_delay_map_cmd,
+       "no neighbor <A.B.C.D|X:X::X:X|WORD> advertise-delay-map WORD",
+       NO_STR
+       NEIGHBOR_STR
+       NEIGHBOR_ADDR_STR2
+       "Route-map to selectively permit routes during advertise-delay\n"
+       "Name of route map\n")
+{
+	int idx_peer = 2;
+	return peer_advertise_delay_map_unset_vty(vty, argv[idx_peer]->arg,
+						  bgp_node_afi(vty),
+						  bgp_node_safi(vty));
+}
+
 static int peer_maximum_prefix_set_vty(struct vty *vty, const char *ip_str,
 				       afi_t afi, safi_t safi,
 				       const char *num_str,
@@ -19260,6 +19325,12 @@ static void bgp_config_write_filter(struct vty *vty, struct peer *peer,
 		vty_out(vty, "  neighbor %s unsuppress-map %s\n", addr,
 			filter->usmap.name);
 
+	/* advertise-delay-map */
+	if (peergroup_filter_check(peer, afi, safi,
+				   PEER_FT_ADVERTISE_DELAY_MAP, 0))
+		vty_out(vty, "  neighbor %s advertise-delay-map %s\n", addr,
+			filter->advdelaymap.name);
+
 	/* advertise-map : always applied in OUT direction*/
 	if (peergroup_filter_check(peer, afi, safi, PEER_FT_ADVERTISE_MAP,
 				   CONDITION_NON_EXIST))
@@ -22521,6 +22592,20 @@ void bgp_vty_init(void)
 	install_element(BGP_VPNV4_NODE, &no_neighbor_unsuppress_map_cmd);
 	install_element(BGP_VPNV6_NODE, &neighbor_unsuppress_map_cmd);
 	install_element(BGP_VPNV6_NODE, &no_neighbor_unsuppress_map_cmd);
+
+	/* "neighbor advertise-delay-map" commands. */
+	install_element(BGP_IPV4_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV4_NODE, &no_neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV4M_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV4M_NODE, &no_neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV6_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV6_NODE, &no_neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV6M_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_IPV6M_NODE, &no_neighbor_advertise_delay_map_cmd);
+	install_element(BGP_VPNV4_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_VPNV4_NODE, &no_neighbor_advertise_delay_map_cmd);
+	install_element(BGP_VPNV6_NODE, &neighbor_advertise_delay_map_cmd);
+	install_element(BGP_VPNV6_NODE, &no_neighbor_advertise_delay_map_cmd);
 
 	/* "neighbor advertise-map" commands. */
 	install_element(BGP_NODE, &bgp_condadv_period_cmd);
