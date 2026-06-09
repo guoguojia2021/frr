@@ -145,6 +145,10 @@ extern void bgp_start_routeadv(struct bgp *);
  */
 extern void bgp_adjust_routeadv(struct peer *);
 
+extern bool bgp_advertise_delay_configured(struct bgp *bgp);
+extern bool bgp_advertise_delay_active(struct peer *peer);
+extern void bgp_advertise_delay_end(struct peer *peer);
+
 #include "hook.h"
 DECLARE_HOOK(peer_backward_transition, (struct peer *peer), (peer));
 DECLARE_HOOK(peer_established, (struct peer *peer), (peer));

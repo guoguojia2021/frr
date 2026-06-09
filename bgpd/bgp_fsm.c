@@ -185,6 +185,7 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 	EVENT_OFF(going_away->t_connect_check_r);
 	EVENT_OFF(going_away->t_connect_check_w);
 	EVENT_OFF(going_away->t_stop_with_notify);
+	EVENT_OFF(going_away->peer->t_advertise_delay);
 	bgp_peer_adv_lprio_t_off(going_away->peer);
 	EVENT_OFF(keeper->t_routeadv);
 	EVENT_OFF(keeper->t_connect);
@@ -192,6 +193,7 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 	EVENT_OFF(keeper->t_connect_check_r);
 	EVENT_OFF(keeper->t_connect_check_w);
 	EVENT_OFF(keeper->t_process_packet);
+	EVENT_OFF(keeper->peer->t_advertise_delay);
 	bgp_peer_adv_lprio_t_off(keeper->peer);
 
 	/*
@@ -339,6 +341,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		EVENT_OFF(peer->t_advertise_delay);
 		bgp_peer_adv_lprio_t_off(peer);
 		break;
 
@@ -463,6 +466,7 @@ void bgp_timer_set(struct peer_connection *connection)
 		bgp_keepalives_off(connection);
 		EVENT_OFF(connection->t_routeadv);
 		EVENT_OFF(connection->t_delayopen);
+		EVENT_OFF(peer->t_advertise_delay);
 		bgp_peer_adv_lprio_t_off(peer);
 		break;
 	case BGP_STATUS_MAX:
@@ -1275,6 +1279,73 @@ static void bgp_update_delay_process_status_change(struct peer *peer)
 	}
 }
 
+/* advertise-delay: block outbound UPDATEs for N seconds after peer Established */
+
+bool bgp_advertise_delay_configured(struct bgp *bgp)
+{
+	return bgp->v_advertise_delay != BGP_ADVERTISE_DELAY_DEF;
+}
+
+bool bgp_advertise_delay_active(struct peer *peer)
+{
+	return peer->t_advertise_delay != NULL;
+}
+
+static bool bgp_advertise_delay_applicable(struct peer *peer)
+{
+	return bgp_advertise_delay_configured(peer->bgp)
+	       && !peer->advertise_delay_over;
+}
+
+void bgp_advertise_delay_end(struct peer *peer)
+{
+	struct peer_connection *connection = peer->connection;
+
+	peer->advertise_update_hold = 0;
+	peer->advertise_delay_over = 1;
+
+	frr_timestamp(3, peer->advertise_delay_end_time,
+		      sizeof(peer->advertise_delay_end_time));
+
+	if (peer->connection->status == Established) {
+		BGP_TIMER_ON(connection->t_routeadv, bgp_routeadv_timer,
+			     peer->v_routeadv);
+	}
+
+	if (bgp_debug_neighbor_events(peer))
+		zlog_debug("advertise-delay ended for peer %s", peer->host);
+}
+
+static void bgp_advertise_delay_timer(struct event *thread)
+{
+	struct peer *peer = EVENT_ARG(thread);
+
+	peer->t_advertise_delay = NULL;
+	bgp_advertise_delay_end(peer);
+}
+
+static void bgp_advertise_delay_begin(struct peer *peer)
+{
+	peer->advertise_update_hold = 1;
+
+	frr_timestamp(3, peer->advertise_delay_begin_time,
+		      sizeof(peer->advertise_delay_begin_time));
+
+	event_add_timer(bm->master, bgp_advertise_delay_timer, peer,
+			peer->bgp->v_advertise_delay,
+			&peer->t_advertise_delay);
+
+	if (bgp_debug_neighbor_events(peer))
+		zlog_debug("advertise-delay %us started for peer %s",
+			   peer->bgp->v_advertise_delay, peer->host);
+}
+
+static void bgp_advertise_delay_process_status_change(struct peer *peer)
+{
+	if (peer->connection->status == Established)
+		bgp_advertise_delay_begin(peer);
+}
+
 /* Called after event occurred, this function change status and reset
    read/write and timer thread. */
 void bgp_fsm_change_status(struct peer_connection *connection,
@@ -1377,6 +1448,10 @@ void bgp_fsm_change_status(struct peer_connection *connection,
 	if (bgp_update_delay_configured(peer->bgp)
 	    && bgp_update_delay_applicable(peer->bgp))
 		bgp_update_delay_process_status_change(peer);
+
+	if (bgp_advertise_delay_configured(peer->bgp)
+	    && bgp_advertise_delay_applicable(peer))
+		bgp_advertise_delay_process_status_change(peer);
 
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("%s fd %d went from %s to %s for %s", peer->host, connection->fd,
@@ -1556,6 +1631,9 @@ enum bgp_fsm_state_progress bgp_stop(struct peer_connection *connection)
 	EVENT_OFF(connection->t_holdtime);
 	EVENT_OFF(connection->t_routeadv);
 	EVENT_OFF(connection->t_delayopen);
+	EVENT_OFF(peer->t_advertise_delay);
+	peer->advertise_delay_over = 0;
+	peer->advertise_update_hold = 0;
 	bgp_peer_adv_lprio_t_off(peer);
 
 	/* Clear input and output buffer.  */
@@ -2390,7 +2468,8 @@ bgp_establish(struct peer_connection *connection)
 	 * end
 	 * of read-only mode.
 	 */
-	if (!bgp_update_delay_active(peer->bgp)) {
+	if (!bgp_update_delay_active(peer->bgp)
+	    && !bgp_advertise_delay_active(peer)) {
 		EVENT_OFF(peer->connection->t_routeadv);
 		BGP_TIMER_ON(peer->connection->t_routeadv, bgp_routeadv_timer,
 			     0);

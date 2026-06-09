@@ -472,6 +472,9 @@ void bgp_generate_updgrp_packets(struct event *thread)
 	    || bgp_update_delay_active(peer->bgp))
 		return;
 
+	if (peer->advertise_update_hold)
+		return;
+
 	if (peer->connection->t_routeadv)
 		return;
 

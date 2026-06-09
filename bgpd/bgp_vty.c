@@ -2357,6 +2357,12 @@ static int bgp_global_update_delay_config_vty(struct vty *vty,
 	if (vrf_cfg) {
 		vty_out(vty,
 			"%%Failed: global update-delay config not permitted\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	if (bm->v_advertise_delay != BGP_ADVERTISE_DELAY_DEF) {
+		vty_out(vty,
+			"%%Failed: advertise-delay is configured, mutually exclusive with update-delay\n");
 		return CMD_WARNING;
 	}
 
@@ -2577,6 +2583,61 @@ DEFPY (no_bgp_update_delay,
 	return bgp_update_delay_deconfig_vty(vty);
 }
 
+/* Advertise-delay configuration */
+
+static int bgp_global_advertise_delay_config_vty(struct vty *vty,
+						 uint16_t delay)
+{
+	struct listnode *node, *nnode;
+	struct bgp *bgp;
+
+	if (bm->v_update_delay != BGP_UPDATE_DELAY_DEFAULT) {
+		vty_out(vty,
+			"%%Failed: update-delay is configured, mutually exclusive with advertise-delay\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	bm->v_advertise_delay = delay;
+
+	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp))
+		bgp->v_advertise_delay = delay;
+
+	return CMD_SUCCESS;
+}
+
+static int bgp_global_advertise_delay_deconfig_vty(struct vty *vty)
+{
+	struct listnode *node, *nnode;
+	struct bgp *bgp;
+
+	bm->v_advertise_delay = BGP_ADVERTISE_DELAY_DEF;
+
+	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp))
+		bgp->v_advertise_delay = BGP_ADVERTISE_DELAY_DEF;
+
+	return CMD_SUCCESS;
+}
+
+DEFPY (bgp_global_advertise_delay,
+       bgp_global_advertise_delay_cmd,
+       "bgp advertise-delay (0-3600)$delay",
+       BGP_STR
+       "Delay outbound UPDATE advertisements after peer establishment\n"
+       "Delay in seconds\n")
+{
+	return bgp_global_advertise_delay_config_vty(vty, delay);
+}
+
+DEFPY (no_bgp_global_advertise_delay,
+       no_bgp_global_advertise_delay_cmd,
+       "no bgp advertise-delay [(0-3600)]",
+       NO_STR
+       BGP_STR
+       "Delay outbound UPDATE advertisements after peer establishment\n"
+       "Delay in seconds\n")
+{
+	return bgp_global_advertise_delay_deconfig_vty(vty);
+}
 
 static int bgp_wpkt_quanta_config_vty(struct vty *vty, uint32_t quanta,
 				      bool set)
@@ -15055,6 +15116,19 @@ static void bgp_show_peer(struct vty *vty, struct peer *p, bool use_json,
 				"  Configured DelayOpenTime is %d seconds\n",
 				p->delayopen);
 
+		if (bgp_advertise_delay_configured(bgp)) {
+			if (p->t_advertise_delay)
+				vty_out(vty,
+					"  Advertise-delay %us in progress (started %s)\n",
+					bgp->v_advertise_delay,
+					p->advertise_delay_begin_time);
+			else if (p->advertise_delay_over)
+				vty_out(vty,
+					"  Advertise-delay completed (started %s, ended %s)\n",
+					p->advertise_delay_begin_time,
+					p->advertise_delay_end_time);
+		}
+
 		/* Configured and synced tcp-mss value for peer */
 		sync_tcp_mss = sockopt_tcp_mss_get(p->connection->fd);
 		vty_out(vty, "  Configured tcp-mss is %d", p->tcp_mss);
@@ -20178,6 +20252,10 @@ int bgp_config_write(struct vty *vty)
 		vty_out(vty, "\n");
 	}
 
+	if (bm->v_advertise_delay != BGP_ADVERTISE_DELAY_DEF)
+		vty_out(vty, "bgp advertise-delay %d\n",
+			bm->v_advertise_delay);
+
 	if (bm->wait_for_fib)
 		vty_out(vty, "bgp suppress-fib-pending\n");
 
@@ -21235,6 +21313,8 @@ void bgp_vty_init(void)
 	/* global bgp update-delay command */
 	install_element(CONFIG_NODE, &bgp_global_update_delay_cmd);
 	install_element(CONFIG_NODE, &no_bgp_global_update_delay_cmd);
+	install_element(CONFIG_NODE, &bgp_global_advertise_delay_cmd);
+	install_element(CONFIG_NODE, &no_bgp_global_advertise_delay_cmd);
 
 	/* global bgp graceful-shutdown command */
 	install_element(CONFIG_NODE, &bgp_graceful_shutdown_cmd);

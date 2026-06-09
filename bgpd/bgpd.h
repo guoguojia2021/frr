@@ -185,6 +185,9 @@ struct bgp_master {
 	uint16_t v_update_delay;
 	uint16_t v_establish_wait;
 
+	/* global advertise-delay timer value (mutually exclusive with update-delay) */
+	uint16_t v_advertise_delay;
+
 	uint32_t flags;
 #define BM_FLAG_GRACEFUL_SHUTDOWN        (1 << 0)
 #define BM_FLAG_SEND_EXTRA_DATA_TO_ZEBRA (1 << 1)
@@ -596,6 +599,10 @@ struct bgp {
 	uint32_t implicit_eors;
 	uint32_t explicit_eors;
 #define BGP_UPDATE_DELAY_DEFAULT 0
+
+	/* advertise-delay per-peer state (timer driven from struct peer) */
+	uint16_t v_advertise_delay;
+#define BGP_ADVERTISE_DELAY_DEF 0
 
 	/* Reference bandwidth for BGP link-bandwidth. Used when
 	 * the LB value has to be computed based on some other
@@ -1768,6 +1775,11 @@ struct peer {
 	struct event *t_llgr_stale[AFI_MAX][SAFI_MAX];
 	struct event *t_refresh_stalepath;
 	struct event *t_adv_lprio; /* non-null when max-med onpeerup is on */
+	struct event *t_advertise_delay;
+	uint8_t advertise_delay_over;
+	uint8_t advertise_update_hold;
+	char advertise_delay_begin_time[64];
+	char advertise_delay_end_time[64];
 
 	/* Thread flags. */
 	_Atomic uint32_t thread_flags;
