@@ -13,6 +13,7 @@
 #include "mpls.h"
 #include "vxlan.h"
 #include "srv6.h"
+#include "srte.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -168,6 +169,10 @@ struct nexthop {
 
 	/* SRv6 information */
 	struct nexthop_srv6 *nh_srv6;
+
+	// for compile
+	uint32_t my_discriminator;
+	char sidlist_name[SRTE_SEGMENTLIST_NAME_MAX_LENGTH];
 };
 
 /* all hashed fields (including padding, if it is necessary to add) need to

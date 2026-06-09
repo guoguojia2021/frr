@@ -2612,9 +2612,6 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 	     (!src_p || !src_p->prefixlen)) ||
 	    (fpm && force_nhg)) {
 		/* Kernel supports nexthop objects */
-		if (IS_ZEBRA_DEBUG_KERNEL)
-			zlog_debug("%s: %pFX nhg_id is %u", __func__, p,
-				   dplane_ctx_get_nhe_id(ctx));
 
 		if (!nl_attr_put32(&req->n, datalen, RTA_NH_ID,
 				   dplane_ctx_get_nhe_id(ctx)))
@@ -2647,6 +2644,13 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 					return 0;
 			}
 		}
+		uint32_t pic_nh_id = 0;
+		// hcjxxx: pic todo
+
+		if (IS_ZEBRA_DEBUG_FPMSYNCD)
+			zlog_debug("%s: %pFX vrf %u(%u) nhe_id=%u pic_nh_id=%u fpm=%d", __func__, p,
+				dplane_ctx_get_vrf(ctx), table_id,
+				dplane_ctx_get_nhe_id(ctx), pic_nh_id, fpm);
 
 		return NLMSG_ALIGN(req->n.nlmsg_len);
 	}
@@ -3098,6 +3102,12 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 				/* Don't need anymore info for this */
 				break;
 			}
+			if (IS_ZEBRA_DEBUG_KERNEL)
+				zlog_debug("%s: ID (%u): %pNHv(%d) vrf %s(%u) sidlist_name %s fpm %s flag %d discriminator %u",
+						__func__, id, nh, nh->ifindex,
+						vrf_id_to_name(nh->vrf_id),
+						nh->vrf_id, nh->sidlist_name, fpm ? "true":"false",
+						flag, nh->my_discriminator);
 
 			if (!nh->ifindex) {
 				flog_err(
@@ -3335,7 +3345,7 @@ nexthop_done:
 		return -1;
 	}
 
-	if (IS_ZEBRA_DEBUG_KERNEL)
+	if (IS_ZEBRA_DEBUG_FPMSYNCD)
 		zlog_debug("%s: %s, id=%u", __func__, nl_msg_type_to_str(cmd),
 			   id);
 

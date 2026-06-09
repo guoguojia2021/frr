@@ -57,6 +57,7 @@ extern "C" {
 #define ZEBRA_DEBUG_EVPN_MH_NEIGH 0x08
 
 #define ZEBRA_DEBUG_PBR 0x01
+#define ZEBRA_DEBUG_FPMSYNCD 0x01
 
 #define ZEBRA_DEBUG_NEIGH 0x01
 
@@ -126,6 +127,8 @@ extern "C" {
 
 #define IS_ZEBRA_DEBUG_SRV6 (zebra_debug_srv6 & ZEBRA_DEBUG_SRV6)
 
+#define IS_ZEBRA_DEBUG_FPMSYNCD (zebra_debug_fpmsyncd & ZEBRA_DEBUG_FPMSYNCD)
+
 extern unsigned long zebra_debug_event;
 extern unsigned long zebra_debug_packet;
 extern unsigned long zebra_debug_kernel;
@@ -141,6 +144,7 @@ extern unsigned long zebra_debug_mlag;
 extern unsigned long zebra_debug_nexthop;
 extern unsigned long zebra_debug_evpn_mh;
 extern unsigned long zebra_debug_pbr;
+extern unsigned long zebra_debug_fpmsyncd;
 extern unsigned long zebra_debug_neigh;
 extern unsigned long zebra_debug_tc;
 extern unsigned long zebra_debug_srv6;

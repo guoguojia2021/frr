@@ -1720,7 +1720,7 @@ ssize_t netlink_intf_msg_encode(uint16_t cmd,
 
 	nl_attr_nest_end(&req->n, nest_protodown_reason);
 
-	if (IS_ZEBRA_DEBUG_KERNEL)
+	if (IS_ZEBRA_DEBUG_FPMSYNCD)
 		zlog_debug("%s: %s, protodown=%d reason_val=%d ifindex=%u",
 			   __func__, nl_msg_type_to_str(cmd), down,
 			   pd_reason_val, ifindex);

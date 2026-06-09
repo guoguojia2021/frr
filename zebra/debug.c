@@ -27,6 +27,7 @@ unsigned long zebra_debug_mlag;
 unsigned long zebra_debug_nexthop;
 unsigned long zebra_debug_evpn_mh;
 unsigned long zebra_debug_pbr;
+unsigned long zebra_debug_fpmsyncd;
 unsigned long zebra_debug_neigh;
 unsigned long zebra_debug_tc;
 unsigned long zebra_debug_srv6;
@@ -121,6 +122,9 @@ DEFUN_NOSH (show_debugging_zebra,
 
 	if (IS_ZEBRA_DEBUG_PBR)
 		vty_out(vty, "  Zebra PBR debugging is on\n");
+
+	if (IS_ZEBRA_DEBUG_FPMSYNCD)
+		vty_out(vty, "  Zebra FPMSYNCD debugging is on\n");
 
 	if (IS_ZEBRA_DEBUG_SRV6)
 		vty_out(vty, "  Zebra SRv6 is on\n");
@@ -348,6 +352,18 @@ DEFUN (debug_zebra_pbr,
 	SET_FLAG(zebra_debug_pbr, ZEBRA_DEBUG_PBR);
 	return CMD_SUCCESS;
 }
+
+DEFUN (debug_zebra_fpmsyncd,
+       debug_zebra_fpmsyncd_cmd,
+       "debug zebra fpmsyncd",
+       DEBUG_STR
+       "Zebra configuration\n"
+       "Debug zebra fpmsyncd events\n")
+{
+	SET_FLAG(zebra_debug_fpmsyncd, ZEBRA_DEBUG_FPMSYNCD);
+	return CMD_SUCCESS;
+}
+
 
 DEFPY (debug_zebra_neigh,
        debug_zebra_neigh_cmd,
@@ -607,6 +623,18 @@ DEFUN (no_debug_zebra_pbr,
 	return CMD_SUCCESS;
 }
 
+DEFUN (no_debug_zebra_fpmsyncd,
+       no_debug_zebra_fpmsyncd_cmd,
+       "no debug zebra fpmsyncd",
+       NO_STR
+       DEBUG_STR
+       "Zebra configuration\n"
+       "Debug zebra fpmsyncd events\n")
+{
+	zebra_debug_fpmsyncd = 0;
+	return CMD_SUCCESS;
+}
+
 DEFPY (debug_zebra_nexthop,
        debug_zebra_nexthop_cmd,
        "[no$no] debug zebra nexthop [detail$detail]",
@@ -768,6 +796,11 @@ static int config_write_debug(struct vty *vty)
 		write++;
 	}
 
+	if (IS_ZEBRA_DEBUG_FPMSYNCD) {
+		vty_out(vty, "debug zebra fpmsyncd\n");
+		write++;
+	}
+
 	if (IS_ZEBRA_DEBUG_NEIGH) {
 		vty_out(vty, "debug zebra neigh\n");
 		write++;
@@ -798,6 +831,7 @@ void zebra_debug_init(void)
 	zebra_debug_nht = 0;
 	zebra_debug_nexthop = 0;
 	zebra_debug_pbr = 0;
+	zebra_debug_fpmsyncd = 0;
 	zebra_debug_neigh = 0;
 
 	install_node(&debug_node);
@@ -830,6 +864,7 @@ void zebra_debug_init(void)
 	install_element(ENABLE_NODE, &no_debug_zebra_vxlan_cmd);
 	install_element(ENABLE_NODE, &no_debug_zebra_packet_cmd);
 	install_element(ENABLE_NODE, &no_debug_zebra_kernel_cmd);
+	install_element(ENABLE_NODE, &debug_zebra_fpmsyncd_cmd);
 #if defined(HAVE_NETLINK)
 	install_element(ENABLE_NODE, &no_debug_zebra_kernel_msgdump_cmd);
 #endif
@@ -837,6 +872,7 @@ void zebra_debug_init(void)
 	install_element(ENABLE_NODE, &no_debug_zebra_fpm_cmd);
 	install_element(ENABLE_NODE, &no_debug_zebra_dplane_cmd);
 	install_element(ENABLE_NODE, &no_debug_zebra_pbr_cmd);
+	install_element(ENABLE_NODE, &no_debug_zebra_fpmsyncd_cmd);
 	install_element(ENABLE_NODE, &debug_zebra_evpn_mh_cmd);
 
 	install_element(CONFIG_NODE, &debug_zebra_events_cmd);
@@ -855,6 +891,7 @@ void zebra_debug_init(void)
 	install_element(CONFIG_NODE, &debug_zebra_dplane_dpdk_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_nexthop_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_pbr_cmd);
+	install_element(CONFIG_NODE, &debug_zebra_fpmsyncd_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_neigh_cmd);
 
 	install_element(CONFIG_NODE, &no_debug_zebra_events_cmd);
@@ -870,6 +907,7 @@ void zebra_debug_init(void)
 	install_element(CONFIG_NODE, &no_debug_zebra_fpm_cmd);
 	install_element(CONFIG_NODE, &no_debug_zebra_dplane_cmd);
 	install_element(CONFIG_NODE, &no_debug_zebra_pbr_cmd);
+	install_element(CONFIG_NODE, &no_debug_zebra_fpmsyncd_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_srv6_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_mlag_cmd);
 	install_element(CONFIG_NODE, &debug_zebra_evpn_mh_cmd);
