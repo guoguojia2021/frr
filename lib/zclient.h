@@ -490,6 +490,8 @@ struct zapi_nexthop {
 #define ZAPI_NEXTHOP_FLAG_SEG6LOCAL	0x20
 #define ZAPI_NEXTHOP_FLAG_EVPN		0x40
 
+#define ZAPI_NEXTHOP_FLAG_VRF_DEFAULT  0x100 /* VRF redirect to Default VRF */
+
 /*
  * ZAPI Nexthop Group. For use with protocol creation of nexthop groups.
  */
