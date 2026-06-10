@@ -384,6 +384,10 @@ extern struct ecommunity_val *ecommunity_lookup(const struct ecommunity *,
 						uint8_t, uint8_t);
 
 extern uint32_t ecommunity_select_color(const struct ecommunity *ecom);
+extern void ecommunity_select_color_ex(const struct ecommunity *ecom,
+				       uint32_t *color, uint8_t *color_flag,
+				       uint32_t *backup_color,
+				       uint8_t *backup_color_flag);
 extern bool ecommunity_add_val(struct ecommunity *ecom,
 			       struct ecommunity_val *eval,
 			       bool unique, bool overwrite);

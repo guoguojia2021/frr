@@ -84,10 +84,15 @@ struct bgp_nexthop_cache {
  * L3 unreachable | VALID      = 0 | VALID      = 0
  *                | INCOMPLETE = 0 | INCOMPLETE = 0
  */
-#define BGP_NEXTHOP_EVPN_INCOMPLETE (1 << 8)
-#define BGP_CONDITION_TRACK_ROUTE   (1 << 9)
+#define BGP_NEXTHOP_EVPN_INCOMPLETE   (1 << 8)
+#define BGP_CONDITION_TRACK_ROUTE     (1 << 9)
+#define BGP_NEXTHOP_SRV6TE_VALID     (1 << 10)
+#define BGP_NEXTHOP_SRV6_BACKUPTE_VALID (1 << 11)
 
 	uint32_t srte_color;
+	uint8_t srte_color_flag;
+	uint32_t srte_backup_color;
+	uint8_t srte_backup_color_flag;
 
 	/* Back pointer to the cache tree this entry belongs to. */
 	struct bgp_nexthop_cache_head *tree;
@@ -144,12 +149,18 @@ extern bool bgp_nexthop_self(struct bgp *bgp, afi_t afi, uint8_t type,
 extern struct bgp_nexthop_cache *bnc_new(struct bgp_nexthop_cache_head *tree,
 					 struct prefix *prefix,
 					 uint32_t srte_color,
+					 uint8_t srte_color_flag,
+					 uint32_t srte_backup_color,
+					 uint8_t srte_backup_color_flag,
 					 ifindex_t ifindex);
 extern bool bnc_existing_for_prefix(struct bgp_nexthop_cache *bnc);
 extern void bnc_free(struct bgp_nexthop_cache *bnc);
 extern struct bgp_nexthop_cache *bnc_find(struct bgp_nexthop_cache_head *tree,
 					  struct prefix *prefix,
 					  uint32_t srte_color,
+					  uint8_t srte_color_flag,
+					  uint32_t srte_backup_color,
+					  uint8_t srte_backup_color_flag,
 					  ifindex_t ifindex);
 extern void bnc_nexthop_free(struct bgp_nexthop_cache *bnc);
 extern void bgp_scan_init(struct bgp *bgp);

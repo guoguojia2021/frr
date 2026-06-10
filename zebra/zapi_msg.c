@@ -1268,6 +1268,11 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 	uint8_t orig_flags;
 	safi_t safi;
 	uint8_t flags = 0;
+	uint32_t userdata_type = 0;
+	uint32_t srte_color = 0;
+	uint8_t srte_color_flag = 0;
+	uint32_t srte_backup_color = 0;
+	uint8_t srte_backup_color_flag = 0;
 	uint8_t rnh_type_flag = 0;
 
 	if (IS_ZEBRA_DEBUG_NHT)
@@ -1283,9 +1288,11 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 
 	while (l < hdr->length) {
 		rnh_type_flag = 0;
-		// hcjxxx:sr-te function todo
-		//STREAM_GETC(s, flags);
-		STREAM_GETC(s, connected);
+		srte_color = 0;
+		srte_color_flag = 0;
+		srte_backup_color = 0;
+		srte_backup_color_flag = 0;
+		STREAM_GETC(s, flags);
 		STREAM_GETC(s, resolve_via_default);
 		STREAM_GETW(s, safi);
 		STREAM_GETW(s, p.family);
@@ -1318,10 +1325,29 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 				p.family);
 			return;
 		}
-		// if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
-		// 	SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_USERDATA)) {
+			STREAM_GETL(s, userdata_type);
+			switch (userdata_type) {
+			case NEXTHOP_REGISTER_TYPE_COLOR:
+				STREAM_GETL(s, srte_color);
+				STREAM_GETC(s, srte_color_flag);
+				STREAM_GETL(s, srte_backup_color);
+				STREAM_GETC(s, srte_backup_color_flag);
+				l += 18;
+				break;
+			default:
+				zlog_err("recv error type with userdata:%u",
+					 userdata_type);
+				l += 4;
+				break;
+			}
+		}
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
+			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
 		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE))
 			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_TRACK_MATCH);
+
+		connected = CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_EXTRAMATCH);
 		{
 			char pfx_buf[PREFIX_STRLEN];
 			prefix2str(&p, pfx_buf, sizeof(pfx_buf));
@@ -1329,7 +1355,10 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 				 zvrf_id(zvrf), pfx_buf,
 				 zebra_route_string(client->proto), true);
 		}
-		rnh = zebra_add_rnh(&p, zvrf_id(zvrf), safi, &exist);
+		rnh = zebra_add_rnh(&p, zvrf_id(zvrf), safi, &exist,
+				    srte_color, srte_color_flag,
+				    srte_backup_color, srte_backup_color_flag,
+				    rnh_type_flag);
 		if (!rnh)
 			return;
 
@@ -1350,6 +1379,8 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 		if (!exist || flag_changed)
 			zebra_evaluate_rnh(zvrf, family2afi(p.family), 1, &p,
 					   safi);
+		if (srte_color && !exist)
+			zebra_evaluate_rnh_by_srte(family2afi(p.family), rnh);
 
 		zebra_add_rnh_client(rnh, client, zvrf_id(zvrf));
 	}
@@ -1366,6 +1397,7 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 	struct prefix p;
 	unsigned short l = 0;
 	safi_t safi;
+	uint32_t userdata_type = 0;
 	uint8_t rnh_type_flag = 0;
 
 	if (IS_ZEBRA_DEBUG_NHT)
@@ -1378,13 +1410,9 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 
 	while (l < hdr->length) {
 		uint8_t ignore;
-		uint8_t flags=0;
+		uint8_t flags = 0;
 
-		// hcjxxx: sr-te function todo
-		//STREAM_GETC(s, flags);
-		STREAM_GETC(s, ignore);
-		if (ignore != 0)
-			goto stream_failure;
+		STREAM_GETC(s, flags);
 		STREAM_GETC(s, ignore);
 		if (ignore != 0)
 			goto stream_failure;
@@ -1420,8 +1448,21 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 				p.family);
 			return;
 		}
-		// if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
-		// 	SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_USERDATA)) {
+			STREAM_GETL(s, userdata_type);
+			switch (userdata_type) {
+			case NEXTHOP_REGISTER_TYPE_COLOR:
+				/* skip color fields: 4+1+4+1 = 10 bytes */
+				stream_forward_getp(s, 10);
+				l += 14;
+				break;
+			default:
+				l += 4;
+				break;
+			}
+		}
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
+			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
 		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE))
 			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_TRACK_MATCH);
 		rnh = zebra_lookup_rnh(&p, zvrf_id(zvrf), safi);

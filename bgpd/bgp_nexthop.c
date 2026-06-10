@@ -44,6 +44,21 @@ int bgp_nexthop_cache_compare(const struct bgp_nexthop_cache *a,
 	if (a->srte_color > b->srte_color)
 		return 1;
 
+	if (a->srte_color_flag < b->srte_color_flag)
+		return -1;
+	if (a->srte_color_flag > b->srte_color_flag)
+		return 1;
+
+	if (a->srte_backup_color < b->srte_backup_color)
+		return -1;
+	if (a->srte_backup_color > b->srte_backup_color)
+		return 1;
+
+	if (a->srte_backup_color_flag < b->srte_backup_color_flag)
+		return -1;
+	if (a->srte_backup_color_flag > b->srte_backup_color_flag)
+		return 1;
+
 	if (a->ifindex_ipv6_ll < b->ifindex_ipv6_ll)
 		return -1;
 	if (a->ifindex_ipv6_ll > b->ifindex_ipv6_ll)
@@ -59,6 +74,9 @@ void bnc_nexthop_free(struct bgp_nexthop_cache *bnc)
 
 struct bgp_nexthop_cache *bnc_new(struct bgp_nexthop_cache_head *tree,
 				  struct prefix *prefix, uint32_t srte_color,
+				  uint8_t srte_color_flag,
+				  uint32_t srte_backup_color,
+				  uint8_t srte_backup_color_flag,
 				  ifindex_t ifindex)
 {
 	struct bgp_nexthop_cache *bnc;
@@ -68,6 +86,9 @@ struct bgp_nexthop_cache *bnc_new(struct bgp_nexthop_cache_head *tree,
 	bnc->prefix = *prefix;
 	bnc->ifindex_ipv6_ll = ifindex;
 	bnc->srte_color = srte_color;
+	bnc->srte_color_flag = srte_color_flag;
+	bnc->srte_backup_color = srte_backup_color;
+	bnc->srte_backup_color_flag = srte_backup_color_flag;
 	bnc->tree = tree;
 	LIST_INIT(&(bnc->paths));
 	LIST_INIT(&(bnc->peer_filters));
@@ -83,7 +104,11 @@ bool bnc_existing_for_prefix(struct bgp_nexthop_cache *bnc)
 	frr_each (bgp_nexthop_cache, bnc->tree, bnc_tmp) {
 		if (bnc_tmp == bnc)
 			continue;
-		if (prefix_cmp(&bnc->prefix, &bnc_tmp->prefix) == 0)
+		if (prefix_cmp(&bnc->prefix, &bnc_tmp->prefix) == 0 &&
+		    bnc->srte_color == bnc_tmp->srte_color &&
+		    bnc->srte_color_flag == bnc_tmp->srte_color_flag &&
+		    bnc->srte_backup_color == bnc_tmp->srte_backup_color &&
+		    bnc->srte_backup_color_flag == bnc_tmp->srte_backup_color_flag)
 			return true;
 	}
 	return false;
@@ -98,6 +123,9 @@ void bnc_free(struct bgp_nexthop_cache *bnc)
 
 struct bgp_nexthop_cache *bnc_find(struct bgp_nexthop_cache_head *tree,
 				   struct prefix *prefix, uint32_t srte_color,
+				   uint8_t srte_color_flag,
+				   uint32_t srte_backup_color,
+				   uint8_t srte_backup_color_flag,
 				   ifindex_t ifindex)
 {
 	struct bgp_nexthop_cache bnc = {};
@@ -107,6 +135,9 @@ struct bgp_nexthop_cache *bnc_find(struct bgp_nexthop_cache_head *tree,
 
 	bnc.prefix = *prefix;
 	bnc.srte_color = srte_color;
+	bnc.srte_color_flag = srte_color_flag;
+	bnc.srte_backup_color = srte_backup_color;
+	bnc.srte_backup_color_flag = srte_backup_color_flag;
 	bnc.ifindex_ipv6_ll = ifindex;
 	return bgp_nexthop_cache_find(tree, &bnc);
 }

@@ -2285,6 +2285,11 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 	nexthops_free(nexthop->resolved);
 	nexthop->resolved = NULL;
 
+	if (nexthop->nh_srv6)
+		return 1;
+	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
+		return 1;
+
 	/*
 	 * Set afi based on nexthop type.
 	 * Some nexthop types get special handling, possibly skipping
@@ -2404,6 +2409,12 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 			policy = zebra_sr_policy_match_by_prefix(
 				&endpoint, nexthop->srte_color);
 		if (policy && policy->status == ZEBRA_SR_POLICY_UP) {
+			if (policy->type == ZEBRA_SR_POLICY_TYPE_SRV6) {
+				SET_FLAG(nexthop->flags,
+					 NEXTHOP_FLAG_SRV6_TUNNEL);
+				return 1;
+			}
+
 			resolved = 0;
 			frr_each_safe (nhlfe_list, &policy->lsp->nhlfe_list,
 				       nhlfe) {

@@ -119,8 +119,77 @@ static void zebra_rnh_store_in_routing_table(struct rnh *rnh)
 	route_unlock_node(rn);
 }
 
+static void zebra_rnh_store_in_srte_table(struct rnh *rnh,
+					  struct zebra_sr_policy *policy,
+					  struct zebra_sr_policy *backup_policy)
+{
+	struct route_node *rn;
+	struct zebra_sr_policy *default_policy;
+	struct zebra_sr_policy *default_backup_policy;
+	struct srte_table_key srte_key = {0};
+	struct srte_table_key backup_srte_key = {0};
+	struct srte_table_key *srte_key_table = NULL;
+	struct srte_table_key *backup_srte_key_table = NULL;
+	struct prefix resolved_prefix = {0};
+	struct prefix backup_resolved_prefix = {0};
+
+	if (policy) {
+		rnh_srte_list_add_tail(&policy->nht, rnh);
+		rnh->policy = policy;
+	} else {
+		srte_key.afi = rnh->afi;
+		srte_key.color = rnh->srte_color;
+
+		resolved_prefix.family = afi2family(rnh->afi);
+
+		srte_key_table = hash_get(srte_table_hash, &srte_key,
+					  srte_table_alloc);
+		rn = route_node_match(srte_key_table->table, &resolved_prefix);
+		if (rn) {
+			default_policy = (struct zebra_sr_policy *)rn->info;
+			rnh_srte_list_add_tail(&default_policy->nht, rnh);
+			rnh->policy = default_policy;
+			route_unlock_node(rn);
+		}
+	}
+
+	if (backup_policy) {
+		rnh_backup_srte_list_add_tail(&backup_policy->backup_nht, rnh);
+		rnh->backup_policy = backup_policy;
+	} else if (rnh->srte_backup_color) {
+		backup_srte_key.afi = rnh->afi;
+		backup_srte_key.color = rnh->srte_backup_color;
+
+		backup_srte_key_table = hash_get(srte_table_hash,
+						 &backup_srte_key,
+						 srte_table_alloc);
+		rn = route_node_match(backup_srte_key_table->table,
+				      &backup_resolved_prefix);
+		if (rn) {
+			default_backup_policy =
+				(struct zebra_sr_policy *)rn->info;
+			rnh_backup_srte_list_add_tail(
+				&default_backup_policy->backup_nht, rnh);
+			rnh->backup_policy = default_backup_policy;
+			route_unlock_node(rn);
+		}
+	}
+}
+
+static void zebra_rnh_remove_from_srte_table(struct rnh *rnh)
+{
+	if (rnh->policy)
+		rnh_srte_list_del(&rnh->policy->nht, rnh);
+	if (rnh->backup_policy)
+		rnh_backup_srte_list_del(&rnh->backup_policy->backup_nht, rnh);
+}
+
 struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
-			  bool *exists)
+			  bool *exists, uint32_t srte_color,
+			  uint8_t srte_color_flag,
+			  uint32_t srte_backup_color,
+			  uint8_t srte_backup_color_flag,
+			  uint8_t rnh_type_flag)
 {
 	struct route_table *table;
 	struct route_node *rn;
@@ -167,12 +236,20 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		rnh->afi = afi;
 		rnh->safi = safi;
 		rnh->zebra_pseudowire_list = list_new();
+		rnh->srte_color = srte_color;
+		rnh->srte_color_flag = srte_color_flag;
+		rnh->srte_backup_color = srte_backup_color;
+		rnh->srte_backup_color_flag = srte_backup_color_flag;
+		rnh->srp_status = ZEBRA_SR_POLICY_DOWN;
+		rnh->backup_srp_status = ZEBRA_SR_POLICY_DOWN;
 		route_lock_node(rn);
 		rnh->node = rn;
 		*exists = false;
 
 		rn->info = rnh;
 		zebra_rnh_store_in_routing_table(rnh);
+		if (srte_color)
+			zebra_rnh_store_in_srte_table(rnh, NULL, NULL);
 	} else
 		*exists = true;
 
@@ -207,6 +284,7 @@ void zebra_free_rnh(struct rnh *rnh)
 	struct route_table *table;
 
 	zebra_rnh_remove_from_routing_table(rnh);
+	zebra_rnh_remove_from_srte_table(rnh);
 	rnh->flags |= ZEBRA_NHT_DELETED;
 	list_delete(&rnh->client_list);
 	list_delete(&rnh->zebra_pseudowire_list);
@@ -360,7 +438,7 @@ void zebra_add_rnh_client(struct rnh *rnh, struct zserv *client,
 	 * We always need to respond with known information,
 	 * currently multiple daemons expect this behavior
 	 */
-	zebra_send_rnh_update(rnh, client, vrf_id, 0);
+	zebra_send_rnh_update(rnh, client, vrf_id);
 	if(rnh->state)
 		zebra_rnh_clear_nexthop_rnh_filters(rnh->state);
 }
@@ -415,7 +493,8 @@ void zebra_register_rnh_pseudowire(vrf_id_t vrf_id, struct zebra_pw *pw,
 		return;
 
 	addr2hostprefix(pw->af, &pw->nexthop, &nh);
-	rnh = zebra_add_rnh(&nh, vrf_id, SAFI_UNICAST, &exists);
+	rnh = zebra_add_rnh(&nh, vrf_id, SAFI_UNICAST, &exists,
+			    0, 0, 0, 0, 0);
 	if (!rnh)
 		return;
 
@@ -499,7 +578,7 @@ static void zebra_rnh_notify_protocol_clients(struct zebra_vrf *zvrf, afi_t afi,
 					zebra_route_string(client->proto));
 		}
 
-		zebra_send_rnh_update(rnh, client, zvrf->vrf->vrf_id, 0);
+		zebra_send_rnh_update(rnh, client, zvrf->vrf->vrf_id);
 	}
 
 	if (re)
@@ -853,6 +932,62 @@ void zebra_evaluate_rnh(struct zebra_vrf *zvrf, afi_t afi, int force,
 	}
 }
 
+static void zebra_rnh_eval_nexthop_entry_srte(afi_t afi,
+					      struct route_node *nrn,
+					      struct rnh *rnh,
+					      struct zebra_sr_policy *policy,
+					      struct zebra_sr_policy *backup_policy)
+{
+	int state_changed = 0;
+	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(rnh->vrf_id);
+
+	if (rnh->policy != policy) {
+		rnh->srp_status = policy ? policy->status
+					: ZEBRA_SR_POLICY_DOWN;
+		state_changed = 1;
+	} else if (policy && (rnh->srp_status != policy->status)) {
+		rnh->srp_status = policy->status;
+		state_changed = 1;
+	}
+
+	if (rnh->backup_policy != backup_policy) {
+		rnh->backup_srp_status = backup_policy
+						 ? backup_policy->status
+						 : ZEBRA_SR_POLICY_DOWN;
+		state_changed = 1;
+	} else if (backup_policy &&
+		   rnh->backup_srp_status != backup_policy->status) {
+		rnh->backup_srp_status = backup_policy->status;
+		state_changed = 1;
+	}
+
+	if (state_changed) {
+		if (rnh->policy || rnh->backup_policy)
+			zebra_rnh_remove_from_srte_table(rnh);
+		zebra_rnh_store_in_srte_table(rnh, policy, backup_policy);
+		zebra_rnh_notify_protocol_clients(zvrf, afi, nrn, rnh, NULL,
+						  rnh->state);
+	}
+}
+
+void zebra_evaluate_rnh_by_srte(afi_t afi, struct rnh *rnh)
+{
+	struct zebra_sr_policy *policy = NULL;
+	struct zebra_sr_policy *backup_policy = NULL;
+	struct route_node *nrn = rnh->node;
+
+	policy = zebra_find_sr_policy_by_flag(&nrn->p, afi, rnh->srte_color,
+					      rnh->srte_color_flag);
+	backup_policy = zebra_find_sr_policy_by_flag(&nrn->p, afi,
+						     rnh->srte_backup_color,
+						     rnh->srte_backup_color_flag);
+	if ((!policy && !rnh->policy) &&
+	    (!backup_policy && !rnh->backup_policy))
+		return;
+
+	zebra_rnh_eval_nexthop_entry_srte(afi, nrn, rnh, policy, backup_policy);
+}
+
 void zebra_print_rnh_table(vrf_id_t vrfid, afi_t afi, safi_t safi,
 			   struct vty *vty, const struct prefix *p,
 			   json_object *json)
@@ -1197,7 +1332,7 @@ static bool compare_state(struct route_entry *r1,
 }
 
 int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
-			  vrf_id_t vrf_id, uint32_t srte_color)
+			  vrf_id_t vrf_id)
 {
 	struct stream *s = NULL;
 	struct route_entry *re;
@@ -1217,8 +1352,12 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 	zclient_create_header(s, ZEBRA_NEXTHOP_UPDATE, vrf_id);
 
 	/* Message flags. */
-	if (srte_color)
+	if (rnh->srte_color)
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE);
+	if (rnh->srp_status == ZEBRA_SR_POLICY_UP)
+		SET_FLAG(message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID);
+	if (rnh->backup_srp_status == ZEBRA_SR_POLICY_UP)
+		SET_FLAG(message, ZAPI_MESSAGE_SRTE_BACKUP_VALID);
 	stream_putl(s, message);
 
 	/*
@@ -1260,8 +1399,12 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 		goto failure;
 	}
 
-	// if (srte_color)
-	// 	stream_putl(s, srte_color);
+	if (rnh->srte_color) {
+		stream_putl(s, rnh->srte_color);
+		stream_putc(s, rnh->srte_color_flag);
+		stream_putl(s, rnh->srte_backup_color);
+		stream_putc(s, rnh->srte_backup_color_flag);
+	}
 
 	if (re) {
 		struct zapi_nexthop znh;

@@ -1542,6 +1542,47 @@ extern uint32_t ecommunity_select_color(const struct ecommunity *ecom)
 }
 
 
+void ecommunity_select_color_ex(const struct ecommunity *ecom,
+				uint32_t *color, uint8_t *color_flag,
+				uint32_t *backup_color,
+				uint8_t *backup_color_flag)
+{
+	uint32_t aux_color = 0;
+	uint32_t pri_color = 0;
+	uint32_t sla_color = 0;
+	uint8_t pri_color_flag = 0;
+	uint8_t sla_color_flag = 0;
+	uint8_t *p;
+	uint32_t c = 0;
+
+	*color = 0;
+	*color_flag = 0;
+	*backup_color = 0;
+	*backup_color_flag = 0;
+
+	if (!ecom || !ecom->size)
+		return;
+
+	for (p = ecom->val; c < ecom->size; p += ecom->unit_size, c++) {
+		if (p == NULL)
+			break;
+		if (p[0] == ECOMMUNITY_ENCODE_OPAQUE &&
+		    p[1] == ECOMMUNITY_OPAQUE_SUBTYPE_COLOR) {
+			ptr_get_be32((const uint8_t *)&p[4], &aux_color);
+			if (aux_color > pri_color) {
+				sla_color = pri_color;
+				sla_color_flag = pri_color_flag;
+				pri_color = aux_color;
+				pri_color_flag = p[2] >> 6;
+			}
+		}
+	}
+	*color = pri_color;
+	*color_flag = pri_color_flag;
+	*backup_color = sla_color;
+	*backup_color_flag = sla_color_flag;
+}
+
 /* return first occurence of type */
 extern struct ecommunity_val *ecommunity_lookup(const struct ecommunity *ecom,
 						uint8_t type, uint8_t subtype)

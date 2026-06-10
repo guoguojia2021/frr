@@ -537,9 +537,9 @@ void bgp_trackroute_adv_enable(struct peer *peer, afi_t afi, safi_t safi,
 	peer->advmap_config_change[afi][safi] = true;
 
 	tree = &bgp->condition_track_table[afi];
-	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0);
+	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0, 0, 0, 0);
 	if (!bnc) {
-		bnc = bnc_new(tree, &filter->advmap.condition_route, 0, 0);
+		bnc = bnc_new(tree, &filter->advmap.condition_route, 0, 0, 0, 0, 0);
 		bnc->bgp = bgp;
 		bnc->afi = afi;
 		bnc->ifindex_ipv6_ll = 0;
@@ -582,7 +582,7 @@ void bgp_trackroute_adv_disable(struct peer *peer, afi_t afi, safi_t safi,
 	peer->advmap_config_change[afi][safi] = true;
 
 	tree = &bgp->condition_track_table[afi];
-	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0);
+	bnc = bnc_find(tree, &filter->advmap.condition_route, 0, 0, 0, 0, 0);
 	if (!bnc)
 		return;
 

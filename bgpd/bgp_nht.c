@@ -200,7 +200,7 @@ void bgp_replace_nexthop_by_peer(struct peer *from, struct peer *to)
 		ifindex = from->connection->su.sin6.sin6_scope_id;
 
 	afi = family2afi(pp.family);
-	bncp = bnc_find(&from->bgp->nexthop_cache_table[afi], &pp, 0, ifindex);
+	bncp = bnc_find(&from->bgp->nexthop_cache_table[afi], &pp, 0, 0, 0, 0, ifindex);
 
 	if (!sockunion2hostprefix(&to->connection->su, &pt))
 		return;
@@ -213,7 +213,7 @@ void bgp_replace_nexthop_by_peer(struct peer *from, struct peer *to)
 	if (to->conf_if &&
 	    IN6_IS_ADDR_LINKLOCAL(&to->connection->su.sin6.sin6_addr))
 		ifindex = to->connection->su.sin6.sin6_scope_id;
-	bnct = bnc_find(&to->bgp->nexthop_cache_table[afi], &pt, 0, ifindex);
+	bnct = bnc_find(&to->bgp->nexthop_cache_table[afi], &pt, 0, 0, 0, 0, ifindex);
 
 	if (bnct != bncp)
 		return;
@@ -281,7 +281,7 @@ void bgp_unlink_nexthop_by_peer(struct peer *peer)
 		    IN6_IS_ADDR_LINKLOCAL(&peer->connection->su.sin6.sin6_addr))
 			ifindex = peer->connection->su.sin6.sin6_scope_id;
 		bnc = bnc_find(&peer->bgp->nexthop_cache_table[afi], &p, 0,
-			       ifindex);
+			       0, 0, 0, ifindex);
 	}
 
 	if (!bnc)
@@ -307,6 +307,9 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 	struct bgp_path_info *bpi_ultimate;
 	struct prefix p;
 	uint32_t srte_color = 0;
+	uint8_t srte_color_flag = 0;
+	uint32_t srte_backup_color = 0;
+	uint8_t srte_backup_color_flag = 0;
 	int is_bgp_static_route = 0;
 	ifindex_t ifindex = 0;
 
@@ -360,7 +363,14 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 			return 0;
 		}
 
-		srte_color = bgp_attr_get_color(pi->attr);
+		if (pi->attr->srte_color)
+			srte_color = pi->attr->srte_color;
+		else if (pi->attr->ecommunity)
+			ecommunity_select_color_ex(pi->attr->ecommunity,
+						   &srte_color,
+						   &srte_color_flag,
+						   &srte_backup_color,
+						   &srte_backup_color_flag);
 
 	} else if (peer) {
 		/*
@@ -396,9 +406,12 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 	else
 		tree = &bgp_nexthop->nexthop_cache_table[afi];
 
-	bnc = bnc_find(tree, &p, srte_color, ifindex);
+	bnc = bnc_find(tree, &p, srte_color, srte_color_flag,
+		       srte_backup_color, srte_backup_color_flag, ifindex);
 	if (!bnc) {
-		bnc = bnc_new(tree, &p, srte_color, ifindex);
+		bnc = bnc_new(tree, &p, srte_color, srte_color_flag,
+			      srte_backup_color, srte_backup_color_flag,
+			      ifindex);
 		bnc->afi = afi;
 		bnc->bgp = bgp_nexthop;
 		if (BGP_DEBUG(nht, NHT))
@@ -513,15 +526,24 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 		return bgp_isvalid_nexthop(bnc);
 	else if (safi == SAFI_UNICAST && pi &&
 		 pi->sub_type == BGP_ROUTE_IMPORTED &&
-		 BGP_PATH_INFO_NUM_LABELS(pi) && !bnc->is_evpn_gwip_nexthop)
-		return bgp_isvalid_nexthop_for_l3vpn(bnc, pi);
-	else if (safi == SAFI_MPLS_VPN && pi &&
+		 BGP_PATH_INFO_NUM_LABELS(pi) && !bnc->is_evpn_gwip_nexthop) {
+		if (!CHECK_FLAG(bgp_nexthop->flags,
+				BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL))
+			return bgp_isvalid_nexthop_for_l3vpn(bnc, pi);
+		return bgp_isvalid_nexthop_for_l3vpn(bnc, pi) ||
+		       CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+	} else if (safi == SAFI_MPLS_VPN && pi &&
 		 pi->sub_type != BGP_ROUTE_IMPORTED)
 		/* avoid not redistributing mpls vpn routes */
 		return 1;
-	else
+	else {
 		/* mpls-vpn routes with BGP_ROUTE_IMPORTED subtype */
-		return (bgp_isvalid_nexthop(bnc));
+		if (!CHECK_FLAG(bgp_nexthop->flags,
+				BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL))
+			return bgp_isvalid_nexthop(bnc);
+		return bgp_isvalid_nexthop(bnc) ||
+		       CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+	}
 }
 
 void bgp_delete_connected_nexthop(afi_t afi, struct peer *peer)
@@ -552,7 +574,7 @@ void bgp_delete_connected_nexthop(afi_t afi, struct peer *peer)
 	    IN6_IS_ADDR_LINKLOCAL(&peer->connection->su.sin6.sin6_addr))
 		ifindex = peer->connection->su.sin6.sin6_scope_id;
 	bnc = bnc_find(&peer->bgp->nexthop_cache_table[family2afi(p.family)],
-		       &p, 0, ifindex);
+		       &p, 0, 0, 0, 0, ifindex);
 	if (!bnc) {
 		if (BGP_DEBUG(nht, NHT))
 			zlog_debug(
@@ -649,6 +671,18 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 
 	if (nhr->nexthop_num != bnc->nexthop_num)
 		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
+
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE))
+		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
+
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID))
+		SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+	else
+		UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_BACKUP_VALID))
+		SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
+	else
+		UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
 
 	if (import_check && (nhr->type == ZEBRA_ROUTE_BGP ||
 			     !prefix_same(&bnc->prefix, &nhr->prefix))) {
@@ -1000,7 +1034,7 @@ void bgp_nht_interface_events(struct peer *peer)
 		ifindex = peer->connection->su.sin6.sin6_scope_id;
 
 	table = &bgp->nexthop_cache_table[AFI_IP6];
-	bnc = bnc_find(table, &p, 0, ifindex);
+	bnc = bnc_find(table, &p, 0, 0, 0, 0, ifindex);
 	if (!bnc)
 		return;
 
@@ -1039,7 +1073,9 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 			 nhr.metric, nhr.srte_color);
 	}
 
-	bnc_nhc = bnc_find(tree, match, nhr->srte_color, 0);
+	bnc_nhc = bnc_find(tree, match, nhr->srte_color,
+			   nhr->srte_color_flag, nhr->srte_backup_color,
+			   nhr->srte_backup_color_flag, 0);
 	if (bnc_nhc)
 		bgp_process_nexthop_update(bnc_nhc, nhr, false);
 	else if (BGP_DEBUG(nht, NHT))
@@ -1049,7 +1085,9 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 
 	tree = &bgp->import_check_table[afi];
 
-	bnc_import = bnc_find(tree, match, nhr->srte_color, 0);
+	bnc_import = bnc_find(tree, match, nhr->srte_color,
+			      nhr->srte_color_flag, nhr->srte_backup_color,
+			      nhr->srte_backup_color_flag, 0);
 	if (bnc_import) {
 		bgp_process_nexthop_update(bnc_import, nhr, true);
 
@@ -1075,7 +1113,9 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 			   bgp->name_pretty);
 
 	tree = &bgp->condition_track_table[afi];
-	bnc_cond = bnc_find(tree, match, nhr->srte_color, 0);
+	bnc_cond = bnc_find(tree, match, nhr->srte_color,
+			    nhr->srte_color_flag, nhr->srte_backup_color,
+			    nhr->srte_backup_color_flag, 0);
 	if (bnc_cond && bnc_cond->srte_color == 0)
 		bgp_process_cond_nexthop_update(bnc_cond, nhr);
 
@@ -1265,13 +1305,29 @@ static void sendmsg_zebra_rnh(struct bgp_nexthop_cache *bnc, int command)
 	}
 
 	if (BGP_DEBUG(zebra, ZEBRA))
-		zlog_debug("%s: sending cmd %s for %pFX (vrf %s)", __func__,
-			   zserv_command_string(command), &bnc->prefix,
-			   bnc->bgp->name_pretty);
+		zlog_debug("%s: sending cmd %s for %pFX (vrf %s color %u)",
+			   __func__, zserv_command_string(command),
+			   &bnc->prefix, bnc->bgp->name_pretty,
+			   bnc->srte_color);
 
-	ret = zclient_send_rnh(zclient, command, &bnc->prefix, SAFI_UNICAST,
-			       exact_match, resolve_via_default,
-			       bnc->bgp->vrf_id);
+	if (bnc->srte_color) {
+		struct zapi_color_para color_para = {0};
+
+		color_para.srte_color = bnc->srte_color;
+		color_para.srte_color_flag = bnc->srte_color_flag;
+		color_para.srte_backup_color = bnc->srte_backup_color;
+		color_para.srte_backup_color_flag = bnc->srte_backup_color_flag;
+		ret = zclient_send_rnh_color(zclient, command, &bnc->prefix,
+					     exact_match, resolve_via_default,
+					     bnc->bgp->vrf_id,
+					     NEXTHOP_REGISTER_TYPE_COLOR,
+					     &color_para);
+	} else {
+		ret = zclient_send_rnh(zclient, command, &bnc->prefix,
+				       SAFI_UNICAST, exact_match,
+				       resolve_via_default,
+				       bnc->bgp->vrf_id);
+	}
 	if (ret == ZCLIENT_SEND_FAILURE) {
 		flog_warn(EC_BGP_ZEBRA_SEND,
 			  "sendmsg_nexthop: zclient_send_message() failed");
@@ -1331,9 +1387,9 @@ void unregister_zebra_rnh(struct bgp_nexthop_cache *bnc)
 	}
 
 	import = bnc_find(&bgp->import_check_table[bnc->afi], &bnc->prefix, 0,
-			  0);
+			  0, 0, 0, 0);
 	nexthop = bnc_find(&bgp->nexthop_cache_table[bnc->afi], &bnc->prefix, 0,
-			   0);
+			   0, 0, 0, 0);
 
 	/*
 	 * If this entry has both a import and a nexthop entry
@@ -1472,6 +1528,13 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 				bnc_is_valid_nexthop =
 					bgp_isvalid_nexthop(bnc) ? true : false;
 		}
+
+		if (CHECK_FLAG(bnc->bgp->flags,
+			       BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL))
+			bnc_is_valid_nexthop =
+				bnc_is_valid_nexthop ||
+				CHECK_FLAG(bnc->flags,
+					   BGP_NEXTHOP_SRV6TE_VALID);
 
 		if (BGP_DEBUG(nht, NHT)) {
 
@@ -1727,7 +1790,7 @@ void bgp_nht_reg_enhe_cap_intfs(struct peer *peer)
 	    IN6_IS_ADDR_LINKLOCAL(&peer->connection->su.sin6.sin6_addr))
 		ifindex = peer->connection->su.sin6.sin6_scope_id;
 
-	bnc = bnc_find(&bgp->nexthop_cache_table[AFI_IP6], &p, 0, ifindex);
+	bnc = bnc_find(&bgp->nexthop_cache_table[AFI_IP6], &p, 0, 0, 0, 0, ifindex);
 	if (!bnc)
 		return;
 
@@ -1777,7 +1840,7 @@ void bgp_nht_dereg_enhe_cap_intfs(struct peer *peer)
 	    IN6_IS_ADDR_LINKLOCAL(&peer->connection->su.sin6.sin6_addr))
 		ifindex = peer->connection->su.sin6.sin6_scope_id;
 
-	bnc = bnc_find(&bgp->nexthop_cache_table[AFI_IP6], &p, 0, ifindex);
+	bnc = bnc_find(&bgp->nexthop_cache_table[AFI_IP6], &p, 0, 0, 0, 0, ifindex);
 	if (!bnc)
 		return;
 

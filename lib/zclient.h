@@ -425,6 +425,8 @@ extern int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS);
 #define ZAPI_MESSAGE_TABLEID 0x0100
 #define ZAPI_MESSAGE_SRTE 0x0200
 #define ZAPI_MESSAGE_OPAQUE 0x0400
+#define ZAPI_MESSAGE_SRTE_PRIMARY_VALID 0x1000
+#define ZAPI_MESSAGE_SRTE_BACKUP_VALID  0x2000
 
 #define ZSERV_VERSION 6
 /* Zserv protocol message header */
@@ -468,6 +470,7 @@ struct zapi_nexthop {
 
 	/* SR-TE color. */
 	uint32_t srte_color;
+	uint8_t srte_color_flag;
 
 	/* SRv6 localsid info for Endpoint-behaviour */
 	uint32_t seg6local_action;
@@ -491,8 +494,25 @@ struct zapi_nexthop {
 #define ZAPI_NEXTHOP_FLAG_SEG6		0x10
 #define ZAPI_NEXTHOP_FLAG_SEG6LOCAL	0x20
 #define ZAPI_NEXTHOP_FLAG_EVPN		0x40
+#define ZAPI_NEXTHOP_FLAG_SRTE		0x80
 
 #define ZAPI_NEXTHOP_FLAG_VRF_DEFAULT  0x100 /* VRF redirect to Default VRF */
+
+struct zapi_color_para {
+	uint32_t srte_color;
+	uint8_t srte_color_flag;
+	uint32_t srte_backup_color;
+	uint8_t srte_backup_color_flag;
+};
+
+#define NEXTHOP_REGISTER_TYPE_DEFAULT      0
+#define NEXTHOP_REGISTER_TYPE_COLOR        1
+#define NEXTHOP_REGISTER_TYPE_TRACK        2
+#define NEXTHOP_REGISTER_TYPE_IMPORTCHECK  3
+
+#define NEXTHOP_REGISTER_FLAG_EXTRAMATCH   0x01
+#define NEXTHOP_REGISTER_FLAG_USERDATA     0x02
+#define NEXTHOP_REGISTER_FLAG_IMPORTCHECK  0x08
 
 /*
  * ZAPI Nexthop Group. For use with protocol creation of nexthop groups.
@@ -633,6 +653,9 @@ struct zapi_route {
 
 	/* SR-TE color (used for nexthop updates only). */
 	uint32_t srte_color;
+	uint8_t srte_color_flag;
+	uint32_t srte_backup_color;
+	uint8_t srte_backup_color_flag;
 
 #define ZAPI_MESSAGE_OPAQUE_LENGTH 1024
 	struct {
@@ -1236,6 +1259,11 @@ extern enum zclient_send_status
 zclient_send_rnh(struct zclient *zclient, int command, const struct prefix *p,
 		 safi_t safi, bool connected, bool resolve_via_default,
 		 vrf_id_t vrf_id);
+extern enum zclient_send_status
+zclient_send_rnh_color(struct zclient *zclient, int command,
+		       const struct prefix *p, bool connected,
+		       bool resolve_via_default, vrf_id_t vrf_id,
+		       uint32_t type, struct zapi_color_para *color_para);
 int zapi_nexthop_encode(struct stream *s, const struct zapi_nexthop *api_nh,
 			uint32_t api_flags, uint32_t api_message);
 extern int zapi_route_encode(uint8_t, struct stream *, struct zapi_route *);

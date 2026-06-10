@@ -9,6 +9,7 @@
 #include "lib/zclient.h"
 #include "lib/lib_errors.h"
 
+#include "zebra/rib.h"
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_rnh.h"
@@ -189,8 +190,7 @@ static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 			zebra_sr_policy_notify_update_client(policy, client);
 		else
 			/* Fallback to the IGP shortest path. */
-			zebra_send_rnh_update(rnh, client, zvrf_id(zvrf),
-					      policy->color);
+			zebra_send_rnh_update(rnh, client, zvrf_id(zvrf));
 	}
 }
 
@@ -709,6 +709,31 @@ static int zebra_sr_policy_label_update_walk(struct hash_bucket *hb, void *arg)
 	}
 
 	return 0;
+}
+
+struct zebra_sr_policy *
+zebra_find_sr_policy_by_flag(struct prefix *p, afi_t afi, uint32_t color,
+			     uint8_t color_flag)
+{
+	struct zebra_sr_policy *policy = NULL;
+
+	if (color_flag == ZEBRA_NHT_TYPE_SRTE_EXTRA_MATCH) {
+		policy = zebra_sr_policy_lookup_by_prefix(p, color);
+		if (!policy || policy->status != ZEBRA_SR_POLICY_UP)
+			policy = NULL;
+	} else if (color_flag == ZEBRA_NHT_TYPE_SRTE_VIA_DEFAULT_MATCH) {
+		policy = zebra_sr_policy_match_by_prefix(p, color);
+	} else if (color_flag == ZEBRA_NHT_TYPE_SRTE_VIA_NULL_MATCH) {
+		struct prefix endpoint = {0};
+
+		if (afi == AFI_IP)
+			endpoint.family = AF_INET;
+		else if (afi == AFI_IP6)
+			endpoint.family = AF_INET6;
+		policy = zebra_sr_policy_match_by_prefix(&endpoint, color);
+	}
+
+	return policy;
 }
 
 void zebra_srte_init(void)

@@ -909,6 +909,64 @@ enum zclient_send_status zclient_send_rnh(struct zclient *zclient, int command,
 	return zclient_send_message(zclient);
 }
 
+enum zclient_send_status
+zclient_send_rnh_color(struct zclient *zclient, int command,
+		       const struct prefix *p, bool connected,
+		       bool resolve_via_def, vrf_id_t vrf_id,
+		       uint32_t type, struct zapi_color_para *color_para)
+{
+	struct stream *s;
+	uint8_t flags = 0;
+
+	s = zclient->obuf;
+	stream_reset(s);
+	zclient_create_header(s, command, vrf_id);
+
+	if (connected)
+		SET_FLAG(flags, NEXTHOP_REGISTER_FLAG_EXTRAMATCH);
+	if (color_para)
+		SET_FLAG(flags, NEXTHOP_REGISTER_FLAG_USERDATA);
+	if (type == NEXTHOP_REGISTER_TYPE_IMPORTCHECK)
+		SET_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK);
+	if (type == NEXTHOP_REGISTER_TYPE_TRACK)
+		SET_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE);
+
+	stream_putc(s, flags);
+	stream_putc(s, (resolve_via_def) ? 1 : 0);
+	stream_putw(s, SAFI_UNICAST);
+	stream_putw(s, PREFIX_FAMILY(p));
+	stream_putc(s, p->prefixlen);
+	switch (PREFIX_FAMILY(p)) {
+	case AF_INET:
+		stream_put_in_addr(s, &p->u.prefix4);
+		break;
+	case AF_INET6:
+		stream_put(s, &(p->u.prefix6), 16);
+		break;
+	default:
+		break;
+	}
+
+	if (color_para) {
+		stream_putl(s, type);
+		switch (type) {
+		case NEXTHOP_REGISTER_TYPE_COLOR:
+			stream_putl(s, color_para->srte_color);
+			stream_putc(s, color_para->srte_color_flag);
+			stream_putl(s, color_para->srte_backup_color);
+			stream_putc(s, color_para->srte_backup_color_flag);
+			break;
+		default:
+			zlog_err("error type with userdata:%u", type);
+			break;
+		}
+	}
+
+	stream_putw_at(s, 0, stream_get_endp(s));
+
+	return zclient_send_message(zclient);
+}
+
 /*
  * "xdr_encode"-like interface that allows daemon (client) to send
  * a message to zebra server for a route that needs to be
@@ -2529,8 +2587,12 @@ static bool zapi_nexthop_update_decode(struct stream *s, struct prefix *match,
 	default:
 		break;
 	}
-	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE))
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE)) {
 		STREAM_GETL(s, nhr->srte_color);
+		STREAM_GETC(s, nhr->srte_color_flag);
+		STREAM_GETL(s, nhr->srte_backup_color);
+		STREAM_GETC(s, nhr->srte_backup_color_flag);
+	}
 
 	STREAM_GETC(s, nhr->type);
 	STREAM_GETW(s, nhr->instance);

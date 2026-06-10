@@ -11,6 +11,7 @@
 #include "lib/zclient.h"
 #include "lib/srte.h"
 #include "lib/hash.h"
+#include "zebra/rib.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +56,9 @@ struct zebra_sr_policy {
 	struct zebra_lsp *lsp;
 	struct zebra_vrf *zvrf;
 	int sock;
+
+	struct rnh_srte_list_head nht;
+	struct rnh_backup_srte_list_head backup_nht;
 };
 RB_HEAD(zebra_sr_policy_instance_head, zebra_sr_policy);
 RB_PROTOTYPE(zebra_sr_policy_instance_head, zebra_sr_policy, entry,
@@ -96,6 +100,9 @@ zebra_sr_policy_match_by_prefix(struct prefix *p, uint32_t color);
 extern struct route_table *zebra_srte_table_create(afi_t afi, uint32_t color);
 extern void *srte_table_alloc(void *arg);
 extern void zebra_free_sr_table(struct route_table *table);
+extern struct zebra_sr_policy *
+zebra_find_sr_policy_by_flag(struct prefix *p, afi_t afi, uint32_t color,
+			     uint8_t color_flag);
 
 #ifdef __cplusplus
 }

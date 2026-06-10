@@ -121,6 +121,7 @@ struct nexthop {
 #define NEXTHOP_FLAG_EVPN       (1 << 8) /* nexthop is EVPN */
 #define NEXTHOP_FLAG_LINKDOWN   (1 << 9) /* is not removed on link down */
 #define NEXTHOP_FLAG_IS_BACKUP    (1 << 10)
+#define NEXTHOP_FLAG_SRV6_TUNNEL  (1 << 11)
 	/* which flags are part of nexthop_hash().  Should probably be split
 	 * off into a separate field...
 	 */

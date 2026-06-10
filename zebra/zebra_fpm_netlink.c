@@ -27,6 +27,7 @@
 #include "zebra/kernel_netlink.h"
 #include "zebra/rt_netlink.h"
 #include "nexthop.h"
+#include "srv6.h"
 
 #include "zebra/zebra_fpm_private.h"
 #include "zebra/zebra_vxlan_private.h"
@@ -59,6 +60,7 @@ static size_t af_addr_size(uint8_t af)
 enum fpm_nh_encap_type_t {
 	FPM_NH_ENCAP_NONE = 0,
 	FPM_NH_ENCAP_VXLAN = 100,
+	FPM_NH_ENCAP_SRV6_SERVICE_SID = 101,
 	FPM_NH_ENCAP_MAX,
 };
 
@@ -73,6 +75,9 @@ static const char *fpm_nh_encap_type_to_str(enum fpm_nh_encap_type_t encap_type)
 
 	case FPM_NH_ENCAP_VXLAN:
 		return "VxLAN";
+
+	case FPM_NH_ENCAP_SRV6_SERVICE_SID:
+		return "SRv6-ServiceSID";
 
 	case FPM_NH_ENCAP_MAX:
 		return "invalid";
@@ -89,10 +94,25 @@ enum vxlan_encap_info_type_t {
 	VXLAN_VNI = 0,
 };
 
+enum srv6_servicesid_encap_info_type_t {
+	SEG6_ADDR = 0,
+	SEG6_SRC = 1,
+	SEG6_ENDPOINT = 2,
+	SEG6_COLOR = 3,
+	SEG6_SIDLISTNAME = 4,
+};
+
+struct srv6_servicesid_encap_info_t {
+	struct in6_addr seg6;
+	struct in6_addr endpoint;
+	uint32_t color;
+};
+
 struct fpm_nh_encap_info_t {
 	enum fpm_nh_encap_type_t encap_type;
 	union {
 		struct vxlan_encap_info_t vxlan_encap;
+		struct srv6_servicesid_encap_info_t srv6_service_encap;
 	};
 };
 
@@ -222,6 +242,19 @@ static int netlink_route_info_add_nh(struct netlink_route_info *ri,
 		}
 
 		nhi.encap_info.vxlan_encap.vni = vni;
+	} else if (re && nexthop->nh_srv6 && nexthop->nh_srv6->seg6_segs &&
+		   nexthop->nh_srv6->seg6_segs->num_segs > 0 &&
+		   !sid_zero(nexthop->nh_srv6->seg6_segs)) {
+		nhi.encap_info.encap_type = FPM_NH_ENCAP_SRV6_SERVICE_SID;
+		nhi.encap_info.srv6_service_encap.seg6 =
+			nexthop->nh_srv6->seg6_segs->seg[0];
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+			nhi.gateway = &nexthop->gate;
+			nhi.encap_info.srv6_service_encap.endpoint =
+				nexthop->gate.ipv6;
+			nhi.encap_info.srv6_service_encap.color =
+				nexthop->srte_color;
+		}
 	}
 
 	/*
@@ -355,6 +388,7 @@ static int netlink_route_info_encode(struct netlink_route_info *ri,
 	struct rtattr *nest, *inner_nest;
 	struct rtnexthop *rtnh;
 	struct vxlan_encap_info_t *vxlan;
+	struct srv6_servicesid_encap_info_t *srv6;
 	struct in6_addr ipv6;
 
 	struct {
@@ -446,6 +480,22 @@ static int netlink_route_info_encode(struct netlink_route_info *ri,
 				      vxlan->vni);
 			nl_attr_nest_end(&req->n, nest);
 			break;
+		case FPM_NH_ENCAP_SRV6_SERVICE_SID:
+			nl_attr_put16(&req->n, in_buf_len, RTA_ENCAP_TYPE,
+				      encap);
+			srv6 = &nhi->encap_info.srv6_service_encap;
+			nest = nl_attr_nest(&req->n, in_buf_len, RTA_ENCAP);
+			nl_attr_put(&req->n, in_buf_len, SEG6_ADDR,
+				    &srv6->seg6, sizeof(struct in6_addr));
+			if (srv6->color) {
+				nl_attr_put(&req->n, in_buf_len, SEG6_ENDPOINT,
+					    &srv6->endpoint,
+					    sizeof(struct in6_addr));
+				nl_attr_put32(&req->n, in_buf_len, SEG6_COLOR,
+					      srv6->color);
+			}
+			nl_attr_nest_end(&req->n, nest);
+			break;
 		}
 
 		goto done;
@@ -483,6 +533,23 @@ static int netlink_route_info_encode(struct netlink_route_info *ri,
 				nl_attr_nest(&req->n, in_buf_len, RTA_ENCAP);
 			nl_attr_put32(&req->n, in_buf_len, VXLAN_VNI,
 				      vxlan->vni);
+			nl_attr_nest_end(&req->n, inner_nest);
+			break;
+		case FPM_NH_ENCAP_SRV6_SERVICE_SID:
+			nl_attr_put16(&req->n, in_buf_len, RTA_ENCAP_TYPE,
+				      encap);
+			srv6 = &nhi->encap_info.srv6_service_encap;
+			inner_nest =
+				nl_attr_nest(&req->n, in_buf_len, RTA_ENCAP);
+			nl_attr_put(&req->n, in_buf_len, SEG6_ADDR,
+				    &srv6->seg6, sizeof(struct in6_addr));
+			if (srv6->color) {
+				nl_attr_put(&req->n, in_buf_len, SEG6_ENDPOINT,
+					    &srv6->endpoint,
+					    sizeof(struct in6_addr));
+				nl_attr_put32(&req->n, in_buf_len, SEG6_COLOR,
+					      srv6->color);
+			}
 			nl_attr_nest_end(&req->n, inner_nest);
 			break;
 		}
