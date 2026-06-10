@@ -1283,7 +1283,7 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 
 	while (l < hdr->length) {
 		rnh_type_flag = 0;
-		// sr-te function todo
+		// hcjxxx:sr-te function todo
 		//STREAM_GETC(s, flags);
 		STREAM_GETC(s, connected);
 		STREAM_GETC(s, resolve_via_default);
@@ -1378,7 +1378,7 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 
 	while (l < hdr->length) {
 		uint8_t ignore;
-		uint8_t flags;
+		uint8_t flags=0;
 
 		// hcjxxx: sr-te function todo
 		//STREAM_GETC(s, flags);
