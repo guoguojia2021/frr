@@ -2767,6 +2767,53 @@ void peer_nsf_stop(struct peer *peer)
  * said, getting here for a "Deleted" peer is a bug in the neighbour
  * FSM.
  */
+
+void peer_quick_delete(struct peer *peer)
+{
+	struct bgp *bgp = peer->bgp;
+	struct listnode *pn;
+
+	bgp_keepalives_off(peer->connection);
+	bgp_reads_off(peer->connection);
+	bgp_writes_off(peer->connection);
+	event_cancel_event_ready(bm->master, peer->connection);
+
+	SET_FLAG(peer->flags, PEER_FLAG_DELETE);
+
+	bgp_stop(peer->connection);
+
+	UNSET_FLAG(peer->flags, PEER_FLAG_DELETE);
+
+	if (peer->doppelganger) {
+		peer->doppelganger->doppelganger = NULL;
+		peer->doppelganger = NULL;
+	}
+
+	UNSET_FLAG(peer->sflags, PEER_STATUS_ACCEPT_PEER);
+	bgp_fsm_change_status(peer->connection, Deleted);
+
+	bgp_timer_set(peer->connection);
+
+	if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)
+	    && (pn = listnode_lookup(bgp->peer, peer))) {
+		list_delete_node(bgp->peer, pn);
+		hash_release(bgp->peerhash, peer);
+		peer_unlock(peer);
+	}
+
+	if (peer->connection->su_local) {
+		sockunion_free(peer->connection->su_local);
+		peer->connection->su_local = NULL;
+	}
+
+	if (peer->connection->su_remote) {
+		sockunion_free(peer->connection->su_remote);
+		peer->connection->su_remote = NULL;
+	}
+
+	peer_unlock(peer);
+}
+
 int peer_delete(struct peer *peer)
 {
 	int i;

@@ -627,7 +627,10 @@ static void bgp_accept(struct event *thread)
 		if (bgp_debug_neighbor_events(peer))
 			zlog_debug("[Event] New active connection from peer %s, Killing previous active connection",
 				   peer->host);
-		peer_delete(peer->doppelganger);
+		if (peer->doppelganger->connection->status != Established)
+			peer_quick_delete(peer->doppelganger);
+		else
+			peer_delete(peer->doppelganger);
 	}
 
 	doppelganger = peer_create(&su, peer->conf_if, bgp, peer->local_as, peer->as, peer->as_type,

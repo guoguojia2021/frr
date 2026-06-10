@@ -2572,6 +2572,7 @@ extern int peer_remote_as(struct bgp *bgp, union sockunion *su,
 			  enum peer_asn_type as_type, const char *as_str);
 extern int peer_group_remote_as(struct bgp *bgp, const char *peer_str, as_t *as,
 				enum peer_asn_type as_type, const char *as_str);
+extern void peer_quick_delete(struct peer *peer);
 extern int peer_delete(struct peer *peer);
 extern void peer_notify_unconfig(struct peer_connection *connection);
 extern bool peer_notify_config_change(struct peer_connection *connection);
