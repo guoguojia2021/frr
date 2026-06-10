@@ -1065,7 +1065,8 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 				    pi->type == ZEBRA_ROUTE_BGP &&
 				    pi->sub_type == BGP_ROUTE_STATIC)
 					vpn_leak_from_vrf_update(bgp_default,
-								 bgp, pi);
+								 bgp, pi,
+								 NULL);
 			bgp_dest_unlock_node(dest);
 		}
 	} else if (BGP_DEBUG(nht, NHT))
@@ -1521,7 +1522,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 			 * the vpn exportation needs to be triggered
 			 */
 			vpn_leak_from_vrf_update(bgp_get_default(), bgp_path,
-						 path);
+						 path, NULL);
 		else if (path->sub_type == BGP_ROUTE_REDISTRIBUTE &&
 			 safi == SAFI_UNICAST &&
 			 (bgp_path->inst_type == BGP_INSTANCE_TYPE_VRF ||
@@ -1531,7 +1532,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 			 * exportation needs to be triggered
 			 */
 			vpn_leak_from_vrf_update(bgp_get_default(), bgp_path,
-						 path);
+						 path, NULL);
 		else if (path_valid != bnc_is_valid_nexthop) {
 			if (path_valid) {
 				/* No longer valid, clear flag; also for EVPN
@@ -1568,7 +1569,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 				     BGP_INSTANCE_TYPE_VIEW))
 					vpn_leak_from_vrf_update(
 						bgp_get_default(), bgp_path,
-						path);
+						path, NULL);
 			}
 		}
 

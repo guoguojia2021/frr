@@ -16,6 +16,7 @@ lib_libfrr_la_SOURCES = \
 	lib/asn.c \
 	lib/base64.c \
 	lib/bfd.c \
+	lib/bitmap.c \
 	lib/buffer.c \
 	lib/checksum.c \
 	lib/command.c \
@@ -213,6 +214,7 @@ pkginclude_HEADERS += \
 	lib/base64.h \
 	lib/bfd.h \
 	lib/bitfield.h \
+	lib/bitmap.h \
 	lib/buffer.h \
 	lib/checksum.h \
 	lib/mlag.h \

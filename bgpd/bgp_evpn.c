@@ -3211,7 +3211,7 @@ static int install_evpn_route_entry_in_vrf(struct bgp *bgp_vrf,
 	bgp_process(bgp_vrf, dest, pi, afi, safi);
 
 	/* Process for route leaking. */
-	vpn_leak_from_vrf_update(bgp_get_default(), bgp_vrf, pi);
+	vpn_leak_from_vrf_update(bgp_get_default(), bgp_vrf, pi, NULL);
 
 	if (bgp_debug_zebra(NULL)) {
 		struct ipaddr nhip = {};

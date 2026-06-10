@@ -53,6 +53,7 @@
 #include "bgpd/bgp_nexthop.h"
 #include "bgpd/bgp_damp.h"
 #include "bgpd/bgp_mplsvpn.h"
+#include "bgpd/bgp_route_target.h"
 #ifdef ENABLE_BGP_VNC
 #include "bgpd/rfapi/bgp_rfapi_cfg.h"
 #include "bgpd/rfapi/rfapi_backend.h"
@@ -4336,6 +4337,14 @@ int bgp_delete(struct bgp *bgp, int check_gr)
 	bgp_cleanup_routes(bgp);
 
 	for (afi = 0; afi < AFI_MAX; ++afi) {
+		if (bgp->vpn_policy[afi]
+			    .rtlist[BGP_VPN_POLICY_DIR_FROMVPN]) {
+			bgp_unmap_vrf_to_its_rts(
+				bgp->vpn_policy[afi]
+					.rtlist[BGP_VPN_POLICY_DIR_FROMVPN],
+				bgp);
+		}
+
 		if (!bgp->vpn_policy[afi].import_redirect_rtlist)
 			continue;
 		ecommunity_free(
@@ -9084,6 +9093,12 @@ void bgp_master_init(struct event_loop *master, const int buffer_size,
 	/* mpls label dynamic allocation pool */
 	bgp_lp_init(bm->master, &bm->labelpool);
 
+	bm->vrf_import_rt_hash =
+		hash_create(bgp_import_rt_hash_key_make,
+			    bgp_import_rt_hash_cmp,
+			    "BGP VRF Import RT Hash");
+	bm->bitmap_leakvrf = bitmap_allocate(BGP_VRF_RANGE);
+
 	bgp_nhg_init();
 	bgp_evpn_mh_init();
 	QOBJ_REG(bm, bgp_master);
@@ -9322,6 +9337,12 @@ void bgp_terminate(void)
 	EVENT_OFF(bm->t_bgp_zebra_route);
 	EVENT_OFF(bm->t_bgp_zebra_l2_vni);
 	EVENT_OFF(bm->t_bgp_zebra_l3_vni);
+
+	if (bm->vrf_import_rt_hash) {
+		hash_clean_and_free(&bm->vrf_import_rt_hash,
+				    bgp_hash_irt_free);
+	}
+	bitmap_free(bm->bitmap_leakvrf);
 
 	bgp_mac_finish();
 }

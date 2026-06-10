@@ -50,6 +50,7 @@
 #include "bgpd/bgp_regex.h"
 #include "bgpd/bgp_route.h"
 #include "bgpd/bgp_mplsvpn.h"
+#include "bgpd/bgp_route_target.h"
 #include "bgpd/bgp_zebra.h"
 #include "bgpd/bgp_table.h"
 #include "bgpd/bgp_vty.h"
@@ -10837,7 +10838,16 @@ DEFPY (af_rt_vpn_imexport,
 		if (!dodir[dir])
 			continue;
 
+		if (yes && bgp->vpn_policy[afi].rtlist[dir] &&
+		    ecommunity_cmp(bgp->vpn_policy[afi].rtlist[dir], ecom))
+			continue;
+
 		vpn_leak_prechange(dir, afi, bgp_get_default(), bgp);
+
+		if (dir == BGP_VPN_POLICY_DIR_FROMVPN &&
+		    bgp->vpn_policy[afi].rtlist[dir])
+			bgp_unmap_vrf_to_its_rts(
+				bgp->vpn_policy[afi].rtlist[dir], bgp);
 
 		if (yes) {
 			if (bgp->vpn_policy[afi].rtlist[dir])
@@ -10851,6 +10861,11 @@ DEFPY (af_rt_vpn_imexport,
 						&bgp->vpn_policy[afi].rtlist[dir]);
 			bgp->vpn_policy[afi].rtlist[dir] = NULL;
 		}
+
+		if (dir == BGP_VPN_POLICY_DIR_FROMVPN &&
+		    bgp->vpn_policy[afi].rtlist[dir])
+			bgp_map_vrf_to_its_rts(
+				bgp->vpn_policy[afi].rtlist[dir], bgp);
 
 		vpn_leak_postchange(dir, afi, bgp_get_default(), bgp);
 	}

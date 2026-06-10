@@ -221,6 +221,10 @@ struct bgp_master {
 
 	bool terminating;	/* global flag that sigint terminate seen */
 
+	/* Hash table of Import RTs to VRFs for route leak optimization */
+	struct hash *vrf_import_rt_hash;
+	unsigned long *bitmap_leakvrf;
+
 	/* TOS value for outgoing packets in BGP connections */
 	uint8_t ip_tos;
 

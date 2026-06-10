@@ -5890,6 +5890,12 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 			}
 		}
 
+		/* Save old ecommunity before unintern for RT change tracking */
+		struct ecommunity *old_extcom = NULL;
+		struct ecommunity *pi_ecom = bgp_attr_get_ecommunity(pi->attr);
+		if (pi_ecom)
+			old_extcom = ecommunity_dup(pi_ecom);
+
 		/* Update to new attribute.  */
 		bgp_attr_unintern(&pi->attr);
 		pi->attr = attr_new;
@@ -6001,7 +6007,8 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 		    && (bgp->inst_type == BGP_INSTANCE_TYPE_VRF
 			|| bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {
 
-			vpn_leak_from_vrf_update(bgp_get_default(), bgp, pi);
+			vpn_leak_from_vrf_update(bgp_get_default(), bgp, pi,
+						 old_extcom);
 		}
 		if (SAFI_UNICAST == safi
 		    && (bgp->inst_type == BGP_INSTANCE_TYPE_VRF
@@ -6019,8 +6026,12 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 		}
 		if ((SAFI_MPLS_VPN == safi)
 		    && (bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {
-			vpn_leak_to_vrf_update(bgp, pi, prd, peer);
+			vpn_leak_to_vrf_update_ex(bgp, pi, prd, peer,
+						  old_extcom);
 		}
+
+		if (old_extcom)
+			ecommunity_free(&old_extcom);
 
 #ifdef ENABLE_BGP_VNC
 		if (SAFI_MPLS_VPN == safi) {
@@ -6121,7 +6132,7 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 	if (SAFI_UNICAST == safi
 	    && (bgp->inst_type == BGP_INSTANCE_TYPE_VRF
 		|| bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {
-		vpn_leak_from_vrf_update(bgp_get_default(), bgp, new);
+		vpn_leak_from_vrf_update(bgp_get_default(), bgp, new, NULL);
 	}
 	if (SAFI_UNICAST == safi
 	    && (bgp->inst_type == BGP_INSTANCE_TYPE_VRF
@@ -7726,7 +7737,7 @@ void bgp_static_update(struct bgp *bgp, const struct prefix *p,
 				|| bgp->inst_type
 					   == BGP_INSTANCE_TYPE_DEFAULT)) {
 				vpn_leak_from_vrf_update(bgp_get_default(), bgp,
-							 pi);
+							 pi, NULL);
 			}
 			if (SAFI_UNICAST == safi
 			    && (bgp->inst_type == BGP_INSTANCE_TYPE_VRF
@@ -7784,7 +7795,7 @@ void bgp_static_update(struct bgp *bgp, const struct prefix *p,
 	if (SAFI_UNICAST == safi &&
 	    (bgp->inst_type == BGP_INSTANCE_TYPE_VRF ||
 	     bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {
-		vpn_leak_from_vrf_update(bgp_get_default(), bgp, new);
+		vpn_leak_from_vrf_update(bgp_get_default(), bgp, new, NULL);
 	}
 	if (SAFI_UNICAST == safi &&
 	    (bgp->inst_type == BGP_INSTANCE_TYPE_VRF ||
@@ -9959,7 +9970,8 @@ void bgp_redistribute_add(struct bgp *bgp, struct prefix *p,
 					== BGP_INSTANCE_TYPE_DEFAULT)) {
 
 					vpn_leak_from_vrf_update(
-						bgp_get_default(), bgp, bpi);
+						bgp_get_default(), bgp, bpi,
+						NULL);
 				}
 				if ((bgp->inst_type == BGP_INSTANCE_TYPE_VRF)
 				    || (bgp->inst_type
@@ -9992,7 +10004,8 @@ void bgp_redistribute_add(struct bgp *bgp, struct prefix *p,
 		if ((bgp->inst_type == BGP_INSTANCE_TYPE_VRF)
 		    || (bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {
 
-			vpn_leak_from_vrf_update(bgp_get_default(), bgp, new);
+			vpn_leak_from_vrf_update(bgp_get_default(), bgp, new,
+						 NULL);
 		}
 		if ((bgp->inst_type == BGP_INSTANCE_TYPE_VRF)
 		    || (bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)) {

@@ -44,7 +44,8 @@ extern int bgp_show_mpls_vpn(struct vty *vty, afi_t afi, struct prefix_rd *prd,
 			     int tags, bool use_json);
 
 extern void vpn_leak_from_vrf_update(struct bgp *to_bgp, struct bgp *from_bgp,
-				     struct bgp_path_info *path_vrf);
+				     struct bgp_path_info *path_vrf,
+				     struct ecommunity *old_extcom);
 
 extern void vpn_leak_from_vrf_withdraw(struct bgp *to_bgp, struct bgp *from_bgp,
 				       struct bgp_path_info *path_vrf);
@@ -80,6 +81,12 @@ extern void vpn_leak_to_vrf_update(struct bgp *from_bgp, struct bgp_path_info *p
 				   struct prefix_rd *prd, struct peer *peer);
 
 extern void vpn_leak_to_vrf_withdraw(struct bgp_path_info *path_vpn);
+
+extern void vpn_leak_to_vrf_update_ex(struct bgp *from_bgp,
+				      struct bgp_path_info *path_vpn,
+				      struct prefix_rd *prd,
+				      struct peer *peer,
+				      struct ecommunity *old_extcom);
 
 extern void vpn_leak_zebra_vrf_label_update(struct bgp *bgp, afi_t afi);
 extern void vpn_leak_zebra_vrf_label_withdraw(struct bgp *bgp, afi_t afi);
