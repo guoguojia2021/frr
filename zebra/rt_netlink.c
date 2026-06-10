@@ -1444,7 +1444,7 @@ static int netlink_route_change_read_multicast(struct nlmsghdr *h,
 		ifp = if_lookup_by_index(iif, vrf);
 		zlog_debug(
 			"MCAST VRF: %s(%d) %s (%pIA,%pIA) IIF: %s(%d) OIF: %s jiffies: %lld",
-			zvrf_name(zvrf), vrf, nl_msg_type_to_str(h->nlmsg_type),
+			zvrf_alias_name(zvrf), vrf, nl_msg_type_to_str(h->nlmsg_type),
 			&m->src, &m->grp, ifp ? ifp->name : "Unknown", iif,
 			oif_list, m->lastused);
 	}
