@@ -3651,6 +3651,7 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 		switch (status) {
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			SET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
+			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 			zebra_nhg_handle_install(nhe, true);
 
 			/* If daemon nhg, send it an update */
@@ -3679,6 +3680,7 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 					EC_ZEBRA_DP_INSTALL_FAIL,
 					"Failed to install Nexthop (%pNG) into the kernel",
 					nhe);
+			SET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 			break;
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
 			flog_err(EC_ZEBRA_DP_INVALID_RC,
