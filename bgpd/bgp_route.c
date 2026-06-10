@@ -4639,9 +4639,8 @@ static void process_eoiu_marker(struct bgp_dest *dest)
 		return;
 	}
 
-	if (BGP_DEBUG(update, UPDATE_IN))
-		zlog_debug("EOIU Marker dequeued from sub-queue %s",
-			   subqueue2str(META_QUEUE_EOIU_MARKER));
+	// if (BGP_DEBUG(update, UPDATE_IN))
+	zlog_notice("EOIU Marker dequeued from sub-queue %s",subqueue2str(META_QUEUE_OTHER_ROUTE));
 
 	bgp_process_main_one(info->bgp, NULL, 0, 0);
 
@@ -4668,7 +4667,18 @@ static unsigned int process_subq(struct bgp_dest_queue *subq, enum meta_queue_in
 		process_subq_early_route(dest);
 		break;
 	case META_QUEUE_OTHER_ROUTE:
-		process_subq_other_route(dest);
+		/*
+		 * The EOIU marker is enqueued into the OTHER_ROUTE subqueue so it
+		 * shares the same FIFO as regular routes and can no longer be
+		 * starved by a continuously-filled OTHER_ROUTE queue. The marker is
+		 * a dummy dest with no route_node (rn == NULL); detect it here and
+		 * route it to the EOIU handler instead of the regular path, which
+		 * would otherwise dereference a NULL route_node.
+		 */
+		if (bgp_dest_to_rnode(dest) == NULL)
+			process_eoiu_marker(dest);
+		else
+			process_subq_other_route(dest);
 		break;
 	case META_QUEUE_EOIU_MARKER:
 		process_eoiu_marker(dest);
@@ -4989,7 +4999,14 @@ void bgp_add_eoiu_mark(struct bgp *bgp)
 	eoiu_info->bgp = bgp;
 
 	bgp_dest_set_bgp_eoiu_info(dummy_dest, eoiu_info);
-	eoiu_marker_process(bgp, dummy_dest);
+	/*
+	 * Enqueue the EOIU marker into the OTHER_ROUTE subqueue rather than the
+	 * dedicated lowest-priority EOIU subqueue. Sharing the OTHER_ROUTE FIFO
+	 * guarantees the marker is drained in order, right behind the routes
+	 * that piled up during update-delay, so it can never be permanently
+	 * starved by the strict-priority meta-queue scheduling.
+	 */
+	other_route_process(bgp, dummy_dest);
 }
 
 static void bgp_maximum_prefix_restart_timer(struct event *thread)
