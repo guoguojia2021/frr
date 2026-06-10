@@ -51,6 +51,7 @@ struct bgp_nexthop_cache {
 #define BGP_NEXTHOP_CHANGED	      (1 << 0)
 #define BGP_NEXTHOP_METRIC_CHANGED    (1 << 1)
 #define BGP_NEXTHOP_MACIP_CHANGED     (1 << 2)
+#define BGP_NEXTHOP_COUNT_CHANGED     (1 << 3)
 
 	struct nexthop *nexthop;
 	time_t last_update;

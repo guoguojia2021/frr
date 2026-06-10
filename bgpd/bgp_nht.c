@@ -669,8 +669,12 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 	if (nhr->metric != bnc->metric)
 		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED);
 
-	if (nhr->nexthop_num != bnc->nexthop_num)
-		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
+	if (nhr->nexthop_num != bnc->nexthop_num) {
+		if (!nhr->nexthop_num || !bnc->nexthop_num)
+			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
+		else
+			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED);
+	}
 
 	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE))
 		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
@@ -1575,6 +1579,9 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED) ||
 		    bgp_attr_get_color(path->attr))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
+		else if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
+			 !path->attr->srv6_l3vpn && !path->attr->srv6_vpn)
+			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 
 		path_valid = CHECK_FLAG(path->flags, BGP_PATH_VALID);
 		if (path->type == ZEBRA_ROUTE_BGP &&
@@ -1640,7 +1647,9 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 			hook_call(bgp_nht_path_update, bgp_path, path, bnc_is_valid_nexthop);
 
 		if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED) ||
-		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED))
+		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED) ||
+		    (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
+		     !path->attr->srv6_l3vpn && !path->attr->srv6_vpn))
 			bgp_process(bgp_path, dest, path, afi, safi);
 	}
 
