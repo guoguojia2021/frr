@@ -73,9 +73,9 @@ override_dh_auto_configure:
 		--enable-multipath=256 \
 		--enable-pcre2posix \
 		\
-		--enable-user=frr \
-		--enable-group=frr \
-		--enable-vty-group=frrvty \
+		--enable-user=root \
+		--enable-group=root \
+		--enable-vty-group=root \
 		--enable-configfile-mask=0640 \
 		--enable-logfile-mask=0640 \
 		# end
