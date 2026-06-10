@@ -394,6 +394,12 @@ identity set-extcommunity-color {
       "Set the BGP AS-path overwrite";
   }
 
+  identity high-priority {
+    base frr-route-map:rmap-set-type;
+    description
+      "Mark route as high priority";
+  }
+
   grouping extcommunity-non-transitive-types {
     leaf two-octet-as-specific {
       type boolean;
@@ -1119,7 +1125,14 @@ identity set-extcommunity-color {
           "Replace ASNs to local AS number";
       }
     }
-
+    case high-priority {
+      when "derived-from-or-self(../frr-route-map:action, 'frr-bgp-route-map:high-priority')";
+      leaf high-priority {
+        type empty;
+        description
+          "Mark route as high priority";
+      }
+    }
     case community {
       when "derived-from-or-self(../frr-route-map:action, 'frr-bgp-route-map:set-community')";
       choice community {

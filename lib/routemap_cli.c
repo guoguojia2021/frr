@@ -1485,6 +1485,8 @@ void route_map_action_show(struct vty *vty, const struct lyd_node *dnode,
 			yang_dnode_get_string(
 				dnode,
 				"./rmap-set-action/frr-bgp-route-map:replace-as-path"));
+	} else if (IS_SET_HIGH_PRIORITY(action)) {
+		vty_out(vty, " set high-priority\n");
 	}
 }
 

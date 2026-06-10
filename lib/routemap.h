@@ -411,7 +411,8 @@ DECLARE_QOBJ_TYPE(route_map);
 	(strmatch(A, "frr-bgp-route-map:as-path-overwrite"))
 #define IS_SET_AS_REPLACE(A)                                                 \
 	(strmatch(A, "frr-bgp-route-map:as-path-replace"))
-
+#define IS_SET_HIGH_PRIORITY(A)                                                  \
+	(strmatch(A, "frr-bgp-route-map:high-priority"))
 enum ecommunity_lb_type {
 	EXPLICIT_BANDWIDTH,
 	CUMULATIVE_BANDWIDTH,
