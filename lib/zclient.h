@@ -67,6 +67,8 @@ typedef uint16_t zebra_size_t;
 #define ZEBRA_IPTABLES_TRAFFICRATE   	2
 #define ZEBRA_IPTABLES_MARKING 			3
 
+#define NEXTHOP_REGISTER_FLAG_TRACKROUTE     0x04
+
 /* Zebra FEC register command flags. */
 #define ZEBRA_FEC_REGISTER_LABEL          0x1
 #define ZEBRA_FEC_REGISTER_LABEL_INDEX    0x2

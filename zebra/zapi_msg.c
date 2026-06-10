@@ -1267,6 +1267,8 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 	bool flag_changed = false;
 	uint8_t orig_flags;
 	safi_t safi;
+	uint8_t flags = 0;
+	uint8_t rnh_type_flag = 0;
 
 	if (IS_ZEBRA_DEBUG_NHT)
 		zlog_debug(
@@ -1280,6 +1282,9 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 		client->nh_reg_time = monotime(NULL);
 
 	while (l < hdr->length) {
+		rnh_type_flag = 0;
+		// sr-te function todo
+		//STREAM_GETC(s, flags);
 		STREAM_GETC(s, connected);
 		STREAM_GETC(s, resolve_via_default);
 		STREAM_GETW(s, safi);
@@ -1313,6 +1318,10 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 				p.family);
 			return;
 		}
+		// if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
+		// 	SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE))
+			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_TRACK_MATCH);
 		{
 			char pfx_buf[PREFIX_STRLEN];
 			prefix2str(&p, pfx_buf, sizeof(pfx_buf));
@@ -1357,6 +1366,7 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 	struct prefix p;
 	unsigned short l = 0;
 	safi_t safi;
+	uint8_t rnh_type_flag = 0;
 
 	if (IS_ZEBRA_DEBUG_NHT)
 		zlog_debug(
@@ -1368,7 +1378,10 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 
 	while (l < hdr->length) {
 		uint8_t ignore;
+		uint8_t flags;
 
+		// hcjxxx: sr-te function todo
+		//STREAM_GETC(s, flags);
 		STREAM_GETC(s, ignore);
 		if (ignore != 0)
 			goto stream_failure;
@@ -1407,6 +1420,10 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 				p.family);
 			return;
 		}
+		// if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_IMPORTCHECK))
+		// 	SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK);
+		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE))
+			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_TRACK_MATCH);
 		rnh = zebra_lookup_rnh(&p, zvrf_id(zvrf), safi);
 		if (rnh) {
 			client->nh_dereg_time = monotime(NULL);
