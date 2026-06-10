@@ -3149,6 +3149,10 @@ static void peer_group2peer_config_copy(struct peer_group *group,
 	/* peer tcp-mss */
 	if (!CHECK_FLAG(peer->flags_override, PEER_FLAG_TCP_MSS))
 		PEER_ATTR_INHERIT(peer, group, tcp_mss);
+
+	/* peer tracking */
+	if (!CHECK_FLAG(peer->flags_override, PEER_FLAG_TRACKING))
+		PEER_ATTR_INHERIT(peer, group, tracking_delay);
 }
 
 /* Peer group's remote AS configuration.  */
@@ -5105,6 +5109,7 @@ static const struct peer_flag_action peer_flag_action_list[] = {
 	{ PEER_FLAG_RPKI_STRICT, 0, peer_change_none },
 	{ PEER_FLAG_SEND_NHC_ATTRIBUTE, 0, peer_change_none },
 	{ PEER_FLAG_IP_TRANSPARENT, 0, peer_change_reset },
+	{ PEER_FLAG_TRACKING, 0, peer_change_none },
 	{ 0, 0, 0 }
 };
 

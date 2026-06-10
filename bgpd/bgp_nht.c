@@ -785,6 +785,10 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 		bnc_nexthop_free(bnc);
 		bnc->nexthop = nhlist_head;
 
+		if (peer && CHECK_FLAG(peer->flags, PEER_FLAG_TRACKING) &&
+		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED))
+			bgp_session_reset(peer);
+
 		/*
 		 * Gateway IP nexthop is L3 reachable. Mark it as
 		 * BGP_NEXTHOP_VALID only if it is recursively resolved with a
@@ -1666,6 +1670,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 				valid_nexthops = 0;
 			} else
 				peer->last_reset = PEER_DOWN_WAITING_OPEN;
+			EVENT_OFF(peer->t_tracking_delay);
 		} else
 			peer->last_reset = PEER_DOWN_WAITING_NHT;
 

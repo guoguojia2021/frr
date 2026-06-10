@@ -2665,6 +2665,21 @@ bgp_fsm_exception(struct peer_connection *connection)
 	return bgp_stop(connection);
 }
 
+static void bgp_tracking_delay_timer(struct event *thread)
+{
+	struct peer *peer = EVENT_ARG(thread);
+	struct peer_connection *connection = peer->connection;
+
+	if (bgp_debug_neighbor_events(peer))
+		zlog_debug("%s [FSM] Timer (tracking timer expire)",
+			   peer->host);
+
+	if (connection->status == OpenSent ||
+	    connection->status == OpenConfirm ||
+	    connection->status == Established)
+		BGP_EVENT_ADD(connection, TCP_fatal_error);
+}
+
 void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 			bool has_valid_nexthops)
 {
@@ -2691,10 +2706,20 @@ void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 	case OpenSent:
 	case OpenConfirm:
 	case Established:
-		if (!has_valid_nexthops
-		    && (peer->gtsm_hops == BGP_GTSM_HOPS_CONNECTED
-			|| peer->bgp->fast_convergence))
-			BGP_EVENT_ADD(connection, TCP_fatal_error);
+		if (!has_valid_nexthops) {
+			if (peer->gtsm_hops == BGP_GTSM_HOPS_CONNECTED
+			    || peer->bgp->fast_convergence)
+				BGP_EVENT_ADD(connection, TCP_fatal_error);
+			else if (peer->tracking_delay
+				 && !peer->t_advertise_delay) {
+				event_add_timer(bm->master,
+						bgp_tracking_delay_timer, peer,
+						peer->tracking_delay,
+						&peer->t_tracking_delay);
+			} else if (CHECK_FLAG(peer->flags,
+					      PEER_FLAG_TRACKING))
+				BGP_EVENT_ADD(connection, TCP_fatal_error);
+		}
 		break;
 	case Clearing:
 	case Deleted:

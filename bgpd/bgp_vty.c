@@ -19181,6 +19181,96 @@ DEFUN(no_neighbor_tcp_mss, no_neighbor_tcp_mss_cmd,
 	return peer_tcp_mss_vty(vty, argv[peer_index]->arg, NULL);
 }
 
+/* Neighbor tracking. */
+static int peer_tracking_vty(struct vty *vty, const char *peer_str,
+			     const char *delay_str, bool set)
+{
+	struct peer *peer;
+	uint32_t delay_val = 0;
+	struct peer *member;
+	struct listnode *node, *nnode;
+
+	peer = peer_and_group_lookup_vty(vty, peer_str);
+	if (!peer)
+		return CMD_WARNING_CONFIG_FAILED;
+
+	if (delay_str)
+		delay_val = strtoul(delay_str, NULL, 10);
+
+	if (set) {
+		peer_flag_set(peer, PEER_FLAG_TRACKING);
+		peer->tracking_delay = delay_val;
+
+		if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP))
+			return CMD_SUCCESS;
+
+		for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode,
+				       member)) {
+			if (CHECK_FLAG(member->flags_override,
+				       PEER_FLAG_TRACKING))
+				continue;
+
+			SET_FLAG(member->flags, PEER_FLAG_TRACKING);
+			PEER_ATTR_INHERIT(member, peer->group,
+					  tracking_delay);
+		}
+	} else {
+		if (peer_group_active(peer)) {
+			peer_flag_inherit(peer, PEER_FLAG_TRACKING);
+			PEER_ATTR_INHERIT(peer, peer->group, tracking_delay);
+		} else {
+			peer_flag_unset(peer, PEER_FLAG_TRACKING);
+			peer->tracking_delay = 0;
+		}
+
+		if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
+			EVENT_OFF(peer->t_tracking_delay);
+			return CMD_SUCCESS;
+		}
+
+		for (ALL_LIST_ELEMENTS(peer->group->peer, node, nnode,
+				       member)) {
+			if (CHECK_FLAG(member->flags_override,
+				       PEER_FLAG_TRACKING))
+				continue;
+
+			UNSET_FLAG(member->flags, PEER_FLAG_TRACKING);
+			member->tracking_delay = 0;
+			EVENT_OFF(member->t_tracking_delay);
+		}
+	}
+
+	return CMD_SUCCESS;
+}
+
+DEFUN(neighbor_tracking_nht, neighbor_tracking_nht_cmd,
+      "neighbor <A.B.C.D|X:X::X:X|WORD> tracking [delay (1-65535)]",
+      NEIGHBOR_STR NEIGHBOR_ADDR_STR2
+      "Reset session when peer nht is lost\n"
+      "Reset session after the delay time\n"
+      "Delay time in seconds\n")
+{
+	int peer_index = 1;
+	const char *delay_str = NULL;
+
+	if (argc > 3)
+		delay_str = argv[4]->arg;
+
+	return peer_tracking_vty(vty, argv[peer_index]->arg, delay_str, true);
+}
+
+DEFUN(no_neighbor_tracking_nht, no_neighbor_tracking_nht_cmd,
+      "no neighbor <A.B.C.D|X:X::X:X|WORD> tracking [delay (1-65535)]",
+      NO_STR NEIGHBOR_STR NEIGHBOR_ADDR_STR2
+      "Reset session when peer nht is lost\n"
+      "Reset session after the delay time\n"
+      "Delay time in seconds\n")
+{
+	int peer_index = 2;
+
+	return peer_tracking_vty(vty, argv[peer_index]->arg, NULL, false);
+}
+
 DEFPY(bgp_retain_route_target, bgp_retain_route_target_cmd,
       "[no$no] bgp retain route-target all",
       NO_STR BGP_STR
@@ -19699,6 +19789,15 @@ static void bgp_config_write_peer_global(struct vty *vty, struct bgp *bgp,
 	/* TCP max segment size */
 	if (peergroup_flag_check(peer, PEER_FLAG_TCP_MSS))
 		vty_out(vty, " neighbor %s tcp-mss %d\n", addr, peer->tcp_mss);
+
+	/* peer tracking */
+	if (peergroup_flag_check(peer, PEER_FLAG_TRACKING)) {
+		if (peer->tracking_delay)
+			vty_out(vty, " neighbor %s tracking delay %u\n", addr,
+				peer->tracking_delay);
+		else
+			vty_out(vty, " neighbor %s tracking\n", addr);
+	}
 
 	/* passive */
 	if (peergroup_flag_check(peer, PEER_FLAG_PASSIVE))
@@ -23201,6 +23300,10 @@ void bgp_vty_init(void)
 	/* tcp-mss command */
 	install_element(BGP_NODE, &neighbor_tcp_mss_cmd);
 	install_element(BGP_NODE, &no_neighbor_tcp_mss_cmd);
+
+	/* neighbor tracking commands */
+	install_element(BGP_NODE, &neighbor_tracking_nht_cmd);
+	install_element(BGP_NODE, &no_neighbor_tracking_nht_cmd);
 
 	/* srv6 commands */
 	install_element(VIEW_NODE, &show_bgp_srv6_cmd);

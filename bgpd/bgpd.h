@@ -1675,6 +1675,7 @@ struct peer {
 #define PEER_FLAG_IP_TRANSPARENT     (1ULL << 45) /* ip-transparent */
 #define PEER_FLAG_RPKI_STRICT	     (1ULL << 46) /* RPKI strict mode */
 #define PEER_FLAG_CAPABILITY_SOFT_VERSION_NEW (1ULL << 47)
+#define PEER_FLAG_TRACKING (1ULL << 48)	 /* neighbor tracking */
 
 	/*
 	 *GR-Disabled mode means unset PEER_FLAG_GRACEFUL_RESTART
@@ -2063,6 +2064,10 @@ struct peer {
 
 	/* Long-lived Graceful Restart */
 	struct llgr_info llgr[AFI_MAX][SAFI_MAX];
+
+	/* Peer NHT tracking */
+	uint32_t tracking_delay;
+	struct event *t_tracking_delay;
 
 	bool shut_during_cfg;
 
