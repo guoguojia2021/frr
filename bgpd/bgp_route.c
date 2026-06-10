@@ -826,6 +826,8 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 	bool new_origin, exist_origin;
 	struct bgp_path_info *bpi_ultimate;
 	struct peer *peer_new, *peer_exist;
+	struct bgp_path_info *new_orig = new;
+	struct bgp_path_info *exist_orig = exist;
 
 	bgp->bestpath_runs++;
 
@@ -1462,6 +1464,40 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 					BGP_FLAG_PEERTYPE_MULTIPATH_RELAX))
 				return 0;
 			peer_sort_ret = 0;
+		}
+	}
+
+	/* 10.5. SR-TE color check: a path with TE policy and a path
+	 * without TE policy cannot be multipath. Prefer the path
+	 * with a valid TE policy.
+	 */
+	{
+		uint32_t new_color = bgp_attr_get_color(newattr);
+		uint32_t exist_color = bgp_attr_get_color(existattr);
+
+		if ((new_color != 0) != (exist_color != 0)) {
+			if (debug)
+				zlog_debug(
+					"%s: %s and %s cannot be multipath, one has te color while the other does not",
+					pfx_buf, new_buf, exist_buf);
+
+			bool new_te_valid =
+				new_orig->nexthop &&
+				CHECK_FLAG(new_orig->nexthop->flags,
+					   BGP_NEXTHOP_SRV6TE_VALID);
+			bool exist_te_valid =
+				exist_orig->nexthop &&
+				CHECK_FLAG(exist_orig->nexthop->flags,
+					   BGP_NEXTHOP_SRV6TE_VALID);
+
+			if (exist_te_valid && !new_te_valid) {
+				*reason = bgp_path_selection_igp_metric;
+				return 0;
+			}
+			if (new_te_valid && !exist_te_valid) {
+				*reason = bgp_path_selection_igp_metric;
+				return 1;
+			}
 		}
 	}
 
