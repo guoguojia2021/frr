@@ -4122,9 +4122,17 @@ static inline void zebra_neigh_get(ZAPI_HANDLER_ARGS)
 	memcpy((uint8_t *)sockunion_get_addr(&in), &api.ip_in.ip.addr,
 	       family2addrsize(ipaddr_family(&api.ip_in)));
 
-	/* Encode reply with the discovered state and send to caller only. */
+	/*
+	 * Encode reply with the discovered state and send to caller only.
+	 * Pass a valid AF_UNSPEC sockunion for `out` instead of NULL so that
+	 * zclient_neigh_ip_encode writes the real ndm_state (passing NULL
+	 * forces ZEBRA_NEIGH_STATE_FAILED regardless of the actual state).
+	 */
+	union sockunion out = {};
+
+	sockunion_family(&out) = AF_UNSPEC;
 	s = stream_new(ZEBRA_MAX_PACKET_SIZ);
-	zclient_neigh_ip_encode(s, ZEBRA_NEIGH_GET, &in, NULL, ifp, ndm_state,
+	zclient_neigh_ip_encode(s, ZEBRA_NEIGH_GET, &in, &out, ifp, ndm_state,
 				0);
 	stream_putw_at(s, 0, stream_get_endp(s));
 	zserv_send_message(client, s);
