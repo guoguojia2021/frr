@@ -92,7 +92,7 @@ def _kernel_has_route(r1, dst_net, iface):
     logger.debug("kernel route check for %s on %s:\n%s", dst_net, iface, out)
     # Static routes carry "proto static" (17) or numeric 196 depending on
     # kernel version; either is fine. Must be "dev <iface>".
-    pattern = rf"{re.escape(dst_net)}\s+via\s+\S+\s+dev\s+{re.escape(iface)}"
+    pattern = rf"{re.escape(dst_net)}\s+(?:nhid\s+\d+\s+)?via\s+\S+\s+dev\s+{re.escape(iface)}"
     return re.search(pattern, out) is not None
 
 
