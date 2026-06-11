@@ -18,7 +18,6 @@
 #include "lib/network.h"
 
 #include "bfd.h"
-#include "bfd_fpm.h"
 
 DEFINE_MTYPE_STATIC(BFDD, BFDD_CONFIG, "long-lived configuration memory");
 DEFINE_MTYPE_STATIC(BFDD, BFDD_PROFILE, "long-lived profile memory");
@@ -31,6 +30,8 @@ DEFINE_MTYPE_STATIC(BFDD, SBFD_REFLECTOR, "SBFD REFLECTOR");
  */
 static uint32_t ptm_bfd_gen_ID(void);
 static void ptm_bfd_echo_xmt_TO(struct bfd_session *bfd);
+static struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
+					 uint32_t ldisc);
 static int bfd_session_update(struct bfd_session *bs, struct bfd_peer_cfg *bpc);
 static const char *get_diag_str(int diag);
 
@@ -304,8 +305,6 @@ int bfd_session_enable(struct bfd_session *bs)
 	 */
 	if (bs->key.vrfname[0]) {
 		vrf = vrf_lookup_by_name(bs->key.vrfname);
-        if (vrf == NULL) 
-            vrf = vrf_lookup_by_name(bs->key.vrfaliasname);
 		if (vrf == NULL) {
 			zlog_err(
 				"session-enable: specified VRF %s doesn't exists.",
@@ -410,22 +409,18 @@ void bfd_session_disable(struct bfd_session *bs)
 	if (bs->bdc)
 		return;
 
-	/* Disable all timers. */
-    bfd_fpm_peer_sendmsg(bs, false);
-	bfd_recvtimer_delete(bs);
-	bfd_xmttimer_delete(bs);
-    EVENT_OFF(bs->xmttimer_delay);
-	ptm_bfd_echo_stop(bs);
-	bs->vrf = NULL;
-	bs->ifp = NULL;
 	/* Free up socket resources. */
 	if (bs->sock != -1) {
-        bs->ses_state = PTM_BFD_ADM_DOWN;
-        bs->local_diag = BD_ADMIN_DOWN;
-        ptm_bfd_snd(bs, 0);
 		close(bs->sock);
 		bs->sock = -1;
 	}
+
+	/* Disable all timers. */
+	bfd_recvtimer_delete(bs);
+	bfd_xmttimer_delete(bs);
+	ptm_bfd_echo_stop(bs);
+	bs->vrf = NULL;
+	bs->ifp = NULL;
 
 	/* Set session down so it doesn't report UP and disabled. */
 	ptm_bfd_sess_dn(bs, BD_PATH_DOWN);
@@ -451,9 +446,6 @@ void ptm_bfd_start_xmt_timer(struct bfd_session *bfd, bool is_echo)
 {
 	uint64_t jitter, xmt_TO;
 	int maxpercent;
-
-	if (bglobal.bfd_soft_stop_serv == 1)
-		return;
 
 	xmt_TO = is_echo ? bfd->echo_xmt_TO : bfd->xmt_TO;
 
@@ -566,7 +558,6 @@ void ptm_bfd_sess_up(struct bfd_session *bfd)
 
 	bfd->local_diag = 0;
 	bfd->ses_state = PTM_BFD_UP;
-    UNSET_FLAG(bfd->flags, BFD_SESS_FLAG_REM_ADMIN_DOWN);
 	monotime(&bfd->uptime);
 
 	/* Connection is up, lets negotiate timers. */
@@ -603,18 +594,11 @@ void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	 * this case we won't have a valid socket (i.e. interface was
 	 * removed or VRF doesn't exist anymore).
 	 */
-	if (bfd->sock != -1 && (!CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_REM_ADMIN_DOWN)))
+	if (bfd->sock != -1)
 		ptm_bfd_snd(bfd, 0);
 
 	/* Slow down the control packets, the connection is down. */
 	bs_set_slow_timers(bfd);
-
-    if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE)) {
-        bfd_fpm_peer_sendmsg(bfd, false);
-        ptm_bfd_start_xmt_timer(bfd, false);
-        bfd_recvtimer_update(bfd);
-        EVENT_OFF(bfd->xmttimer_delay);
-    }
 
 	/* only signal clients when going from up->down state */
 	if (old_state == PTM_BFD_UP)
@@ -740,7 +724,7 @@ void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	}
 }
 
-struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
+static struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
 					 uint32_t ldisc)
 {
 	struct bfd_session *bs;
@@ -789,14 +773,6 @@ struct bfd_session *ptm_bfd_sess_find(struct bfd_pkt *cp,
 	return bfd_key_lookup(&key);
 }
 
-void bfd_xmtdel_delay_cb(struct event *t)
-{
-	struct bfd_session *bs = EVENT_ARG(t);
-
-	bfd_xmttimer_delete(bs);
-	bs->xmttimer_delay = NULL;
-}
-
 void bfd_xmt_cb(struct event *t)
 {
 	struct bfd_session *bs = EVENT_ARG(t);
@@ -838,26 +814,6 @@ void bfd_recvtimer_cb(struct event *t)
 		ptm_bfd_sess_dn(bs, BD_CONTROL_EXPIRED);
 		break;
 	}
-}
-
-int bfd_notify_down(struct bfd_session *bs)
-{
-	switch (bs->ses_state) {
-	case PTM_BFD_INIT:
-	case PTM_BFD_UP:
-		ptm_bfd_sess_dn(bs, BD_CONTROL_EXPIRED);
-		bfd_recvtimer_update(bs);
-		break;
-
-	default:
-		/* Second detect time expiration, zero remote discr (section
-		 * 6.5.1)
-		 */
-		bs->discrs.remote_discr = 0;
-		break;
-	}
-
-	return 0;
 }
 
 /* Was ptm_bfd_echo_detect_TO() */
@@ -944,62 +900,27 @@ struct bfd_session *bfd_session_new(enum bfd_mode_type mode)
 	monotime(&bs->uptime);
 	bs->downtime = bs->uptime;
 
-	monotime(&bs->hw_det_btime);
-	bs->hw_det_count = 0;
-
 	return bs;
 }
 
 static void _bfd_session_update(struct bfd_session *bs,
 				struct bfd_peer_cfg *bpc)
 {
-    if (bpc->bpc_echo) {
-        /* Check if echo mode is already active. */
-        if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO))
-            goto skip_echo;
+	if (bpc->bpc_has_txinterval) {
+		bs->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
+		bs->peer_profile.min_tx = bs->timers.desired_min_tx;
+	}
 
-        SET_FLAG(bs->flags, BFD_SESS_FLAG_ECHO);
+	if (bpc->bpc_has_recvinterval) {
+		bs->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
+		bs->peer_profile.min_rx = bs->timers.required_min_rx;
+	}
 
-        /* Activate/update echo receive timeout timer. */
-        bs_echo_timer_handler(bs);
-    } else {
-        /* Check if echo mode is already disabled. */
-        if (!CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO))
-            goto skip_echo;
+	if (bpc->bpc_has_detectmultiplier) {
+		bs->detect_mult = bpc->bpc_detectmultiplier;
+		bs->peer_profile.detection_multiplier = bs->detect_mult;
+	}
 
-        UNSET_FLAG(bs->flags, BFD_SESS_FLAG_ECHO);
-        ptm_bfd_echo_stop(bs);
-    }
-skip_echo:
-    if (bpc->bpc_has_txinterval)
-    {
-        if (bs->timers.desired_min_tx != bpc->bpc_txinterval * 1000)
-        {
-            bs->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
-			bs->peer_profile.min_tx = bs->timers.desired_min_tx;
-            bfd_set_polling(bs);
-        }
-    }
-
-    if (bpc->bpc_has_recvinterval)
-    {
-        if (bs->timers.required_min_rx != bpc->bpc_recvinterval * 1000)
-        {
-            bs->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
-			bs->peer_profile.min_rx = bs->timers.required_min_rx;
-            bfd_set_polling(bs);
-        }
-    }
-
-    if (bpc->bpc_has_detectmultiplier)
-    {
-        if (bs->detect_mult != bpc->bpc_detectmultiplier)
-        {
-            bs->detect_mult = bpc->bpc_detectmultiplier;
-			bs->peer_profile.detection_multiplier = bs->detect_mult;
-            bfd_set_polling(bs);
-        }
-    }
 	if (bpc->bpc_has_echorecvinterval) {
 		bs->timers.required_min_echo_rx = bpc->bpc_echorecvinterval * 1000;
 		bs->peer_profile.min_echo_rx = bs->timers.required_min_echo_rx;
@@ -1063,7 +984,6 @@ void bfd_session_free(struct bfd_session *bs)
 
 	bfd_key_delete(&bs->key);
 	bfd_id_delete(bs->discrs.my_discr);
-	bfd_hw_detect_delete(bs->discrs.my_discr);
 
 	/* Remove observer if any. */
 	TAILQ_FOREACH(bso, &bglobal.bg_obslist, bso_entry) {
@@ -1105,19 +1025,11 @@ struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc)
 			sizeof(bfd->key.ifname));
 
 	if (bpc->bpc_has_vrfname)
-	{
 		strlcpy(bfd->key.vrfname, bpc->bpc_vrfname,
 			sizeof(bfd->key.vrfname));
-        strlcpy(bfd->key.vrfaliasname, bpc->bpc_aliasvrfname,
-			sizeof(bfd->key.vrfaliasname));
-	}
 	else
-	{
 		strlcpy(bfd->key.vrfname, VRF_DEFAULT_NAME,
 			sizeof(bfd->key.vrfname));
-        strlcpy(bfd->key.vrfaliasname, VRF_DEFAULT_NAME,
-			sizeof(bfd->key.vrfaliasname));
-	}
 
 	/* Copy remaining data. */
 	if (bpc->bpc_ipv4 == false)
@@ -1218,8 +1130,6 @@ void bfd_set_polling(struct bfd_session *bs)
 	 * RFC 5880, Section 6.8.3.
 	 */
 	bs->polling = 1;
-    if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
-        ptm_bfd_start_xmt_timer(bs, false);
 }
 
 /*
@@ -1366,12 +1276,11 @@ static void sbfd_up_handler(struct bfd_session *bs, int nstate)
 	switch (nstate) {
 	case PTM_BFD_ADM_DOWN:
 	case PTM_BFD_DOWN:
-		if ((nstate == PTM_BFD_ADM_DOWN) || (bs->remote_diag == BD_ADMIN_DOWN))
-			SET_FLAG(bs->flags, BFD_SESS_FLAG_REM_ADMIN_DOWN);
 		if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
 			ptm_sbfd_echo_sess_dn(bs, BD_ECHO_FAILED);
 		} else
 			ptm_sbfd_init_sess_dn(bs, BD_ECHO_FAILED);
+
 		break;
 
 	case PTM_BFD_UP:
@@ -1943,7 +1852,6 @@ void bs_to_bpc(struct bfd_session *bs, struct bfd_peer_cfg *bpc)
 static struct hash *bfd_id_hash;
 static struct hash *bfd_key_hash;
 
-static struct hash *bfd_hw_detect_hash;
 /*sbfd reflector discr hash*/
 static struct hash *sbfd_rflt_hash;
 static unsigned int sbfd_discr_hash_do(const void *p);
@@ -2054,15 +1962,6 @@ struct bfd_session *bfd_id_lookup(uint32_t id)
 	return hash_lookup(bfd_id_hash, &bs);
 }
 
-struct bfd_session *bfd_hw_detect_lookup(uint32_t id)
-{
-	struct bfd_session bs;
-
-	bs.discrs.my_discr = id;
-
-	return hash_lookup(bfd_hw_detect_hash, &bs);
-}
-
 struct bfd_session *bfd_key_lookup(struct bfd_key *key)
 {
 	struct bfd_session bs;
@@ -2118,15 +2017,6 @@ struct sbfd_reflector *sbfd_discr_delete(uint32_t discr)
 	return hash_release(sbfd_rflt_hash, &sr);
 }
 
-struct bfd_session *bfd_hw_detect_delete(uint32_t id)
-{
-	struct bfd_session bs;
-
-	bs.discrs.my_discr = id;
-
-	return hash_release(bfd_hw_detect_hash, &bs);
-}
-
 /* Iteration functions. */
 void bfd_id_iterate(hash_iter_func hif, void *arg)
 {
@@ -2136,11 +2026,6 @@ void bfd_id_iterate(hash_iter_func hif, void *arg)
 void bfd_key_iterate(hash_iter_func hif, void *arg)
 {
 	hash_iterate(bfd_key_hash, hif, arg);
-}
-
-void bfd_hw_detect_iterate(hash_iter_func hif, void *arg)
-{
-	hash_iterate(bfd_hw_detect_hash, hif, arg);
 }
 
 void sbfd_discr_iterate(hash_iter_func hif, void *arg)
@@ -2164,24 +2049,9 @@ bool bfd_key_insert(struct bfd_session *bs)
 	return (hash_get(bfd_key_hash, bs, hash_alloc_intern) == bs);
 }
 
-bool bfd_hw_detect_insert(struct bfd_session *bs)
-{
-	return (hash_get(bfd_hw_detect_hash, bs, hash_alloc_intern) == bs);
-}
-
 bool sbfd_discr_insert(struct sbfd_reflector *sr)
 {
 	return (hash_get(sbfd_rflt_hash, sr, hash_alloc_intern) == sr);
-}
-
-unsigned long bfd_id_get_count(void)
-{
-	return bfd_id_hash->count;
-}
-
-unsigned long bfd_hw_detect_get_count(void)
-{
-	return bfd_hw_detect_hash->count;
 }
 
 unsigned long sbfd_discr_get_count(void)
@@ -2189,15 +2059,12 @@ unsigned long sbfd_discr_get_count(void)
 	return sbfd_rflt_hash->count;
 }
 
-
 void bfd_initialize(void)
 {
 	bfd_id_hash = hash_create(bfd_id_hash_do, bfd_id_hash_cmp,
 				  "BFD session discriminator hash");
 	bfd_key_hash = hash_create(bfd_key_hash_do, bfd_key_hash_cmp,
 				   "BFD session hash");
-	bfd_hw_detect_hash = hash_create(bfd_id_hash_do, bfd_id_hash_cmp,
-				   "BFD HW detect fault session hash");
 	sbfd_rflt_hash = hash_create(sbfd_discr_hash_do, sbfd_discr_hash_cmp,
 				     "SBFD reflector discriminator hash");
 	TAILQ_INIT(&bplist);
@@ -2239,7 +2106,6 @@ void bfd_shutdown(void)
 	/* Now free the hashes themselves. */
 	hash_free(bfd_id_hash);
 	hash_free(bfd_key_hash);
-	hash_free(bfd_hw_detect_hash);
 	hash_free(sbfd_rflt_hash);
 
 	/* Free all profile allocations. */

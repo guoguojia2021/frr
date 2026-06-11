@@ -31,10 +31,6 @@
 #define MAXNAMELEN 32
 #endif
 
-#ifndef MAXALIASNAMELEN
-#define MAXALIASNAMELEN 256
-#endif
-
 #define BPC_DEF_DETECTMULTIPLIER     3
 #define BPC_DEF_RECEIVEINTERVAL	     300 /* milliseconds */
 #define BPC_DEF_TRANSMITINTERVAL     300 /* milliseconds */
@@ -63,7 +59,6 @@ struct bfd_peer_cfg {
 
 	bool bpc_has_vrfname;
 	char bpc_vrfname[MAXNAMELEN + 1];
-	char bpc_aliasvrfname[MAXALIASNAMELEN + 1];
 
 	bool bpc_has_detectmultiplier;
 	uint8_t bpc_detectmultiplier;
@@ -157,8 +152,6 @@ struct bfd_echo_pkt {
 	uint64_t time_sent_usec;
 };
 
-#define BFD_XMTDEL_DELAY_TIMER               5
-
 /* Macros for manipulating control packets */
 #define BFD_VERMASK 0x07
 #define BFD_DIAGMASK 0x1F
@@ -246,7 +239,6 @@ enum bfd_session_flags {
 	BFD_SESS_FLAG_CBIT = 1 << 9,   /* CBIT is set */
 	BFD_SESS_FLAG_PASSIVE = 1 << 10, /* Passive mode */
 	BFD_SESS_FLAG_MAC_SET = 1 << 11, /* MAC of peer known */
-	BFD_SESS_FLAG_REM_ADMIN_DOWN = 1 << 12, /* remote notify admindown */
 };
 
 enum bfd_mode_type {
@@ -274,15 +266,12 @@ struct bfd_key {
 	struct in6_addr local;
 	char ifname[IFNAMSIZ];
 	char vrfname[VRF_NAMSIZ];
-	char vrfaliasname[MAXALIASNAMELEN];
 	char bfdname[BFD_NAME_SIZE + 1];
 } __attribute__((packed));
 
 struct bfd_session_stats {
 	uint64_t rx_ctrl_pkt;
-    uint64_t hw_rx_ctrl_pkt;
 	uint64_t tx_ctrl_pkt;
-    uint64_t hw_tx_ctrl_pkt;
 	uint64_t rx_echo_pkt;
 	uint64_t tx_echo_pkt;
 	uint64_t session_up;
@@ -368,8 +357,6 @@ struct bfd_session {
 	struct event *echo_xmttimer_ev;
 	uint64_t echo_detect_TO;
 
-    struct event *xmttimer_delay;
-
 	/* software object state */
 	uint8_t polling;
 
@@ -398,13 +385,6 @@ struct bfd_session {
 	struct bfd_timers remote_timers;
 
 	uint64_t refcount; /* number of pointers referencing this. */
-	uint32_t hwbfd_flags;
-	uint32_t srcport;
-	uint64_t counterOid;
-	/* hw bfd oscillation */
-	struct timeval hw_det_btime;
-	uint16_t hw_det_count;
-	uint16_t hw_det_repot;
 
 	uint8_t rtt_valid;	    /* number of valid samples */
 	uint8_t rtt_index;	    /* last index added */
@@ -416,9 +396,6 @@ struct bfd_session {
 	struct in6_addr out_sip6;
 	struct in6_addr seg_list[SRV6_MAX_SEGS];
 };
-
-#define BFD_HWFLAG_SENDCREATE         (1 << 0)
-#define BFD_HWFLAG_CREATE_SUCCESS     (1 << 1)
 
 struct bfd_diag_str_list {
 	const char *str;
@@ -541,8 +518,6 @@ struct bfd_global {
 	 * - Network system call failures.
 	 */
 	bool debug_network;
-	
-	int bfd_soft_stop_serv;
 };
 
 extern struct bfd_global bglobal;
@@ -579,8 +554,8 @@ int bp_udp_shop(const struct vrf *vrf);
 int bp_udp_mhop(const struct vrf *vrf);
 int bp_udp6_shop(const struct vrf *vrf);
 int bp_udp6_mhop(const struct vrf *vrf);
-int bp_peer_socket(struct bfd_session *bs);
-int bp_peer_socketv6(struct bfd_session *bs);
+int bp_peer_socket(const struct bfd_session *bs);
+int bp_peer_socketv6(const struct bfd_session *bs);
 int bp_echo_socket(const struct vrf *vrf);
 int bp_echov6_socket(const struct vrf *vrf);
 int bp_peer_srh_socketv6(struct bfd_session *bs);
@@ -724,28 +699,21 @@ void bfd_vrf_terminate(void);
 struct bfd_vrf_global *bfd_vrf_look_by_session(struct bfd_session *bfd);
 struct bfd_session *bfd_id_lookup(uint32_t id);
 struct bfd_session *bfd_key_lookup(struct bfd_key *key);
-struct bfd_session *bfd_hw_detect_lookup(uint32_t id);
 struct sbfd_reflector *sbfd_discr_lookup(uint32_t discr);
-
 struct bfd_session *bfd_id_delete(uint32_t id);
 struct bfd_session *bfd_key_delete(struct bfd_key *key);
-struct bfd_session *bfd_hw_detect_delete(uint32_t id);
 struct sbfd_reflector *sbfd_discr_delete(uint32_t discr);
 
 bool bfd_id_insert(struct bfd_session *bs);
 bool bfd_key_insert(struct bfd_session *bs);
-bool bfd_hw_detect_insert(struct bfd_session *bs);
 bool sbfd_discr_insert(struct sbfd_reflector *sr);
 
 typedef void (*hash_iter_func)(struct hash_bucket *hb, void *arg);
 void bfd_id_iterate(hash_iter_func hif, void *arg);
 void bfd_key_iterate(hash_iter_func hif, void *arg);
-void bfd_hw_detect_iterate(hash_iter_func hif, void *arg);
 void sbfd_discr_iterate(hash_iter_func hif, void *arg);
 
 unsigned long bfd_get_session_count(void);
-unsigned long bfd_id_get_count(void);
-unsigned long bfd_hw_detect_get_count(void);
 unsigned long sbfd_discr_get_count(void);
 
 /* Export callback functions for `event.c`. */
@@ -756,14 +724,10 @@ void bfd_echo_recvtimer_cb(struct event *t);
 void bfd_xmt_cb(struct event *t);
 void bfd_echo_xmt_cb(struct event *t);
 
-void bfd_xmtdel_delay_cb(struct event *t);
 void sbfd_init_recvtimer_cb(struct event *t);
 void sbfd_echo_recvtimer_cb(struct event *t);
 void sbfd_init_xmt_cb(struct event *t);
 void sbfd_echo_xmt_cb(struct event *t);
-int bfd_notify_down(struct bfd_session *bs);
-struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
-				  uint32_t ldisc);
 
 extern struct in6_addr zero_addr;
 
