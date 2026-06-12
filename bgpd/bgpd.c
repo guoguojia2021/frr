@@ -4385,6 +4385,114 @@ int bgp_delete(struct bgp *bgp, int check_gr)
 		}
 	}
 
+	/*
+	 * Clean up "redistribute vrf" cross-VRF references before destroying
+	 * routes — mirrors what bgp_vpn_leak_unimport() does for "import vrf".
+	 */
+	{
+		const char *del_name = bgp->name ? bgp->name
+						 : VRF_DEFAULT_NAME;
+
+		for (afi = AFI_IP; afi < AFI_MAX; afi++) {
+			struct listnode *rnode, *rnnode;
+			struct vrf_redist *vr;
+
+			/* A: this VRF imported from others via redistribute vrf */
+			for (ALL_LIST_ELEMENTS(
+				     bgp->vpn_policy[afi]
+					     .redistribute_import_vrf,
+				     rnode, rnnode, vr)) {
+				struct bgp *src_bgp =
+					bgp_lookup_by_name(vr->vrfname);
+
+				if (src_bgp) {
+					vrf_leak_from_vrf_withdraw_all(bgp,
+								       src_bgp,
+								       afi);
+					/* remove our name from source's export list */
+					struct listnode *enode, *ennode;
+					char *ename;
+
+					for (ALL_LIST_ELEMENTS(
+						     src_bgp->vpn_policy[afi]
+							     .redistribute_export_vrf,
+						     enode, ennode, ename)) {
+						if (strcmp(ename, del_name) ==
+						    0) {
+							listnode_delete(
+								src_bgp->vpn_policy[afi]
+									.redistribute_export_vrf,
+								ename);
+							XFREE(MTYPE_TMP,
+							       ename);
+						}
+					}
+				}
+				listnode_delete(
+					bgp->vpn_policy[afi]
+						.redistribute_import_vrf,
+					vr);
+				if (vr->rmap.name) {
+					XFREE(MTYPE_ROUTE_MAP_NAME,
+					       vr->rmap.name);
+					route_map_counter_decrement(
+						vr->rmap.map);
+				}
+				XFREE(MTYPE_TMP, vr);
+			}
+
+			/* B: others imported from this VRF via redistribute vrf */
+			struct bgp *to_bgp;
+			struct listnode *bnode;
+
+			for (ALL_LIST_ELEMENTS_RO(bm->bgp, bnode, to_bgp)) {
+				if (to_bgp == bgp)
+					continue;
+
+				for (ALL_LIST_ELEMENTS(
+					     to_bgp->vpn_policy[afi]
+						     .redistribute_import_vrf,
+					     rnode, rnnode, vr)) {
+					if (strcmp(vr->vrfname, del_name) != 0)
+						continue;
+
+					vrf_leak_from_vrf_withdraw_all(
+						to_bgp, bgp, afi);
+					listnode_delete(
+						to_bgp->vpn_policy[afi]
+							.redistribute_import_vrf,
+						vr);
+					if (vr->rmap.name) {
+						XFREE(MTYPE_ROUTE_MAP_NAME,
+						       vr->rmap.name);
+						route_map_counter_decrement(
+							vr->rmap.map);
+					}
+					XFREE(MTYPE_TMP, vr);
+
+					/* remove to_bgp's name from our export list */
+					struct listnode *enode, *ennode;
+					char *ename;
+
+					for (ALL_LIST_ELEMENTS(
+						     bgp->vpn_policy[afi]
+							     .redistribute_export_vrf,
+						     enode, ennode, ename)) {
+						if (strcmp(ename,
+							  to_bgp->name) == 0) {
+							listnode_delete(
+								bgp->vpn_policy[afi]
+									.redistribute_export_vrf,
+								ename);
+							XFREE(MTYPE_TMP,
+							       ename);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	bgp_cleanup_routes(bgp);
 
 	for (afi = 0; afi < AFI_MAX; ++afi) {
