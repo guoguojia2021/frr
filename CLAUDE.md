@@ -46,20 +46,19 @@ make check
 
 ### Topotests (integration tests in Docker)
 
-Build the topotest image:
+Build the topotest image (from repo root):
 ```bash
-cd tests/topotests/docker
-./build.sh
-```
-
-Run all topotests:
-```bash
-./tests/topotests/docker/frr-topotests.sh
+docker build --build-arg HTTP_PROXY=http://30.57.186.123:3128 --build-arg HTTPS_PROXY=http://30.57.186.123:3128 --force-rm -t ci_test/topotests:latest -f docker/ubuntu-ci/Dockerfile .
 ```
 
 Run a specific topotest:
 ```bash
-./tests/topotests/docker/frr-topotests.sh pytest tests/topotests/<test_dir>/test_*.py
+docker run --rm --privileged --user root -v /lib/modules:/lib/modules ci_test/topotests:latest bash -c '
+  modprobe mpls_iptunnel; modprobe mpls_router; modprobe vrf
+  sysctl -w net.mpls.platform_labels=100000
+  cd /home/frr/frr/tests/topotests
+  python3 -m pytest <test_dir>/test_*.py -v --tb=long -s
+'
 ```
 
 ## Architecture

@@ -3238,10 +3238,20 @@ void vpn_handle_router_id_update(struct bgp *bgp, bool withdraw,
 				if (!bgp_import)
 					continue;
 
+				if (bgp_import->vpn_policy[afi].rtlist[idir])
+					bgp_unmap_vrf_to_its_rts(
+						bgp_import->vpn_policy[afi]
+							.rtlist[idir],
+						bgp_import);
 				ecommunity_del_val(
 					bgp_import->vpn_policy[afi]
 						.rtlist[idir],
 					(struct ecommunity_val *)ecom->val);
+				if (bgp_import->vpn_policy[afi].rtlist[idir])
+					bgp_map_vrf_to_its_rts(
+						bgp_import->vpn_policy[afi]
+							.rtlist[idir],
+						bgp_import);
 			}
 		} else {
 			/* New router-id derive auto RD and RT and export
@@ -3280,6 +3290,10 @@ void vpn_handle_router_id_update(struct bgp *bgp, bool withdraw,
 				else
 					bgp_import->vpn_policy[afi].rtlist[idir]
 						= ecommunity_dup(ecom);
+				bgp_map_vrf_to_its_rts(
+					bgp_import->vpn_policy[afi]
+						.rtlist[idir],
+					bgp_import);
 			}
 
 			/* Update routes to VPN */
