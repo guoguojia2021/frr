@@ -258,26 +258,10 @@ static_add_nexthop(struct static_path *pn, enum static_nh_type type,
 	case STATIC_IPV4_GATEWAY_IFNAME:
 	case STATIC_IPV6_GATEWAY_IFNAME:
 	case STATIC_IFNAME:
-		/*
-		 * For IPv6 gateway+ifname, default to invalid until kernel
-		 * neighbor state is confirmed (via active query or passive
-		 * notification). Prevents installing a route to an unreachable
-		 * gateway during interface bring-up.
-		 */
-		if (nh->type == STATIC_IPV6_GATEWAY_IFNAME)
-			nh->neigh_invalid = true;
 		ifp = if_lookup_by_name(ifname, nh->nh_vrf_id);
-		if (ifp && ifp->ifindex != IFINDEX_INTERNAL) {
+		if (ifp && ifp->ifindex != IFINDEX_INTERNAL)
 			nh->ifindex = ifp->ifindex;
-			if (nh->type == STATIC_IPV6_GATEWAY_IFNAME) {
-				struct ipaddr ipaddr;
-
-				ipaddr.ipa_type = IPADDR_V6;
-				ipaddr.ipaddr_v6 = nh->addr.ipv6;
-				static_zebra_neighbor_get(nh->nh_vrf_id,
-							  &ipaddr, ifp);
-			}
-		} else
+		else
 			zlog_warn(
 				"Static Route using %s interface not installed because the interface does not exist in specified vrf",
 				ifname);
