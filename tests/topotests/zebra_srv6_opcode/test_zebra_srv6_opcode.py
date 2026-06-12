@@ -347,7 +347,7 @@ def test_c17_rib_route_removed_after_delete():
     router = _get_router()
     logger.info("C17: RIB route removed after delete")
 
-    output = _opcode_cmd(router, "no opcode ::a")
+    output = _opcode_cmd(router, "no opcode 0:0:0:a::")
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     def _check():
