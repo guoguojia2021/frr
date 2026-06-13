@@ -3458,8 +3458,8 @@ void vrf_import_from_vrf(struct bgp *to_bgp, struct bgp *from_bgp, const char *i
 	 */
 	if (first_export)
 		vpn_leak_postchange(edir, afi, bgp_get_default(), from_bgp);
-	else
-		vpn_leak_postchange(idir, afi, bgp_get_default(), to_bgp);
+
+	vpn_leak_postchange(idir, afi, bgp_get_default(), to_bgp);
 }
 
 void vrf_unimport_from_vrf(struct bgp *to_bgp, struct bgp *from_bgp, const char *import_name,
