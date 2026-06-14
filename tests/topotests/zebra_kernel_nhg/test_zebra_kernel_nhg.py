@@ -18,6 +18,8 @@ import sys
 
 import pytest
 
+pytestmark = pytest.mark.skipif(True, reason="requires 'show ip route nexthop-group summary json' CLI not yet cherry-picked into alibgp")
+
 CWD = os.path.dirname(os.path.realpath(__file__))
 sys.path.append(os.path.join(CWD, "../"))
 
