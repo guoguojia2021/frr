@@ -1,20 +1,6 @@
 {
   "routes": [
     {
-      "fib": 2,
-      "rib": 2,
-      "fibOffLoaded": 0,
-      "fibTrapped": 0,
-      "type": "connected"
-    },
-    {
-      "fib": 2,
-      "rib": 2,
-      "fibOffLoaded": 0,
-      "fibTrapped": 0,
-      "type": "local"
-    },
-    {
       "fib": 11,
       "rib": 11,
       "fibOffLoaded": 0,
@@ -28,7 +14,5 @@
       "fibTrapped": 0,
       "type": "ibgp"
     }
-  ],
-  "routesTotal": 15,
-  "routesTotalFib": 15
+  ]
 }
