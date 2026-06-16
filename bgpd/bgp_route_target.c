@@ -33,6 +33,9 @@ struct bgp_irt_node *bgp_import_rt_new(struct ecommunity_val *rt)
 {
 	struct bgp_irt_node *irt;
 
+	if (!bm->vrf_import_rt_hash)
+		return NULL;
+
 	irt = XCALLOC(MTYPE_ECOMMUNITY, sizeof(struct bgp_irt_node));
 	if (!irt)
 		return NULL;
@@ -51,6 +54,9 @@ struct bgp_irt_node *bgp_lookup_import_rt(struct ecommunity_val *rt)
 {
 	struct bgp_irt_node *irt;
 	struct bgp_irt_node tmp;
+
+	if (!bm->vrf_import_rt_hash)
+		return NULL;
 
 	memset(&tmp, 0, sizeof(struct bgp_irt_node));
 	memcpy(&tmp.rt, rt, ECOMMUNITY_SIZE);
@@ -97,7 +103,8 @@ void bgp_map_vrf_to_its_rts(struct ecommunity *ecom, struct bgp *bgp)
 void bgp_import_rt_free(struct bgp_irt_node *irt)
 {
 	list_delete(&irt->vrfs);
-	hash_release(bm->vrf_import_rt_hash, irt);
+	if (bm->vrf_import_rt_hash)
+		hash_release(bm->vrf_import_rt_hash, irt);
 	XFREE(MTYPE_ECOMMUNITY, irt);
 }
 
