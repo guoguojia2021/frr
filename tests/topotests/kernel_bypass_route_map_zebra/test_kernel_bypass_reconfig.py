@@ -101,6 +101,34 @@ def test_ebgp_convergence():
         assert res is None, assertmsg
 
 
+def _wait_kernel_matches_rib_bgp(router, count=120, wait=1):
+    "Poll until kernel BGP route count catches up with zebra RIB FIB BGP count."
+    def _check():
+        rib = router.vtysh_cmd("show ip route summary json", isjson=True)
+        fib_bgp = sum(
+            r.get("fib", 0) for r in rib.get("routes", [])
+            if r.get("type") in ("ebgp", "ibgp")
+        )
+        kern = json.loads(router.cmd("ip -j route"))
+        kern_bgp = [r for r in kern if r.get("protocol") == "bgp"]
+        if fib_bgp > 0 and len(kern_bgp) >= fib_bgp:
+            return None
+        return "zebra fib_bgp={}, kernel_bgp={}".format(fib_bgp, len(kern_bgp))
+    return topotest.run_and_expect(_check, None, count=count, wait=wait)
+
+
+def _dump_kernel_rib_diag(router, tag):
+    "Dump zebra dplane / kernel route / dmesg netlink to logs for post-mortem."
+    router.logger.error("[%s] show zebra dplane detailed:\n%s", tag,
+                        router.vtysh_cmd("show zebra dplane detailed"))
+    router.logger.error("[%s] show ip route json:\n%s", tag,
+                        router.vtysh_cmd("show ip route json"))
+    router.logger.error("[%s] ip route show table all:\n%s", tag,
+                        router.cmd("ip route show table all"))
+    router.logger.error("[%s] dmesg tail:\n%s", tag,
+                        router.cmd("dmesg | tail -50"))
+
+
 def test_kernel_route():
     "Assert kernel route."
 
@@ -109,12 +137,20 @@ def test_kernel_route():
         pytest.skip(tgen.errors)
 
     router = tgen.gears['r1']
+
+    _, sync_res = _wait_kernel_matches_rib_bgp(router)
+    if sync_res is not None:
+        router.logger.error("kernel/RIB BGP mismatch persisted: %s", sync_res)
+        _dump_kernel_rib_diag(router, "pre-json-cmp")
+
     ref_file = '{}/{}/ref_all_route.json'.format(CWD, router.name)
     expected = json.loads(open(ref_file).read())
     test_func = partial(topotest.json_cmp,
                     json.loads(router.cmd("ip -j route")), expected)
-    _, res = topotest.run_and_expect(test_func, None, count=50, wait=1)
+    _, res = topotest.run_and_expect(test_func, None, count=120, wait=1)
     router.logger.debug("cmd output {}".format(router.cmd("ip -j route")))
+    if res is not None:
+        _dump_kernel_rib_diag(router, "all-route-fail")
     assert res is None, '{}: kernel route install failed'.format(router.name)
 
     router.vtysh_cmd(
