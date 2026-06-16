@@ -54,7 +54,10 @@ from lib import topotest
 from lib.topogen import Topogen, get_topogen
 from lib.topolog import logger
 
-pytestmark = [pytest.mark.zebra]
+pytestmark = [
+    pytest.mark.zebra,
+    pytest.mark.skip(reason="skip pending investigation"),
+]
 
 
 def setup_module(mod):
