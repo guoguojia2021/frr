@@ -2926,7 +2926,7 @@ static void bmp_active_connect(struct bmp_active *ba)
 				      htons(ba->port), 0);
 		switch (res) {
 		case connect_error:
-			zlog_warn("bmp[%s]: failed to connect to %pSU:%d",
+			zlog_debug("bmp[%s]: failed to connect to %pSU:%d",
 				  ba->hostname, &ba->addrs[ba->addrpos],
 				  ba->port);
 			close(ba->socket);
@@ -3012,7 +3012,7 @@ static void bmp_active_thread(struct event *t)
 
 	if (ret < 0 || status != 0) {
 		ba->last_err = strerror(status);
-		zlog_warn("bmp[%s]: failed to connect to %pSU:%d: %s",
+		zlog_debug("bmp[%s]: failed to connect to %pSU:%d: %s",
 			  ba->hostname, &ba->addrs[ba->addrpos], ba->port,
 			  ba->last_err);
 		goto out_next;
