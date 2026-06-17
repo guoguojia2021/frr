@@ -38,6 +38,7 @@ Verifies:
   - C15:   RIB route installed for opcode end SID
   - C16:   RIB route installed for opcode end-dt46 SID
   - C17:   RIB route removed after opcode deletion
+  - C18:   Per-VRF DT action conflict (dt4/dt6/dt46 mutual exclusion)
 """
 
 import os
@@ -367,3 +368,62 @@ def test_c17_rib_route_removed_after_delete():
 
     _, result = topotest.run_and_expect(_check, None, count=10, wait=1)
     assert result is None, result
+
+
+def test_c18_vrf_dt_action_conflict():
+    """C18: per-VRF DT action conflict — same VRF cannot have dt4+dt46 etc."""
+    router = _get_router()
+    logger.info("C18: VRF DT action conflict check")
+
+    router.vtysh_cmd(
+        "configure terminal\n"
+        "segment-routing\n"
+        "srv6\n"
+        "locators\n"
+        "locator loc1 prefix fc00:0:1::/48 block-len 32 node-len 16"
+        " func-bits 16 argu-bits 64\n"
+        "end"
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:b:: end-dt4 vrf Vrf40")
+    assert "%" not in output, "dt4 on fresh VRF should succeed: {}".format(output)
+
+    output = _opcode_cmd(router, "opcode 0:0:0:c:: end-dt46 vrf Vrf40")
+    assert "%" in output or "conflict" in output.lower(), (
+        "dt46 on same VRF as dt4 should be rejected: {}".format(output)
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:d:: end-dt4 vrf Vrf40")
+    assert "%" in output or "conflict" in output.lower(), (
+        "duplicate dt4 on same VRF should be rejected: {}".format(output)
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:c:: end-dt6 vrf Vrf50")
+    assert "%" not in output, "dt6 on different VRF should succeed: {}".format(output)
+
+    output = _opcode_cmd(router, "opcode 0:0:0:d:: end-dt46 vrf Vrf50")
+    assert "%" in output or "conflict" in output.lower(), (
+        "dt46 on same VRF as dt6 should be rejected: {}".format(output)
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:d:: end-dt46 vrf Vrf60")
+    assert "%" not in output, "dt46 on fresh VRF should succeed: {}".format(output)
+
+    output = _opcode_cmd(router, "opcode 0:0:0:e:: end-dt4 vrf Vrf60")
+    assert "%" in output or "conflict" in output.lower(), (
+        "dt4 on same VRF as dt46 should be rejected: {}".format(output)
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:e:: end-dt6 vrf Vrf60")
+    assert "%" in output or "conflict" in output.lower(), (
+        "dt6 on same VRF as dt46 should be rejected: {}".format(output)
+    )
+
+    _opcode_cmd(router, "no opcode 0:0:0:b::")
+    _opcode_cmd(router, "no opcode 0:0:0:c::")
+    _opcode_cmd(router, "no opcode 0:0:0:d::")
+
+    cfg = _running_config(router)
+    assert "opcode 0:0:0:b::" not in cfg
+    assert "opcode 0:0:0:c::" not in cfg
+    assert "opcode 0:0:0:d::" not in cfg

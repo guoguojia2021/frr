@@ -373,7 +373,8 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 	p.prefix = osid->value;
 
 	rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
-		   0, (const struct prefix *)&p, NULL, NULL, 0,
+		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE,
+		   (const struct prefix *)&p, NULL, NULL, 0,
 		   zvrf->table_id, 0, 0, false);
 
 	osid->installed = false;
@@ -398,6 +399,51 @@ void zebra_srv6_opcode_finish(void)
 		return;
 
 	list_delete(&g_opcode_sids);
+}
+
+/* ------------------------------------------------------------------ */
+/* Per-VRF DT action conflict check (8.2.2 compat)                   */
+/* ------------------------------------------------------------------ */
+
+static bool dt_actions_conflict(enum seg6local_action_t existing,
+				enum seg6local_action_t incoming)
+{
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_DT4)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_DT6)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_UDT46)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT4 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT6 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT46;
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_UDT4)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT4 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT46;
+	if (existing == ZEBRA_SEG6_LOCAL_ACTION_END_UDT6)
+		return incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT6 ||
+		       incoming == ZEBRA_SEG6_LOCAL_ACTION_END_UDT46;
+	return false;
+}
+
+static bool opcode_sid_vrf_action_conflict(const char *vrfname,
+					   enum seg6local_action_t behavior)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->vrfname[0] &&
+		    strcmp(osid->vrfname, vrfname) == 0 &&
+		    dt_actions_conflict(osid->ctx.behavior, behavior))
+			return true;
+	}
+	return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -437,6 +483,19 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 				 locator->name);
 			return -1;
 		}
+	}
+
+	/* Per-VRF action conflict check (ported from 8.2.2):
+	 * A VRF can only have one DT-family SID. DT46 conflicts with
+	 * DT4/DT6/DT46; DT4 conflicts with DT4/DT46; DT6 conflicts with
+	 * DT6/DT46. Same rules apply to uSID variants (UDT*).
+	 */
+	if (vrfname && opcode_sid_vrf_action_conflict(vrfname, behavior)) {
+		snprintf(err, err_sz,
+			 "VRF %s already has a conflicting DT SID configured, "
+			 "please delete it first",
+			 vrfname);
+		return -1;
 	}
 
 	osid = XCALLOC(MTYPE_ZSRV6_OPCODE, sizeof(*osid));
