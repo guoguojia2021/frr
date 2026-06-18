@@ -53,12 +53,13 @@ static bool proto_nexthops_only;
 static bool use_recursive_backups = true;
 
 static struct nhg_hash_entry *depends_find(const struct nexthop *nh, afi_t afi,
-					   int type, bool from_dplane);
+					   int type, bool from_dplane,
+					   bool pic);
 static void depends_add(struct nhg_connected_tree_head *head,
 			struct nhg_hash_entry *depend);
 static struct nhg_hash_entry *
 depends_find_add(struct nhg_connected_tree_head *head, struct nexthop *nh,
-		 afi_t afi, int type, bool from_dplane);
+		 afi_t afi, int type, bool from_dplane, bool pic);
 static struct nhg_hash_entry *
 depends_find_id_add(struct nhg_connected_tree_head *head, uint32_t id);
 static void depends_decrement_free(struct nhg_connected_tree_head *head);
@@ -200,6 +201,9 @@ nhg_connected_tree_increment_ref(struct nhg_connected_tree_head *head)
 
 struct nhg_hash_entry *zebra_nhg_resolve(struct nhg_hash_entry *nhe)
 {
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NON_RECURSIVE))
+		return nhe;
+
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_RECURSIVE)
 	    && !zebra_nhg_depends_is_empty(nhe)) {
 		nhe = nhg_connected_tree_root(&nhe->nhg_depends)->nhe;
@@ -443,6 +447,11 @@ struct nhg_hash_entry *zebra_nhe_copy(const struct nhg_hash_entry *orig,
 	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_INITIAL_DELAY_INSTALL))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_INITIAL_DELAY_INSTALL);
 
+	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_PIC_NHT))
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT);
+	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_PIC_NON_RECURSIVE))
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NON_RECURSIVE);
+
 	return nhe;
 }
 
@@ -576,6 +585,10 @@ bool zebra_nhg_hash_equal(const void *arg1, const void *arg2)
 	if (nhe1->afi != nhe2->afi)
 		return false;
 
+	if (CHECK_FLAG(nhe1->flags, NEXTHOP_GROUP_PIC_NHT) !=
+	    CHECK_FLAG(nhe2->flags, NEXTHOP_GROUP_PIC_NHT))
+		return false;
+
 	if (nhe1->nhg.nhgr.buckets != nhe2->nhg.nhgr.buckets)
 		return false;
 
@@ -679,7 +692,8 @@ static int zebra_nhg_process_grp(struct nexthop_group *nhg, struct nhg_connected
 }
 
 static void handle_recursive_depend(struct nhg_connected_tree_head *nhg_depends,
-				    struct nexthop *nh, afi_t afi, int type)
+				    struct nexthop *nh, afi_t afi, int type,
+				    bool pic)
 {
 	struct nhg_hash_entry *depend = NULL;
 	struct nexthop_group resolved_ng = {};
@@ -690,7 +704,7 @@ static void handle_recursive_depend(struct nhg_connected_tree_head *nhg_depends,
 		zlog_debug("%s: head %p, nh %pNHv",
 			   __func__, nhg_depends, nh);
 
-	depend = zebra_nhg_rib_find(0, &resolved_ng, afi, type);
+	depend = zebra_nhg_rib_find(0, &resolved_ng, afi, type, pic);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: nh %pNHv => %p (%u)",
@@ -708,7 +722,7 @@ static void handle_recursive_depend(struct nhg_connected_tree_head *nhg_depends,
 static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 			   struct nhg_hash_entry *lookup,
 			   struct nhg_connected_tree_head *nhg_depends,
-			   afi_t afi, bool from_dplane)
+			   afi_t afi, bool from_dplane, bool pic)
 {
 	bool created = false;
 	bool recursive = false;
@@ -805,7 +819,7 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 			/* Single recursive nexthop */
 			handle_recursive_depend(&newnhe->nhg_depends,
 						nh->resolved, afi,
-						newnhe->type);
+						newnhe->type, pic);
 			recursive = true;
 		}
 	} else {
@@ -820,7 +834,8 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 					   "(R)" : "");
 
 			depends_find_add(&newnhe->nhg_depends, nh, afi,
-					 newnhe->type, from_dplane);
+					 newnhe->type, from_dplane,
+					 pic);
 		}
 	}
 
@@ -855,7 +870,7 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 
 		/* Single recursive nexthop */
 		handle_recursive_depend(&backup_nhe->nhg_depends, nh->resolved,
-					afi, backup_nhe->type);
+					afi, backup_nhe->type, pic);
 		recursive = true;
 	} else {
 		/* One or more backup NHs */
@@ -868,7 +883,8 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 					   "(R)" : "");
 
 			depends_find_add(&backup_nhe->nhg_depends, nh, afi,
-					 backup_nhe->type, from_dplane);
+					 backup_nhe->type, from_dplane,
+					 pic);
 		}
 	}
 
@@ -878,6 +894,16 @@ static bool zebra_nhe_find(struct nhg_hash_entry **nhe, /* return value */
 done:
 	/* Reset time since last update */
 	(*nhe)->uptime = monotime(NULL);
+
+	/* Create PIC NHE for SRv6 NHEs when fpm_pic_nexthop is enabled */
+	if (!pic && fpm_pic_nexthop && *nhe) {
+		nh = (*nhe)->nhg.nexthop;
+		if (nh && nh->nh_srv6 && nh->nh_srv6->seg6_segs &&
+		    nh->nh_srv6->seg6_segs->num_segs &&
+		    !sid_zero(nh->nh_srv6->seg6_segs) &&
+		    !(*nhe)->pic_nhe)
+			zebra_pic_nhe_find(*nhe);
+	}
 
 	return created;
 }
@@ -889,7 +915,7 @@ static bool zebra_nhg_find(struct nhg_hash_entry **nhe, uint32_t id,
 			   struct nexthop_group *nhg,
 			   struct nhg_connected_tree_head *nhg_depends,
 			   vrf_id_t vrf_id, afi_t afi, int type,
-			   bool from_dplane)
+			   bool from_dplane, bool pic)
 {
 	struct nhg_hash_entry lookup = {};
 	bool created = false;
@@ -935,7 +961,11 @@ static bool zebra_nhg_find(struct nhg_hash_entry **nhe, uint32_t id,
 		}
 	}
 
-	created = zebra_nhe_find(nhe, &lookup, nhg_depends, afi, from_dplane);
+	if (pic)
+		SET_FLAG(lookup.flags, NEXTHOP_GROUP_PIC_NHT);
+
+	created = zebra_nhe_find(nhe, &lookup, nhg_depends, afi, from_dplane,
+				 pic);
 
 	return created;
 }
@@ -944,7 +974,8 @@ static bool zebra_nhg_find(struct nhg_hash_entry **nhe, uint32_t id,
 static struct nhg_hash_entry *zebra_nhg_find_nexthop(uint32_t id,
 						     struct nexthop *nh,
 						     afi_t afi, int type,
-						     bool from_dplane)
+						     bool from_dplane,
+						     bool pic)
 {
 	struct nhg_hash_entry *nhe = NULL;
 	struct nexthop_group nhg = {};
@@ -952,7 +983,8 @@ static struct nhg_hash_entry *zebra_nhg_find_nexthop(uint32_t id,
 
 	nexthop_group_add_sorted(&nhg, nh);
 
-	zebra_nhg_find(&nhe, id, &nhg, NULL, vrf_id, afi, type, from_dplane);
+	zebra_nhg_find(&nhe, id, &nhg, NULL, vrf_id, afi, type, from_dplane,
+		       pic);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: nh %pNHv => %p (%pNG)", __func__, nh, nhe, nhe);
@@ -1282,14 +1314,14 @@ static int nhg_ctx_process_new(struct nhg_ctx *ctx)
 		}
 
 		if (!zebra_nhg_find(&nhe, id, nhg, &nhg_depends, vrf_id, afi,
-				    type, true))
+				    type, true, false))
 			depends_decrement_free(&nhg_depends);
 
 		/* These got copied over in zebra_nhg_alloc() */
 		nexthop_group_delete(&nhg);
 	} else
 		nhe = zebra_nhg_find_nexthop(id, nhg_ctx_get_nh(ctx), afi, type,
-					     true);
+					     true, false);
 
 	if (!nhe) {
 		flog_err(
@@ -1458,14 +1490,15 @@ int zebra_nhg_kernel_del(uint32_t id, vrf_id_t vrf_id)
 
 /* Some dependency helper functions */
 static struct nhg_hash_entry *depends_find_recursive(const struct nexthop *nh,
-						     afi_t afi, int type)
+						     afi_t afi, int type,
+						     bool pic)
 {
 	struct nhg_hash_entry *nhe;
 	struct nexthop *lookup = NULL;
 
 	lookup = nexthop_dup(nh, NULL);
 
-	nhe = zebra_nhg_find_nexthop(0, lookup, afi, type, false);
+	nhe = zebra_nhg_find_nexthop(0, lookup, afi, type, false, pic);
 
 	nexthops_free(lookup);
 
@@ -1474,7 +1507,8 @@ static struct nhg_hash_entry *depends_find_recursive(const struct nexthop *nh,
 
 static struct nhg_hash_entry *depends_find_singleton(const struct nexthop *nh,
 						     afi_t afi, int type,
-						     bool from_dplane)
+						     bool from_dplane,
+						     bool pic)
 {
 	struct nhg_hash_entry *nhe;
 	struct nexthop lookup = {};
@@ -1489,7 +1523,7 @@ static struct nhg_hash_entry *depends_find_singleton(const struct nexthop *nh,
 	 * to be created with a weight of 1.
 	 */
 	lookup.weight = 1;
-	nhe = zebra_nhg_find_nexthop(0, &lookup, afi, type, from_dplane);
+	nhe = zebra_nhg_find_nexthop(0, &lookup, afi, type, from_dplane, pic);
 
 	/* The copy may have allocated labels; free them if necessary. */
 	nexthop_del_labels(&lookup);
@@ -1503,7 +1537,8 @@ static struct nhg_hash_entry *depends_find_singleton(const struct nexthop *nh,
 }
 
 static struct nhg_hash_entry *depends_find(const struct nexthop *nh, afi_t afi,
-					   int type, bool from_dplane)
+					   int type, bool from_dplane,
+					   bool pic)
 {
 	struct nhg_hash_entry *nhe = NULL;
 
@@ -1514,9 +1549,9 @@ static struct nhg_hash_entry *depends_find(const struct nexthop *nh, afi_t afi,
 	 * in the non-recursive case (by not alloc/freeing)
 	 */
 	if (CHECK_FLAG(nh->flags, NEXTHOP_FLAG_RECURSIVE))
-		nhe = depends_find_recursive(nh, afi, type);
+		nhe = depends_find_recursive(nh, afi, type, pic);
 	else
-		nhe = depends_find_singleton(nh, afi, type, from_dplane);
+		nhe = depends_find_singleton(nh, afi, type, from_dplane, pic);
 
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL) {
@@ -1549,11 +1584,11 @@ static void depends_add(struct nhg_connected_tree_head *head,
 
 static struct nhg_hash_entry *
 depends_find_add(struct nhg_connected_tree_head *head, struct nexthop *nh,
-		 afi_t afi, int type, bool from_dplane)
+		 afi_t afi, int type, bool from_dplane, bool pic)
 {
 	struct nhg_hash_entry *depend = NULL;
 
-	depend = depends_find(nh, afi, type, from_dplane);
+	depend = depends_find(nh, afi, type, from_dplane, pic);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: nh %pNHv => %p",
@@ -1587,7 +1622,7 @@ static void depends_decrement_free(struct nhg_connected_tree_head *head)
 /* Find an nhe based on a list of nexthops */
 struct nhg_hash_entry *zebra_nhg_rib_find(uint32_t id,
 					  struct nexthop_group *nhg,
-					  afi_t rt_afi, int type)
+					  afi_t rt_afi, int type, bool pic)
 {
 	struct nhg_hash_entry *nhe = NULL;
 	vrf_id_t vrf_id;
@@ -1599,7 +1634,7 @@ struct nhg_hash_entry *zebra_nhg_rib_find(uint32_t id,
 	assert(nhg->nexthop);
 	vrf_id = !vrf_is_backend_netns() ? VRF_DEFAULT : nhg->nexthop->vrf_id;
 
-	zebra_nhg_find(&nhe, id, nhg, NULL, vrf_id, rt_afi, type, false);
+	zebra_nhg_find(&nhe, id, nhg, NULL, vrf_id, rt_afi, type, false, pic);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: => nhe %p (%pNG)", __func__, nhe, nhe);
@@ -1625,13 +1660,56 @@ zebra_nhg_rib_find_nhe(struct nhg_hash_entry *rt_nhe, afi_t rt_afi)
 		return NULL;
 	}
 
-	zebra_nhe_find(&nhe, rt_nhe, NULL, rt_afi, false);
+	zebra_nhe_find(&nhe, rt_nhe, NULL, rt_afi, false, false);
 
 	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 		zlog_debug("%s: rt_nhe %p(%pNG) => nhe %p(%pNG)", __func__,
 			   rt_nhe, rt_nhe, nhe, nhe);
 
 	return nhe;
+}
+
+struct nhg_hash_entry *zebra_pic_nhe_find(struct nhg_hash_entry *nhe)
+{
+	struct nhg_hash_entry *pic_nhe;
+	struct nexthop_group pic_nhg = {};
+	struct nexthop *nh, *nh_copy;
+	bool added = false;
+
+	if (!nhe)
+		return NULL;
+
+	if (nhe->pic_nhe)
+		return nhe->pic_nhe;
+
+	for (nh = nhe->nhg.nexthop; nh; nh = nh->next) {
+		if (nh->type == NEXTHOP_TYPE_IFINDEX ||
+		    nh->type == NEXTHOP_TYPE_BLACKHOLE)
+			continue;
+
+		nh_copy = nexthop_dup_no_context(nh, NULL);
+		if (nexthop_group_add_sorted_nodup(&pic_nhg, nh_copy))
+			added = true;
+	}
+
+	if (!added || !pic_nhg.nexthop)
+		return NULL;
+
+	pic_nhe = zebra_nhg_rib_find(0, &pic_nhg, nhe->afi, nhe->type, true);
+	if (!pic_nhe) {
+		nexthops_free(pic_nhg.nexthop);
+		return NULL;
+	}
+
+	SET_FLAG(pic_nhe->flags, NEXTHOP_GROUP_PIC_NON_RECURSIVE);
+	nhe->pic_nhe = pic_nhe;
+	zebra_nhg_increment_ref(pic_nhe);
+
+	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+		zlog_debug("%s: nhe %pNG => pic_nhe %pNG (id %u)",
+			   __func__, nhe, pic_nhe, pic_nhe->id);
+
+	return pic_nhe;
 }
 
 /*
@@ -1722,6 +1800,11 @@ void zebra_nhg_free(struct nhg_hash_entry *nhe)
 	}
 
 	EVENT_OFF(nhe->timer);
+
+	if (nhe->pic_nhe) {
+		zebra_nhg_decrement_ref(nhe->pic_nhe);
+		nhe->pic_nhe = NULL;
+	}
 
 	zebra_nhg_free_members(nhe);
 
@@ -3544,6 +3627,12 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 		zebra_nhg_install_kernel(rb_node_dep->nhe, type);
 	}
 
+	/* Install PIC NHE before the full SRv6 NHE */
+	if (nhe->pic_nhe &&
+	    !CHECK_FLAG(nhe->pic_nhe->flags, NEXTHOP_GROUP_INSTALLED) &&
+	    !CHECK_FLAG(nhe->pic_nhe->flags, NEXTHOP_GROUP_QUEUED))
+		zebra_nhg_install_kernel(nhe->pic_nhe, type);
+
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID) &&
 	    (!CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) ||
 	     CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_REINSTALL)) &&
@@ -3579,13 +3668,8 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 		|| CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM)) {
 		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM))
 			SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
-		// hcjxxx:pic to fix this
-		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT))
-		//if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
-			ret = dplane_nexthop_delete(nhe);
-		// hcjxxx:pic to fix this
-		// else
-		// 	ret = dplane_pic_context_delete(nhe);
+
+		ret = dplane_nexthop_delete(nhe);
 
 		switch (ret) {
 		case ZEBRA_DPLANE_REQUEST_QUEUED:

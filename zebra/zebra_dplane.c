@@ -82,6 +82,7 @@ const uint32_t DPLANE_DEFAULT_NEW_WORK = 100;
 struct dplane_nexthop_info {
 	uint32_t id;
 	uint32_t old_id;
+	uint32_t pic_nhe_id;
 	afi_t afi;
 	vrf_id_t vrf_id;
 	int type;
@@ -2350,6 +2351,12 @@ uint32_t dplane_ctx_get_old_nhe_id(const struct zebra_dplane_ctx *ctx)
 	return ctx->u.rinfo.nhe.old_id;
 }
 
+uint32_t dplane_ctx_get_nhe_pic_id(const struct zebra_dplane_ctx *ctx)
+{
+	DPLANE_CTX_VALID(ctx);
+	return ctx->u.rinfo.nhe.pic_nhe_id;
+}
+
 afi_t dplane_ctx_get_nhe_afi(const struct zebra_dplane_ctx *ctx)
 {
 	DPLANE_CTX_VALID(ctx);
@@ -3570,6 +3577,12 @@ int dplane_ctx_route_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 		      re->nhe->nhg.nexthop, NULL);
 	ctx->u.rinfo.zd_nhg_id = re->nhe->id;
 
+	/* Carry PIC NHE ID for FPM */
+	if (re->nhe->pic_nhe)
+		ctx->u.rinfo.nhe.pic_nhe_id = re->nhe->pic_nhe->id;
+	else
+		ctx->u.rinfo.nhe.pic_nhe_id = 0;
+
 	/* Copy backup nexthop info, if present */
 	if (re->nhe->backup_info && re->nhe->backup_info->nhe) {
 		copy_nexthops(&(ctx->u.rinfo.backup_ng.nexthop),
@@ -3779,6 +3792,11 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 	ctx->u.rinfo.nhe.afi = nhe->afi;
 	ctx->u.rinfo.nhe.vrf_id = nhe->vrf_id;
 	ctx->u.rinfo.nhe.type = nhe->type;
+
+	if (nhe->pic_nhe)
+		ctx->u.rinfo.nhe.pic_nhe_id = nhe->pic_nhe->id;
+	else
+		ctx->u.rinfo.nhe.pic_nhe_id = 0;
 
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS))
 		dplane_ctx_set_flags(ctx, ZEBRA_FLAG_KERNEL_BYPASS);

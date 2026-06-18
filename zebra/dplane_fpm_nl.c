@@ -87,9 +87,8 @@
  * time and route them through netlink_srv6_localsid_msg_encode().
  *
  * Scope is intentionally limited to MySID. SidList (RTM_NEWSIDLIST)
- * and SRv6 VPN routes (RTM_NEWSRV6VPNROUTE) are NOT ported here -
- * they need additional dplane_ctx fields (pic_nhe_id, sidlist) that
- * 10.3 alibgp does not yet expose.
+ * and SRv6 VPN routes (RTM_NEWSRV6VPNROUTE) are NOT ported here.
+ * PIC nexthop support is implemented via pic_nhe_id in dplane context.
  */
 
 /* Custom Netlink message types - private to SONiC fpmsyncd. */
@@ -237,9 +236,9 @@ struct fpm_nl_ctx {
 		uint32_t nexthop_adds;
 		uint32_t nexthop_updates;
 		uint32_t nexthop_dels;
-		uint32_t pic_nexthop_adds; // hcjxxx:todo
-		uint32_t pic_nexthop_updates; // hcjxxx:todo
-		uint32_t pic_nexthop_dels;  // hcjxxx:todo
+		uint32_t pic_nexthop_adds;
+		uint32_t pic_nexthop_updates;
+		uint32_t pic_nexthop_dels;
 	} counters;
 } *gfnc;
 
@@ -1455,7 +1454,10 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 		}
 
 		nl_buf_len = (size_t)rv;
-		fnc->counters.nexthop_dels++;
+		if (dplane_ctx_get_nhe_pic_id(ctx))
+			fnc->counters.pic_nexthop_dels++;
+		else
+			fnc->counters.nexthop_dels++;
 		break;
 	case DPLANE_OP_NH_INSTALL:
 	case DPLANE_OP_NH_UPDATE:
@@ -1468,10 +1470,17 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 		}
 
 		nl_buf_len = (size_t)rv;
-		if (op == DPLANE_OP_NH_UPDATE)
-			fnc->counters.nexthop_updates++;
-		else
-			fnc->counters.nexthop_adds++;
+		if (dplane_ctx_get_nhe_pic_id(ctx)) {
+			if (op == DPLANE_OP_NH_UPDATE)
+				fnc->counters.pic_nexthop_updates++;
+			else
+				fnc->counters.pic_nexthop_adds++;
+		} else {
+			if (op == DPLANE_OP_NH_UPDATE)
+				fnc->counters.nexthop_updates++;
+			else
+				fnc->counters.nexthop_adds++;
+		}
 		break;
 
 	case DPLANE_OP_LSP_INSTALL:

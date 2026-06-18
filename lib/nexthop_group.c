@@ -344,6 +344,22 @@ void nexthop_group_add_sorted(struct nexthop_group *nhg,
 	_nexthop_add_sorted(&nhg->nexthop, nexthop);
 }
 
+bool nexthop_group_add_sorted_nodup(struct nexthop_group *nhg,
+				    struct nexthop *nexthop)
+{
+	struct nexthop *nh;
+
+	for (nh = nhg->nexthop; nh; nh = nh->next) {
+		if (nexthop_cmp(nh, nexthop) == 0) {
+			nexthop_free(nexthop);
+			return false;
+		}
+	}
+
+	nexthop_group_add_sorted(nhg, nexthop);
+	return true;
+}
+
 /* Delete nexthop from a nexthop list.  */
 void _nexthop_del(struct nexthop_group *nhg, struct nexthop *nh)
 {

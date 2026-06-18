@@ -672,6 +672,9 @@ static void vty_show_ip_route_detail(struct vty *vty, struct route_node *rn,
 				vty_out(vty,
 					"  Installed Nexthop Group ID: %u\n",
 					re->nhe_installed_id);
+			if (re->pic_nhe_id)
+				vty_out(vty, "  PIC NHE ID: %u\n",
+					re->pic_nhe_id);
 		}
 
 		for (ALL_NEXTHOPS(re->nhe->nhg, nexthop)) {
@@ -860,8 +863,11 @@ static void vty_show_ip_route(struct vty *vty, struct route_node *rn,
 		len += vty_out(vty, " [%u/%u]", re->distance,
 			       re->metric);
 
-	if (show_ng)
+	if (show_ng) {
 		len += vty_out(vty, " (%u)", re->nhe_id);
+		if (re->pic_nhe_id)
+			len += vty_out(vty, " (pic %u)", re->pic_nhe_id);
+	}
 
 	/* Nexthop information. */
 	for (ALL_NEXTHOPS_PTR(nhg, nexthop)) {
@@ -1343,6 +1349,21 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 		else
 			vty_out(vty, "     Interface Index: %d\n",
 				nhe->ifp->ifindex);
+	}
+
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT)) {
+		if (json)
+			json_object_boolean_true_add(json, "picNht");
+		else
+			vty_out(vty, "     PIC NHT (IP-level nexthops)\n");
+	}
+	if (nhe->pic_nhe) {
+		if (json)
+			json_object_int_add(json, "picNheId",
+					    nhe->pic_nhe->id);
+		else
+			vty_out(vty, "     PIC NHE ID: %u\n",
+				nhe->pic_nhe->id);
 	}
 
 	if (!zebra_nhg_depends_is_empty(nhe)) {

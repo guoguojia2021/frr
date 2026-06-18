@@ -339,11 +339,15 @@ extern int zebra_nhg_kernel_del(uint32_t id, vrf_id_t vrf_id);
 /* Find an nhe based on a nexthop_group */
 extern struct nhg_hash_entry *zebra_nhg_rib_find(uint32_t id,
 						 struct nexthop_group *nhg,
-						 afi_t rt_afi, int type);
+						 afi_t rt_afi, int type,
+						 bool pic);
 
 /* Find an nhe based on a route's nhe, used during route creation */
 struct nhg_hash_entry *
 zebra_nhg_rib_find_nhe(struct nhg_hash_entry *rt_nhe, afi_t rt_afi);
+
+/* Find or create a PIC NHE (stripped of SRv6 context) for an SRv6 NHE */
+extern struct nhg_hash_entry *zebra_pic_nhe_find(struct nhg_hash_entry *nhe);
 
 
 /**

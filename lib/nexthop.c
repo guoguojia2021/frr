@@ -909,6 +909,45 @@ struct nexthop *nexthop_dup_no_recurse(const struct nexthop *nexthop,
 	return new;
 }
 
+void nexthop_copy_no_context(struct nexthop *copy,
+			     const struct nexthop *nexthop,
+			     struct nexthop *rparent)
+{
+	copy->vrf_id = nexthop->vrf_id;
+	copy->ifindex = nexthop->ifindex;
+	copy->type = nexthop->type;
+	copy->flags = nexthop->flags;
+	copy->weight = nexthop->weight;
+	copy->inactive_reason = nexthop->inactive_reason;
+
+	assert(nexthop->backup_num < NEXTHOP_MAX_BACKUPS);
+	copy->backup_num = nexthop->backup_num;
+	if (copy->backup_num > 0)
+		memcpy(copy->backup_idx, nexthop->backup_idx, copy->backup_num);
+
+	copy->srte_color = nexthop->srte_color;
+	memcpy(&copy->gate, &nexthop->gate, sizeof(nexthop->gate));
+	memcpy(&copy->src, &nexthop->src, sizeof(nexthop->src));
+	memcpy(&copy->rmap_src, &nexthop->rmap_src, sizeof(nexthop->rmap_src));
+	memcpy(&copy->rmac, &nexthop->rmac, sizeof(nexthop->rmac));
+	copy->rparent = rparent;
+
+	/* Strip SEGMENTLIST types to plain IP+IFINDEX */
+	if (copy->type == NEXTHOP_TYPE_IPV4_SEGMENTLIST)
+		copy->type = NEXTHOP_TYPE_IPV4_IFINDEX;
+	else if (copy->type == NEXTHOP_TYPE_IPV6_SEGMENTLIST)
+		copy->type = NEXTHOP_TYPE_IPV6_IFINDEX;
+}
+
+struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
+				       struct nexthop *rparent)
+{
+	struct nexthop *new = nexthop_new();
+
+	nexthop_copy_no_context(new, nexthop, rparent);
+	return new;
+}
+
 struct nexthop *nexthop_dup(const struct nexthop *nexthop,
 			    struct nexthop *rparent)
 {

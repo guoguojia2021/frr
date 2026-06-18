@@ -59,6 +59,10 @@ void nexthop_group_mark_duplicates(struct nexthop_group *nhg);
 void nexthop_group_add_sorted(struct nexthop_group *nhg,
 			      struct nexthop *nexthop);
 
+/* Add sorted, but skip if duplicate exists. Returns true if added. */
+bool nexthop_group_add_sorted_nodup(struct nexthop_group *nhg,
+				    struct nexthop *nexthop);
+
 /* The following for loop allows to iterate over the nexthop
  * structure of routes.
  *

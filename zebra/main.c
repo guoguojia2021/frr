@@ -92,6 +92,8 @@ uint32_t rcvbufsize = 128 * 1024;
 
 uint32_t rt_table_main_id = RT_TABLE_MAIN;
 
+bool fpm_pic_nexthop = true;
+
 #define OPTION_V6_RR_SEMANTICS 2000
 #define OPTION_ASIC_OFFLOAD    2001
 #define OPTION_V6_WITH_V4_NEXTHOP 2002

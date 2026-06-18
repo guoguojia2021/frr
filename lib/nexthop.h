@@ -292,6 +292,12 @@ extern struct nexthop *nexthop_dup(const struct nexthop *nexthop,
 /* Duplicates a nexthop and returns the newly allocated nexthop */
 extern struct nexthop *nexthop_dup_no_recurse(const struct nexthop *nexthop,
 					      struct nexthop *rparent);
+/* Copies nexthop without SRv6/MPLS encapsulation context (for PIC NHE) */
+extern void nexthop_copy_no_context(struct nexthop *copy,
+				    const struct nexthop *nexthop,
+				    struct nexthop *rparent);
+extern struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
+					      struct nexthop *rparent);
 
 /* Is this nexthop a blackhole? */
 extern bool nexthop_is_blackhole(const struct nexthop *nh);

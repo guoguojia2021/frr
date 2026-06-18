@@ -2713,13 +2713,18 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 					return 0;
 			}
 		}
-		uint32_t pic_nh_id = 0;
-		// hcjxxx: pic todo
+		uint32_t pic_nh_id = dplane_ctx_get_nhe_pic_id(ctx);
 
 		if (IS_ZEBRA_DEBUG_FPMSYNCD)
 			zlog_debug("%s: %pFX vrf %u(%u) nhe_id=%u pic_nh_id=%u fpm=%d", __func__, p,
 				dplane_ctx_get_vrf(ctx), table_id,
 				dplane_ctx_get_nhe_id(ctx), pic_nh_id, fpm);
+
+		if (fpm && pic_nh_id) {
+			if (!nl_attr_put32(&req->n, datalen, RTA_PROTOINFO,
+					   pic_nh_id))
+				return 0;
+		}
 
 		return NLMSG_ALIGN(req->n.nlmsg_len);
 	}

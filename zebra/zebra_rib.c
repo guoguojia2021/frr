@@ -490,6 +490,11 @@ static void route_entry_attach_ref(struct route_entry *re,
 	re->nhe_id = new->id;
 	re->nhe_installed_id = 0;
 
+	if (new->pic_nhe)
+		re->pic_nhe_id = new->pic_nhe->id;
+	else
+		re->pic_nhe_id = 0;
+
 	zebra_nhg_increment_ref(new);
 }
 
@@ -505,6 +510,7 @@ int route_entry_update_nhe(struct route_entry *re,
 
 		re->nhe_id = 0;
 		re->nhe_installed_id = 0;
+		re->pic_nhe_id = 0;
 		re->nhe = NULL;
 		goto done;
 	}
@@ -804,11 +810,67 @@ static int rib_can_delete_dest(rib_dest_t *dest)
 	return 1;
 }
 
+static void zebra_update_pic_nhe(struct route_node *rn)
+{
+	afi_t afi;
+	struct nexthop *nh = NULL;
+	struct nhg_hash_entry pic_nh_lookup = {};
+	struct nhg_hash_entry *picnhe;
+	struct nhg_connected *rb_node_dep = NULL;
+	struct prefix *p;
+	rib_dest_t *dest = rib_dest_from_rnode(rn);
+
+	if (!dest || !fpm_pic_nexthop)
+		return;
+
+	p = &rn->p;
+	afi = family2afi(p->family);
+
+	switch (afi) {
+	case AFI_IP:
+		nh = nexthop_from_ipv4(&p->u.prefix4, NULL,
+				       VRF_DEFAULT);
+		break;
+	case AFI_IP6:
+		nh = nexthop_from_ipv6(&p->u.prefix6, VRF_DEFAULT);
+		break;
+	default:
+		return;
+	}
+
+	pic_nh_lookup.afi = afi;
+	pic_nh_lookup.type = ZEBRA_ROUTE_NHG;
+	pic_nh_lookup.vrf_id = VRF_DEFAULT;
+	SET_FLAG(pic_nh_lookup.flags, NEXTHOP_GROUP_PIC_NHT);
+
+	if (!nexthop_group_add_sorted_nodup(&pic_nh_lookup.nhg, nh))
+		return;
+
+	picnhe = hash_lookup(zrouter.nhgs, &pic_nh_lookup);
+
+	if (pic_nh_lookup.nhg.nexthop)
+		nexthops_free(pic_nh_lookup.nhg.nexthop);
+
+	if (!picnhe)
+		return;
+
+	UNSET_FLAG(picnhe->flags, NEXTHOP_GROUP_VALID);
+
+	frr_each_safe(nhg_connected_tree, &picnhe->nhg_dependents,
+		      rb_node_dep) {
+		UNSET_FLAG(rb_node_dep->nhe->flags, NEXTHOP_GROUP_INSTALLED);
+		zebra_nhg_install_kernel(rb_node_dep->nhe, ZEBRA_ROUTE_NHG);
+	}
+}
+
 void zebra_rib_evaluate_rn_nexthops(struct route_node *rn, uint32_t seq,
 				    bool rt_delete)
 {
 	rib_dest_t *dest = rib_dest_from_rnode(rn);
 	struct rnh *rnh;
+
+	if (rt_delete)
+		zebra_update_pic_nhe(rn);
 
 	if (dest && CHECK_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT)) {
 		UNSET_FLAG(dest->flags, RIB_DEST_INSTALL_REJECT);
