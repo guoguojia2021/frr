@@ -846,6 +846,7 @@ static void zebra_update_pic_nhe(struct route_node *rn)
 	pic_nh_lookup.vrf_id = VRF_DEFAULT;
 	SET_FLAG(pic_nh_lookup.flags, NEXTHOP_GROUP_PIC_NHT);
 
+	SET_FLAG(nh->flags, NEXTHOP_FLAG_ACTIVE);
 	if (!nexthop_group_add_sorted_nodup(&pic_nh_lookup.nhg, nh))
 		return;
 
