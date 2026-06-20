@@ -443,8 +443,22 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 		}
 
 		/* We may need to announce this prefix to our neighbors */
-		bgp_process_update(bgp, bgp_dest_get_prefix(dest), AFI_IP, SAFI_UNICAST, 1);
 
+		for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
+			if (peer->conf_if
+			    && (strcmp(peer->conf_if, ifc->ifp->name) == 0)
+			    && !peer_established(peer->connection)
+			    && !CHECK_FLAG(peer->flags,
+					   PEER_FLAG_IFPEER_V6ONLY)) {
+				connection = peer->connection;
+				if (peer_active(connection) == BGP_PEER_ACTIVE)
+					BGP_EVENT_ADD(connection, BGP_Stop);
+				if (!peer->t_start) {
+					BGP_TIMER_ON(connection->t_start, bgp_start_timer,
+						     peer->v_start);
+				}
+			}
+		}
 	} else if (addr->family == AF_INET6) {
 		apply_mask_ipv6((struct prefix_ipv6 *)&p);
 
@@ -483,8 +497,12 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 			connection = peer->connection;
 			if (peer_active(connection) == BGP_PEER_ACTIVE)
 				BGP_EVENT_ADD(connection, BGP_Stop);
-			BGP_EVENT_ADD(connection, BGP_Start);
+			if (!peer->t_start) {
+				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
+					     peer->v_start);
+			}
 		}
+	}
 	}
 }
 

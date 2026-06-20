@@ -78,7 +78,6 @@ static const char *const bgp_event_str[] = {
 void bgp_event(struct event *event);
 
 /* BGP thread functions. */
-static void bgp_start_timer(struct event *event);
 static void bgp_connect_timer(struct event *event);
 static void bgp_holdtime_timer(struct event *event);
 static void bgp_delayopen_timer(struct event *event);
@@ -478,10 +477,12 @@ void bgp_timer_set(struct peer_connection *connection)
 
 /* BGP start timer.  This function set BGP_Start event to thread value
    and process event. */
-static void bgp_start_timer(struct event *thread)
+void bgp_start_timer(struct event *thread)
 {
 	struct peer_connection *connection = EVENT_ARG(thread);
 	struct peer *peer = connection->peer;
+
+	BGP_TIMER_OFF(peer->t_start);
 
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("%s [FSM] Timer (start timer expire for %s).", peer->host,
@@ -1877,7 +1878,7 @@ bgp_stop_with_notify(struct peer_connection *connection, uint8_t code,
 	}
 
 	/* Clear start timer value to default. */
-	peer->v_start = BGP_INIT_START_TIMER;
+	peer->v_start = peer->bgp->default_start;
 
 	return bgp_stop(connection);
 }
@@ -2424,7 +2425,7 @@ bgp_establish(struct peer_connection *connection)
 	}
 
 	/* Clear start timer value to default. */
-	peer->v_start = BGP_INIT_START_TIMER;
+	peer->v_start = bgp->default_start;
 
 	/* Increment established count. */
 	peer->established++;
@@ -2688,8 +2689,11 @@ void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 
 	switch (connection->status) {
 	case Idle:
-		if (has_valid_nexthops)
-			BGP_EVENT_ADD(connection, BGP_Start);
+		if (has_valid_nexthops) {
+			if (!peer->t_start)
+				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
+					     peer->v_start);
+		}
 		break;
 	case Connect:
 		if (!has_valid_nexthops) {
@@ -2700,7 +2704,8 @@ void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 	case Active:
 		if (has_valid_nexthops) {
 			EVENT_OFF(connection->t_connect);
-			BGP_EVENT_ADD(connection, ConnectRetry_timer_expired);
+			BGP_TIMER_ON(connection->t_connect, bgp_connect_timer,
+					     peer->v_start);
 		}
 		break;
 	case OpenSent:

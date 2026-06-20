@@ -135,6 +135,7 @@ extern int bgp_maxmed_onpeerup_configured(struct bgp *);
  * out of read-only mode.
  */
 extern void bgp_start_routeadv(struct bgp *);
+extern void bgp_start_timer(struct event *thread);
 
 /**
  * See if the route advertisement timer needs to be adjusted for a
