@@ -19,7 +19,9 @@
 #
 
 """
-Test if AddPath RX direction is not negotiated via AddPath capability.
+Test static route with SR-TE color-aware NHT and IPv6 gateway support.
+Verifies that IPv4/IPv6 static routes with SR-TE color resolve through
+SR-TE policies via pathd, including ECMP across multiple colors.
 """
 
 
@@ -46,7 +48,7 @@ from lib import topotest
 from lib.topogen import Topogen, TopoRouter, get_topogen
 from lib.common_config import step
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.skip(reason="srte functionality not merged into AliBGP yet")]
+pytestmark = [pytest.mark.staticd]
 
 
 def build_topo(tgen):
@@ -200,10 +202,9 @@ def test_static_route_srte():
     step(
         "Configure routes with the same prefix but with different IPv6 next-hops, iterating to two different SR-TEs and forming ECMP. Check the route iteration status."
     )
+    r1.vtysh_cmd("conf t\nip route 10.10.10.10/32 2000::178 color 2\n")
+
     def check_static_ipv4_routes_ecmp(router):
-        router.vtysh_cmd(
-            "conf t\nip route 10.10.10.10/32 2000::178 color 2\n"
-        )
         output = json.loads(
             router.vtysh_cmd(
                 "show ip route 10.10.10.10/32 json"
@@ -295,12 +296,11 @@ def test_static_route_srte():
     assert result is None, "Static ipv4 route with color ecmp not working"
 
     step(
-        "Configure routes with the same prefix and same nexthop but with different color, iterating to two different SR-TEs and forming ECMP. Check the route iteration status."
+        "Delete one colored route and verify only the other color's nexthops remain."
     )
+    r1.vtysh_cmd("conf t\nno ip route 10.10.10.10/32 1000::178 color 1\n")
+
     def check_no_static_ipv4_routes_color(router):
-        router.vtysh_cmd(
-            "conf t\nno ip route 10.10.10.10/32 1000::178 color 1\n"
-        )
         output = json.loads(
             router.vtysh_cmd(
                 "show ip route 10.10.10.10/32 json"
