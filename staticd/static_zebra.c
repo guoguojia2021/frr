@@ -48,6 +48,7 @@ struct static_nht_data {
 	uint32_t refcount;
 	uint16_t nh_num;
 	bool registered;
+	uint32_t color;
 };
 
 static int static_nht_data_cmp(const struct static_nht_data *nhtd1,
@@ -57,6 +58,8 @@ static int static_nht_data_cmp(const struct static_nht_data *nhtd1,
 		return numcmp(nhtd1->nh_vrf_id, nhtd2->nh_vrf_id);
 	if (nhtd1->safi != nhtd2->safi)
 		return numcmp(nhtd1->safi, nhtd2->safi);
+	if (nhtd1->color != nhtd2->color)
+		return numcmp(nhtd1->color, nhtd2->color);
 
 	return prefix_cmp(&nhtd1->nh, &nhtd2->nh);
 }
@@ -66,6 +69,7 @@ static unsigned int static_nht_data_hash(const struct static_nht_data *nhtd)
 	unsigned int key = 0;
 
 	key = prefix_hash_key(&nhtd->nh);
+	key = jhash_1word(nhtd->color, key);
 	return jhash_2words(nhtd->nh_vrf_id, nhtd->safi, key);
 }
 
@@ -221,6 +225,7 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 	lookup.nh = *matched;
 	lookup.nh_vrf_id = vrf->vrf_id;
 	lookup.safi = nhr->safi;
+	lookup.color = nhr->srte_color;
 
 	nhtd = static_nht_hash_find(static_nht_hash, &lookup);
 
@@ -229,7 +234,14 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 
 		static_nht_reset_start(matched, afi, nhr->safi, nhtd->nh_vrf_id);
 		static_nht_update(NULL, NULL, matched, nhr->nexthop_num, afi, nhr->safi,
-				  nhtd->nh_vrf_id);
+				  nhtd->nh_vrf_id, nhr->srte_color);
+		if (afi == AFI_IP6) {
+			static_nht_reset_start(matched, AFI_IP, nhr->safi,
+					       nhtd->nh_vrf_id);
+			static_nht_update(NULL, NULL, matched, nhr->nexthop_num,
+					  AFI_IP, nhr->safi, nhtd->nh_vrf_id,
+					  nhr->srte_color);
+		}
 	} else
 		zlog_err("No nhtd?");
 }
@@ -252,6 +264,7 @@ static_nht_hash_getref(const struct static_nht_data *ref)
 		prefix_copy(&nhtd->nh, &ref->nh);
 		nhtd->nh_vrf_id = ref->nh_vrf_id;
 		nhtd->safi = ref->safi;
+		nhtd->color = ref->color;
 
 		static_nht_hash_add(static_nht_hash, nhtd);
 	}
@@ -325,6 +338,7 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 		return;
 	lookup.nh_vrf_id = nh->nh_vrf_id;
 	lookup.safi = si->safi;
+	lookup.color = nh->color;
 
 	if (nh->nh_registered) {
 		/* nh->nh_registered means we own a reference on the nhtd */
@@ -357,7 +371,7 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 			    nh->state == STATIC_SENT_TO_ZEBRA)
 				nh->state = STATIC_START;
 			static_nht_update(p, src_p, &nhtd->nh, nhtd->nh_num, afi, si->safi,
-					  nh->nh_vrf_id);
+					  nh->nh_vrf_id, nh->color);
 			return;
 		}
 
@@ -385,12 +399,26 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 		       "Unregistering nexthop(%pFX) for %pRN", &lookup.nh, rn);
 	}
 
-	if (zclient_send_rnh(zclient, cmd, &lookup.nh, si->safi, false, false,
-			     nh->nh_vrf_id) == ZCLIENT_SEND_FAILURE)
-		zlog_warn("%s: Failure to send nexthop %pFX for %pRN to zebra",
-			  __func__, &lookup.nh, rn);
-	else if (reg)
-		nhtd->registered = true;
+	if (nh->color) {
+		struct zapi_color_para color_para = {};
+		color_para.srte_color = nh->color;
+		if (zclient_send_rnh_color(zclient, cmd, &lookup.nh, false,
+					   false, nh->nh_vrf_id,
+					   NEXTHOP_REGISTER_TYPE_COLOR,
+					   &color_para) == ZCLIENT_SEND_FAILURE)
+			zlog_warn("%s: Failure to send nexthop %pFX for %pRN to zebra",
+				  __func__, &lookup.nh, rn);
+		else if (reg)
+			nhtd->registered = true;
+	} else {
+		if (zclient_send_rnh(zclient, cmd, &lookup.nh, si->safi, false,
+				     false, nh->nh_vrf_id) ==
+		    ZCLIENT_SEND_FAILURE)
+			zlog_warn("%s: Failure to send nexthop %pFX for %pRN to zebra",
+				  __func__, &lookup.nh, rn);
+		else if (reg)
+			nhtd->registered = true;
+	}
 }
 
 extern void static_zebra_route_add(struct static_path *pn, bool install)
@@ -451,7 +479,7 @@ extern void static_zebra_route_add(struct static_path *pn, bool install)
 		if (nh->onlink)
 			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_ONLINK);
 		if (nh->color != 0) {
-			SET_FLAG(api.message, ZAPI_MESSAGE_SRTE);
+			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE);
 			api_nh->srte_color = nh->color;
 		}
 

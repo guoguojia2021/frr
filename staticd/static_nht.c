@@ -18,13 +18,16 @@
 #include "static_nht.h"
 
 static void static_nht_update_path(struct static_path *pn, struct prefix *nhp,
-				   uint32_t nh_num, vrf_id_t nh_vrf_id)
+				   uint32_t nh_num, vrf_id_t nh_vrf_id,
+				   uint32_t color)
 {
 	struct static_nexthop *nh;
 	bool route_changed = false;
 
 	frr_each(static_nexthop_list, &pn->nexthop_list, nh) {
 		if (nh->nh_vrf_id != nh_vrf_id)
+			continue;
+		if (nh->color != color)
 			continue;
 
 		if (nh->type != STATIC_IPV4_GATEWAY
@@ -51,7 +54,8 @@ static void static_nht_update_path(struct static_path *pn, struct prefix *nhp,
 
 static void static_nht_update_safi(const struct prefix *sp, const struct prefix *ssrc_p,
 				   struct prefix *nhp, uint32_t nh_num, afi_t afi, safi_t safi,
-				   struct static_vrf *svrf, vrf_id_t nh_vrf_id)
+				   struct static_vrf *svrf, vrf_id_t nh_vrf_id,
+				   uint32_t color)
 {
 	struct route_table *stable;
 	struct route_node *rn;
@@ -68,7 +72,7 @@ static void static_nht_update_safi(const struct prefix *sp, const struct prefix 
 			si = static_route_info_from_rnode(rn);
 			frr_each(static_path_list, &si->path_list, pn) {
 				static_nht_update_path(pn, nhp, nh_num,
-						       nh_vrf_id);
+						       nh_vrf_id, color);
 			}
 			route_unlock_node(rn);
 		}
@@ -80,18 +84,19 @@ static void static_nht_update_safi(const struct prefix *sp, const struct prefix 
 		if (!si)
 			continue;
 		frr_each(static_path_list, &si->path_list, pn) {
-			static_nht_update_path(pn, nhp, nh_num, nh_vrf_id);
+			static_nht_update_path(pn, nhp, nh_num, nh_vrf_id, color);
 		}
 	}
 }
 
 void static_nht_update(const struct prefix *sp, const struct prefix *ssrc_p, struct prefix *nhp,
-		       uint32_t nh_num, afi_t afi, safi_t safi, vrf_id_t nh_vrf_id)
+		       uint32_t nh_num, afi_t afi, safi_t safi, vrf_id_t nh_vrf_id,
+		       uint32_t color)
 {
 	struct static_vrf *svrf;
 
 	RB_FOREACH (svrf, svrf_name_head, &svrfs)
-		static_nht_update_safi(sp, ssrc_p, nhp, nh_num, afi, safi, svrf, nh_vrf_id);
+		static_nht_update_safi(sp, ssrc_p, nhp, nh_num, afi, safi, svrf, nh_vrf_id, color);
 }
 
 static void static_nht_reset_start_safi(struct prefix *nhp, afi_t afi,

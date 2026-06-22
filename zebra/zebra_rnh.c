@@ -1750,6 +1750,12 @@ static void print_rnh(struct route_node *rn, struct vty *vty, json_object *json)
 				vty_out(vty, "\n");
 			}
 		}
+	} else if (rnh->srp_status == ZEBRA_SR_POLICY_UP) {
+		if (json)
+			json_object_string_add(json_nht, "resolvedViaSrTe",
+					       "true");
+		else
+			vty_out(vty, " resolved via sr-te\n");
 	} else {
 		if (json)
 			json_object_boolean_add(
