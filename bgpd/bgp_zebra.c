@@ -135,14 +135,16 @@ static void bgp_start_interface_nbrs(struct bgp *bgp, struct interface *ifp)
 {
 	struct listnode *node, *nnode;
 	struct peer *peer;
+	struct peer_connection *connection;
 
 	for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
 		if (peer->conf_if && (strcmp(peer->conf_if, ifp->name) == 0) &&
 		    !peer_established(peer->connection)) {
-			if (peer_active(peer->connection) == BGP_PEER_ACTIVE)
-				BGP_EVENT_ADD(peer->connection, BGP_Stop);
-			if (!peer->t_start) {
-				BGP_TIMER_ON(peer->connection->t_start, bgp_start_timer,
+			connection = peer->connection;
+			if (peer_active(connection) == BGP_PEER_ACTIVE)
+				BGP_EVENT_ADD(connection, BGP_Stop);
+			if (!connection->t_start) {
+				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 					     peer->v_start);
 			}
 		}
@@ -1628,7 +1630,7 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 	/* SRv6 routes must not be recursively resolved by zebra so PIC
 	 * NHEs can be created for prefix-independent convergence.
 	 */
-	for (int i = 0; i < valid_nh_count; i++) {
+	for (unsigned int i = 0; i < valid_nh_count; i++) {
 		if (CHECK_FLAG(api.nexthops[i].flags,
 			       ZAPI_NEXTHOP_FLAG_SEG6)) {
 			allow_recursion = false;

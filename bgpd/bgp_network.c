@@ -567,8 +567,8 @@ static void bgp_accept(struct event *thread)
 		return;
 	}
 
-	if (peer1->t_start) {
-		if (bgp_debug_neighbor_events(peer1))
+	if (connection->t_start) {
+		if (bgp_debug_neighbor_events(peer))
 			zlog_debug(
 				"[Event] connection from %s rejected(%s:%u:%s) due to start timer hold",
 				inet_sutop(&su, buf), bgp->name_pretty, bgp->as,

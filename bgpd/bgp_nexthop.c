@@ -453,7 +453,7 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 				connection = peer->connection;
 				if (peer_active(connection) == BGP_PEER_ACTIVE)
 					BGP_EVENT_ADD(connection, BGP_Stop);
-				if (!peer->t_start) {
+				if (!connection->t_start) {
 					BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 						     peer->v_start);
 				}
@@ -497,12 +497,11 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 			connection = peer->connection;
 			if (peer_active(connection) == BGP_PEER_ACTIVE)
 				BGP_EVENT_ADD(connection, BGP_Stop);
-			if (!peer->t_start) {
+			if (!connection->t_start) {
 				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 					     peer->v_start);
 			}
 		}
-	}
 	}
 }
 

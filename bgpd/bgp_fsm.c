@@ -482,7 +482,7 @@ void bgp_start_timer(struct event *thread)
 	struct peer_connection *connection = EVENT_ARG(thread);
 	struct peer *peer = connection->peer;
 
-	BGP_TIMER_OFF(peer->t_start);
+	EVENT_OFF(connection->t_start);
 
 	if (bgp_debug_neighbor_events(peer))
 		zlog_debug("%s [FSM] Timer (start timer expire for %s).", peer->host,
@@ -2690,7 +2690,7 @@ void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 	switch (connection->status) {
 	case Idle:
 		if (has_valid_nexthops) {
-			if (!peer->t_start)
+			if (!connection->t_start)
 				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 					     peer->v_start);
 		}

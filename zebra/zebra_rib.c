@@ -834,7 +834,10 @@ static void zebra_update_pic_nhe(struct route_node *rn)
 	case AFI_IP6:
 		nh = nexthop_from_ipv6(&p->u.prefix6, VRF_DEFAULT);
 		break;
-	default:
+	case AFI_UNSPEC:
+	case AFI_L2VPN:
+	case AFI_BGP_LS:
+	case AFI_MAX:
 		return;
 	}
 
