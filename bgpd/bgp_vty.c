@@ -20382,13 +20382,13 @@ static void bgp_config_write_bgp_high_routemap(struct vty *vty)
 					continue;
 				}
 				if (inst == BGP_INSTANCE_TYPE_DEFAULT) {
-					vty_frame(vty, "bgp neighbor instance default %s route-map %s %s\n",
-						get_afi_safi_vty_str(afi, safi), map_name, dir == RMAP_IN ? "in" : "out");
+					vty_frame(vty, "bgp neighbor instance default %s %s route-map %s %s\n",
+						afi2str_lower(afi), safi2str(safi), map_name, dir == RMAP_IN ? "in" : "out");
 				} else {
 					if (safi != SAFI_UNICAST && safi != SAFI_MULTICAST && safi != SAFI_EVPN)
 						continue;
-					vty_frame(vty,"bgp neighbor instance vrf %s route-map %s %s\n",
-						get_afi_safi_vty_str(afi, safi), map_name, dir == RMAP_IN ? "in" : "out");
+					vty_frame(vty,"bgp neighbor instance vrf %s %s route-map %s %s\n",
+						afi2str_lower(afi), safi2str(safi), map_name, dir == RMAP_IN ? "in" : "out");
 				}
 			}
 		}
