@@ -254,6 +254,7 @@ def __create_bgp_global(tgen, input_dict, router, build=False):
 
     config_data.append(cmd)
     config_data.append("no bgp ebgp-requires-policy")
+    config_data.append("timers bgp start-timer 0")
 
     router_id = bgp_data.setdefault("router_id", None)
     del_router_id = bgp_data.setdefault("del_router_id", False)
