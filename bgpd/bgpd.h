@@ -1363,10 +1363,6 @@ struct peer_connection {
 
 	struct ringbuf *ibuf_work; // WiP buffer used by bgp_read() only
 
-	/* using inque and outque to record peer packet for debugging */
-	struct packet_queue inque;
-	struct packet_queue outque;
-
 	struct event *t_read;
 	struct event *t_write;
 	struct event *t_connect;
@@ -1405,6 +1401,10 @@ extern void bgp_peer_connection_buffers_free(struct peer_connection *connection)
 struct peer {
 	/* BGP structure.  */
 	struct bgp *bgp;
+
+	/* using inque and outque to record peer packet for debugging */
+	struct packet_queue inque;
+	struct packet_queue outque;
 
 	/* reference count, primarily to allow bgp_process'ing of route_node's
 	 * to be done after a struct peer is deleted.

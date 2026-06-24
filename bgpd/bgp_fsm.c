@@ -1491,7 +1491,7 @@ void bgp_fsm_change_status(struct peer_connection *connection,
 			   bgp_peer_get_connection_direction(connection));
 	}
 
-	if ((status != Established) && (peer->status == Established)) {
+	if ((status != Established) && (peer->connection->status == Established)) {
 		bgp_packet_record_queue_show(peer, true);
 		bgp_packet_record_queue_show(peer, false);
 		bgp_packet_record_queue_init(peer);
