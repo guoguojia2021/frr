@@ -443,6 +443,7 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 		}
 
 		/* We may need to announce this prefix to our neighbors */
+		bgp_process_update(bgp, bgp_dest_get_prefix(dest), AFI_IP, SAFI_UNICAST, 1);
 
 		for (ALL_LIST_ELEMENTS(bgp->peer, node, nnode, peer)) {
 			if (peer->conf_if
