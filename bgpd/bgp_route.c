@@ -783,6 +783,40 @@ bgp_static_check (struct bgp *bgp, struct bgp_path_info *pi,
 	return 0;
 }
 
+static int bgp_path_info_srv6_cmp_compatible(struct bgp_path_info *exist,
+					     struct bgp_path_info *new,
+					     bool debug)
+{
+	bool new_te = false;
+	bool exist_te = false;
+
+	if (new->nexthop &&
+	    (CHECK_FLAG(new->nexthop->flags, BGP_NEXTHOP_SRV6TE_VALID) ||
+	     CHECK_FLAG(new->nexthop->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID)))
+		new_te = true;
+	if (exist->nexthop &&
+	    (CHECK_FLAG(exist->nexthop->flags, BGP_NEXTHOP_SRV6TE_VALID) ||
+	     CHECK_FLAG(exist->nexthop->flags,
+			BGP_NEXTHOP_SRV6_BACKUPTE_VALID)))
+		exist_te = true;
+
+	if (new_te == true && exist_te == false)
+		return 1;
+	if (new_te == false && exist_te == true)
+		return 0;
+
+	return -1;
+}
+
+static bool bgp_attr_is_srv6(struct attr *attr)
+{
+	if (attr->srv6_l3vpn)
+		return true;
+	if (attr->srv6_vpn)
+		return true;
+	return false;
+}
+
 /* Compare two bgp route entity.  If 'new' is preferable over 'exist' return 1.
  */
 int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
@@ -828,6 +862,7 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 	struct peer *peer_new, *peer_exist;
 	struct bgp_path_info *new_orig = new;
 	struct bgp_path_info *exist_orig = exist;
+	bool cannot_multipath = false;
 
 	bgp->bestpath_runs++;
 
@@ -872,6 +907,13 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 
 	newattr = new->attr;
 	existattr = exist->attr;
+
+	ret = bgp_path_info_srv6_cmp_compatible(exist, new, debug);
+	if (ret >= 0)
+		return ret;
+
+	if (bgp_attr_is_srv6(existattr) != bgp_attr_is_srv6(newattr))
+		cannot_multipath = true;
 
 	/* A BGP speaker that has advertised the "Long-lived Graceful Restart
 	 * Capability" to a neighbor MUST perform the following upon receiving
@@ -1515,6 +1557,11 @@ int bgp_path_info_cmp(struct bgp *bgp, struct bgp_path_info *new,
 			if (debug)
 				zlog_debug(
 					"%s: %s and %s cannot be multipath, one has a label while the other does not",
+					pfx_buf, new_buf, exist_buf);
+		} else if (cannot_multipath) {
+			if (debug)
+				zlog_debug(
+					"%s: %s and %s cannot be multipath, one is srv6 while the other is not",
 					pfx_buf, new_buf, exist_buf);
 		} else if (CHECK_FLAG(bgp->flags,
 				      BGP_FLAG_ASPATH_MULTIPATH_RELAX)) {
