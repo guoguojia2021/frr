@@ -46,6 +46,8 @@ struct zebra_sr_policy *zebra_sr_policy_add(uint32_t color,
 	prefix_copy(&policy->endpoint, endpoint);
 	strlcpy(policy->name, name, sizeof(policy->name));
 	policy->status = ZEBRA_SR_POLICY_DOWN;
+	rnh_srte_list_init(&policy->nht);
+	rnh_backup_srte_list_init(&policy->backup_nht);
 	RB_INSERT(zebra_sr_policy_instance_head, &zebra_sr_policy_instances,
 		  policy);
 
@@ -485,6 +487,8 @@ struct route_table *zebra_srte_table_create(afi_t afi, uint32_t color)
 		policy->color = color;
 		policy->status = ZEBRA_SR_POLICY_INIT;
 		prefix_copy(&policy->endpoint, &p);
+		rnh_srte_list_init(&policy->nht);
+		rnh_backup_srte_list_init(&policy->backup_nht);
 		rn->info = policy;
 		policy->flags |= ZEBRA_SR_POLICY_FLAG_COLOR_ONLY;
 	}
@@ -538,6 +542,8 @@ struct zebra_sr_policy *zebra_sr_policy_add_by_prefix(struct prefix *p,
 		policy->color = color;
 		prefix_copy(&policy->endpoint, p);
 		strlcpy(policy->name, name, sizeof(policy->name));
+		rnh_srte_list_init(&policy->nht);
+		rnh_backup_srte_list_init(&policy->backup_nht);
 		rn->info = policy;
 	}
 	policy->status = ZEBRA_SR_POLICY_UP;

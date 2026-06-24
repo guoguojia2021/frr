@@ -147,8 +147,11 @@ static void zebra_rnh_store_in_srte_table(struct rnh *rnh,
 		rn = route_node_match(srte_key_table->table, &resolved_prefix);
 		if (rn) {
 			default_policy = (struct zebra_sr_policy *)rn->info;
-			rnh_srte_list_add_tail(&default_policy->nht, rnh);
-			rnh->policy = default_policy;
+			if (default_policy) {
+				rnh_srte_list_add_tail(&default_policy->nht,
+						       rnh);
+				rnh->policy = default_policy;
+			}
 			route_unlock_node(rn);
 		}
 	}
@@ -168,9 +171,12 @@ static void zebra_rnh_store_in_srte_table(struct rnh *rnh,
 		if (rn) {
 			default_backup_policy =
 				(struct zebra_sr_policy *)rn->info;
-			rnh_backup_srte_list_add_tail(
-				&default_backup_policy->backup_nht, rnh);
-			rnh->backup_policy = default_backup_policy;
+			if (default_backup_policy) {
+				rnh_backup_srte_list_add_tail(
+					&default_backup_policy->backup_nht,
+					rnh);
+				rnh->backup_policy = default_backup_policy;
+			}
 			route_unlock_node(rn);
 		}
 	}
