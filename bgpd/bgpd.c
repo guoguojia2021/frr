@@ -2914,9 +2914,25 @@ int peer_delete(struct peer *peer)
 		 * the su recalculate function we'll ensure
 		 * it's in there or not.
 		 */
+		struct peer_connection *saved_connection = peer->connection;
+
 		list_delete_node(bgp->peer, pn);
 		hash_release(bgp->peerhash, peer);
-		peer_unlock(peer); /* bgp peer list reference */
+		if (peer_unlock(peer) == NULL) {
+			/* peer was freed; clean up using the saved
+			 * connection pointer and bail out — touching
+			 * peer beyond here would be use-after-free.
+			 */
+			if (saved_connection->su_local) {
+				sockunion_free(saved_connection->su_local);
+				saved_connection->su_local = NULL;
+			}
+			if (saved_connection->su_remote) {
+				sockunion_free(saved_connection->su_remote);
+				saved_connection->su_remote = NULL;
+			}
+			return 0;
+		}
 	}
 
 	/* Local and remote addresses. */
