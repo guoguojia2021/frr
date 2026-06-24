@@ -1309,6 +1309,14 @@ struct llgr_info {
 	uint8_t flags;
 };
 
+#define PACKET_QUEUE_MAXSIZE 5
+struct packet_queue {
+	int head;
+	int tail;
+	char buf[PACKET_QUEUE_MAXSIZE][BGP_MAX_PACKET_SIZE];
+	time_t pkt_time[PACKET_QUEUE_MAXSIZE];
+};
+
 struct addpath_paths_limit {
 	uint16_t send;
 	uint16_t receive;
@@ -1354,6 +1362,10 @@ struct peer_connection {
 	struct stream_fifo *obuf; // packets waiting to be written
 
 	struct ringbuf *ibuf_work; // WiP buffer used by bgp_read() only
+
+	/* using inque and outque to record peer packet for debugging */
+	struct packet_queue inque;
+	struct packet_queue outque;
 
 	struct event *t_read;
 	struct event *t_write;

@@ -408,6 +408,8 @@ static uint16_t bgp_write(struct peer_connection *connection)
 	for (unsigned int i = 0; i < total_written; i++) {
 		s = stream_fifo_pop(connection->obuf);
 
+		bgp_packet_record_queue_enque(&peer->outque, s);
+
 		assert(s == ostreams[i]);
 
 		/* Retrieve BGP packet type. */

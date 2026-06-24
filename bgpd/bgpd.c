@@ -2014,6 +2014,7 @@ struct peer *peer_create(union sockunion *su, const char *conf_if,
 	if (bgp_config_inprocess())
 		peer->shut_during_cfg = true;
 
+	bgp_packet_record_queue_init(peer);
 	peer = peer_lock(peer); /* bgp peer list reference */
 	peer->group = group;
 	listnode_add_sort(bgp->peer, peer);
