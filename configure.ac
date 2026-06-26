@@ -1055,6 +1055,11 @@ esac
 AC_DEFINE_UNQUOTED([MULTIPATH_NUM], [$MPATH_NUM], [Maximum number of paths for a route])
 
 LOCAL_VRF_LEAK_ENABLE=1
+
+if test "$ASIC_MODEL" == "q200"; then
+    LOCAL_VRF_LEAK_ENABLE=0
+fi
+
 AC_DEFINE_UNQUOTED([LOCAL_VRF_IMPORT_ENABLE], [$LOCAL_VRF_LEAK_ENABLE], [Disable the default function of importing routes between local VRFs through RTs.])
 
 case "${with_log_timestamp_precision}" in
