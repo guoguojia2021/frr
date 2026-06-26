@@ -910,98 +910,6 @@ DEFPY_YANG(ip_route_vrf,
 	return static_route_nb_run(vty, &args);
 }
 
-DEFPY_YANG(ip_route_v6gate,
-      ip_route_v6gate_cmd,
-      "[no] ip route\
-	<A.B.C.D/M$prefix|A.B.C.D$prefix A.B.C.D$mask> \
-	X:X::X:X$gate                                  \
-	[{                                             \
-	  tag (1-4294967295)                           \
-	  |(1-255)$distance                            \
-	  |vrf NAME                                    \
-	  |nexthop-vrf NAME                            \
-	  |color (1-4294967295)                        \
-	  |bfd-name BFDNAME$bfd_name                   \
-          }]",
-      NO_STR IP_STR
-      "Establish static routes\n"
-      "IP destination prefix (e.g. 10.0.0.0/8)\n"
-      "IP destination prefix\n"
-      "IP destination prefix mask\n"
-      "IPv6 gateway address\n"
-      "Set tag for this route\n"
-      "Tag value\n"
-      "Distance value for this route\n"
-      VRF_CMD_HELP_STR
-      VRF_CMD_HELP_STR
-      "SR-TE color\n"
-      "The SR-TE color to configure\n"
-      "Specify bfd session name\n"
-      "bfd session name\n")
-{
-	struct static_route_args args = {
-		.delete = !!no,
-		.afi = AFI_IP,
-		.safi = SAFI_UNICAST,
-		.prefix = prefix,
-		.prefix_mask = mask_str,
-		.gateway = gate_str,
-		.tag = tag_str,
-		.distance = distance_str,
-		.color = color_str,
-		.vrf = vrf,
-		.nexthop_vrf = nexthop_vrf,
-		.bfd_name = bfd_name,
-	};
-
-	return static_route_nb_run(vty, &args);
-}
-
-DEFPY_YANG(ip_route_v6gate_vrf,
-      ip_route_v6gate_vrf_cmd,
-      "[no] ip route\
-	<A.B.C.D/M$prefix|A.B.C.D$prefix A.B.C.D$mask> \
-	X:X::X:X$gate                                  \
-	[{                                             \
-	  tag (1-4294967295)                           \
-	  |(1-255)$distance                            \
-	  |nexthop-vrf NAME                            \
-	  |color (1-4294967295)                        \
-	  |bfd-name BFDNAME$bfd_name                   \
-          }]",
-      NO_STR IP_STR
-      "Establish static routes\n"
-      "IP destination prefix (e.g. 10.0.0.0/8)\n"
-      "IP destination prefix\n"
-      "IP destination prefix mask\n"
-      "IPv6 gateway address\n"
-      "Set tag for this route\n"
-      "Tag value\n"
-      "Distance value for this route\n"
-      VRF_CMD_HELP_STR
-      "SR-TE color\n"
-      "The SR-TE color to configure\n"
-      "Specify bfd session name\n"
-      "bfd session name\n")
-{
-	struct static_route_args args = {
-		.delete = !!no,
-		.afi = AFI_IP,
-		.safi = SAFI_UNICAST,
-		.prefix = prefix,
-		.prefix_mask = mask_str,
-		.gateway = gate_str,
-		.tag = tag_str,
-		.distance = distance_str,
-		.color = color_str,
-		.xpath_vrf = true,
-		.nexthop_vrf = nexthop_vrf,
-		.bfd_name = bfd_name,
-	};
-
-	return static_route_nb_run(vty, &args);
-}
-
 DEFPY_YANG(ipv6_route_blackhole,
       ipv6_route_blackhole_cmd,
       "[no] ipv6 route X:X::X:X/M$prefix [from X:X::X:X/M] \
@@ -2080,9 +1988,7 @@ void static_vty_init(void)
 	install_element(CONFIG_NODE, &ip_route_address_interface_cmd);
 	install_element(VRF_NODE, &ip_route_address_interface_vrf_cmd);
 	install_element(CONFIG_NODE, &ip_route_cmd);
-	install_element(CONFIG_NODE, &ip_route_v6gate_cmd);
 	install_element(VRF_NODE, &ip_route_vrf_cmd);
-	install_element(VRF_NODE, &ip_route_v6gate_vrf_cmd);
 
 	install_element(CONFIG_NODE, &ipv6_route_blackhole_cmd);
 	install_element(VRF_NODE, &ipv6_route_blackhole_vrf_cmd);
