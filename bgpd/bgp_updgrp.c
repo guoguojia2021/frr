@@ -42,8 +42,8 @@
 #include "bgpd/bgp_filter.h"
 #include "bgpd/bgp_io.h"
 
-#define HASH_DATA_FOR_ADV_LOW_PRIORITY_BEFORE_UPDATE_DELAY   0
-#define HASH_DATA_FOR_ADV_LOW_PRIORITY_AFTER_UPDATE_DELAY    1
+#define HASH_DATA_FOR_ADV_LOW_PRIORITY_BEFORE_UPDATE_DELAY ((struct event *)0)
+#define HASH_DATA_FOR_ADV_LOW_PRIORITY_AFTER_UPDATE_DELAY  ((struct event *)1)
 /********************
  * PRIVATE FUNCTIONS
  ********************/

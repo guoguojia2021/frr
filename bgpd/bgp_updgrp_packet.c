@@ -353,11 +353,11 @@ struct stream *bpacket_reformat_for_peer(struct bpacket *pkt,
 		if (pkt->from.sa.sa_family != 0) {
 			if (paf->afi == AFI_IP && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin.sin_addr),
-					   &(paf->peer->su.sin.sin_addr), 4) != 0)
+					   &(paf->peer->connection->su.sin.sin_addr), 4) != 0)
 					return s;
 			} else if (paf->afi == AFI_IP6 && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin6.sin6_addr),
-					   &(paf->peer->su.sin6.sin6_addr), 16) != 0)
+					   &(paf->peer->connection->su.sin6.sin6_addr), 16) != 0)
 					return s;
 			}
 		}
@@ -365,11 +365,11 @@ struct stream *bpacket_reformat_for_peer(struct bpacket *pkt,
 		if (pkt->from.sa.sa_family != 0) {
 			if (paf->afi == AFI_IP && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin.sin_addr),
-					   &(paf->peer->su.sin.sin_addr), 4) == 0)
+					   &(paf->peer->connection->su.sin.sin_addr), 4) == 0)
 					return s;
 			} else if (paf->afi == AFI_IP6 && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin6.sin6_addr),
-					   &(paf->peer->su.sin6.sin6_addr), 16) == 0)
+					   &(paf->peer->connection->su.sin6.sin6_addr), 16) == 0)
 					return s;
 			}
 		}
@@ -727,11 +727,11 @@ struct bpacket *subgroup_update_packet(struct update_subgroup *subgrp)
 	union sockunion from_peer;
 	memset(&from_peer, 0, sizeof(from_peer));
 	if (adv) {
-		if (adv->pathi->peer->su.sa.sa_family == AF_INET) {
+		if (adv->pathi->peer->connection->su.sa.sa_family == AF_INET) {
 			from_peer.sa.sa_family = AF_INET;
 			memcpy(&from_peer.sin.sin_addr,
 			       &(adv->baa->attr->from.sin.sin_addr), 4);
-		} else if (adv->pathi->peer->su.sa.sa_family == AF_INET6) {
+		} else if (adv->pathi->peer->connection->su.sa.sa_family == AF_INET6) {
 			from_peer.sa.sa_family = AF_INET6;
 			memcpy(&from_peer.sin6.sin6_addr,
 			       &(adv->baa->attr->from.sin6.sin6_addr), 16);
@@ -1049,11 +1049,11 @@ struct bpacket *subgroup_withdraw_packet(struct update_subgroup *subgrp)
 	/*only old_adv adv->pathi is not NULL*/
 	if (adv && adv->pathi) {
 		is_old_adv = true;
-		if (adv->pathi->peer->su.sa.sa_family == AF_INET) {
+		if (adv->pathi->peer->connection->su.sa.sa_family == AF_INET) {
 			withdraw_peer.sa.sa_family = AF_INET;
 			memcpy(&withdraw_peer.sin.sin_addr,
 			       &(adv->withdraw_baa->attr->from.sin.sin_addr), 4);
-		} else if (adv->pathi->peer->su.sa.sa_family == AF_INET6) {
+		} else if (adv->pathi->peer->connection->su.sa.sa_family == AF_INET6) {
 			withdraw_peer.sa.sa_family = AF_INET6;
 			memcpy(&withdraw_peer.sin6.sin6_addr,
 			       &(adv->withdraw_baa->attr->from.sin6.sin6_addr), 16);

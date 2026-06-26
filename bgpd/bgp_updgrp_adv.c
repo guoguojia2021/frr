@@ -577,13 +577,13 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 
 	if (path != NULL && path->peer != NULL) {
 		memset(&(attr->from), 0, sizeof(union sockunion));
-		if (path->peer->su.sa.sa_family == AF_INET)
+		if (path->peer->connection->su.sa.sa_family == AF_INET)
 			memcpy(&(attr->from.sin.sin_addr),
-			       &(path->peer->su.sin.sin_addr), 4);
-		else if (path->peer->su.sa.sa_family == AF_INET6)
+			       &(path->peer->connection->su.sin.sin_addr), 4);
+		else if (path->peer->connection->su.sa.sa_family == AF_INET6)
 			memcpy(&(attr->from.sin6.sin6_addr),
-			       &(path->peer->su.sin6.sin6_addr), 16);
-		attr->from.sa.sa_family = path->peer->su.sa.sa_family;
+			       &(path->peer->connection->su.sin6.sin6_addr), 16);
+		attr->from.sa.sa_family = path->peer->connection->su.sa.sa_family;
 	}
 
 	peer = SUBGRP_PEER(subgrp);
