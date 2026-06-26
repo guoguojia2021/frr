@@ -1899,6 +1899,11 @@ def test_BGP_GR_TC_53_p1(request):
         """
     )
 
+    # Push the updated restart-time to R2 by resetting the BGP session;
+    # without dynamic capability the new value only takes effect in a fresh
+    # OPEN message.
+    tgen.gears["r1"].vtysh_cmd("clear bgp *")
+
     step("Verify on R2 that R1 sent the updated GR restart-time")
 
     def _bgp_check_if_gr_restart_time_was_updated():
