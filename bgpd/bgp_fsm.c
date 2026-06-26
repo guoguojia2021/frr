@@ -175,7 +175,19 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 	 * keepalive peer hash. It could be possible conf peer
 	 * fd is set to -1. If blocked on lock then keepalive
 	 * thread can access peer pointer with fd -1.
+	 *
+	 * bgp_keepalives_off(keeper) ends up calling
+	 * peer_unlock(keeper->peer) which is from_peer here; if that drops
+	 * from_peer's refcount to zero it would be freed and the rest of
+	 * this function (plus the keepalive thread iterating going_away's
+	 * pkat) would touch freed memory. Hold a transient reference for
+	 * the duration of the transfer to keep from_peer alive. Save the
+	 * original pointer because local from_peer may be reassigned to
+	 * NULL below.
 	 */
+	struct peer *held_from_peer = from_peer;
+
+	peer_lock(held_from_peer);
 	bgp_keepalives_off(keeper);
 
 	EVENT_OFF(going_away->t_routeadv);
@@ -277,6 +289,7 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 			 peer->host, going_away->fd, keeper->fd);
 		BGP_EVENT_ADD(going_away, BGP_Stop);
 		BGP_EVENT_ADD(keeper, BGP_Stop);
+		peer_unlock(held_from_peer);
 		return NULL;
 	}
 	if (going_away->status > Active) {
@@ -310,6 +323,8 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 	bgp_writes_on(keeper);
 	event_add_event(bm->master, bgp_process_packet, keeper, 0,
 			&keeper->t_process_packet);
+
+	peer_unlock(held_from_peer);
 
 	return (peer);
 }
