@@ -161,6 +161,21 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 
 	if (src.prefixlen)
 		prefix2str(&src, buf_src_prefix, sizeof(buf_src_prefix));
+
+	/* IPv4 route with IPv6 gateway: CLI parser matches the IPv6 address
+	 * as INTERFACE. Detect and reclassify as gateway.
+	 */
+	if (args->afi == AFI_IP && args->gateway == NULL &&
+	    args->interface_name != NULL) {
+		struct prefix nh_check;
+
+		if (str2prefix(args->interface_name, &nh_check) > 0 &&
+		    nh_check.family == AF_INET6) {
+			args->gateway = args->interface_name;
+			args->interface_name = NULL;
+		}
+	}
+
 	if (args->gateway)
 		buf_gate_str = args->gateway;
 	else
@@ -199,7 +214,8 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 		snprintf(ab_xpath, sizeof(ab_xpath), FRR_DEL_S_ROUTE_NH_KEY_NO_DISTANCE_XPATH,
 			 "frr-staticd:staticd", "staticd", args->vrf, buf_prefix, buf_src_prefix,
 			 yang_afi_safi_value2identity(args->afi, args->safi), table_id, buf_nh_type,
-			 args->nexthop_vrf, buf_gate_str, args->interface_name);
+			 args->nexthop_vrf, buf_gate_str,
+			 args->interface_name ? args->interface_name : "");
 
 		/*
 		 * If there's already the same nexthop but with a different
@@ -233,7 +249,8 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 
 		snprintf(ab_xpath, sizeof(ab_xpath),
 			 FRR_STATIC_ROUTE_NH_KEY_XPATH, buf_nh_type,
-			 args->nexthop_vrf, buf_gate_str, args->interface_name);
+			 args->nexthop_vrf, buf_gate_str,
+			 args->interface_name ? args->interface_name : "");
 		strlcpy(xpath_nexthop, xpath_prefix, sizeof(xpath_nexthop));
 		strlcat(xpath_nexthop, ab_xpath, sizeof(xpath_nexthop));
 		nb_cli_enqueue_change(vty, xpath_nexthop, NB_OP_CREATE, NULL);
@@ -415,13 +432,14 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 				 "frr-staticd:staticd", "staticd", args->vrf, buf_prefix,
 				 buf_src_prefix, yang_afi_safi_value2identity(args->afi, args->safi),
 				 table_id, distance, buf_nh_type, args->nexthop_vrf, buf_gate_str,
-				 args->interface_name);
+				 args->interface_name ? args->interface_name : "");
 		else
 			snprintf(ab_xpath, sizeof(ab_xpath),
 				 FRR_DEL_S_ROUTE_NH_KEY_NO_DISTANCE_XPATH, "frr-staticd:staticd",
 				 "staticd", args->vrf, buf_prefix, buf_src_prefix,
 				 yang_afi_safi_value2identity(args->afi, args->safi), table_id,
-				 buf_nh_type, args->nexthop_vrf, buf_gate_str, args->interface_name);
+				 buf_nh_type, args->nexthop_vrf, buf_gate_str,
+				 args->interface_name ? args->interface_name : "");
 
 		dnode = yang_dnode_get(vty->candidate_config->dnode, ab_xpath);
 		if (!dnode) {

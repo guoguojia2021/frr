@@ -61,15 +61,7 @@ def setup_module(mod):
     router_list = tgen.routers()
 
     for i, (rname, router) in enumerate(router_list.items(), 1):
-        router.load_config(
-            TopoRouter.RD_ZEBRA, os.path.join(CWD, "{}/zebra.conf".format(rname))
-        )
-        router.load_config(
-            TopoRouter.RD_PATH, os.path.join(CWD, "{}/pathd.conf".format(rname))
-        )
-        router.load_config(
-            TopoRouter.RD_STATIC, os.path.join(CWD, "{}/staticd.conf".format(rname))
-        )
+        router.load_frr_config(os.path.join(CWD, "{}/frr.conf".format(rname)))
 
     tgen.start_router()
 
@@ -88,7 +80,7 @@ def test_static_route_srte():
     r1 = tgen.gears["r1"]
 
     step(
-        "Configure an IPv4 route with an IPv6 next-hop and set the color. Then, check the route status."
+        "Check IPv4 route with color resolves via SR-TE policy."
     )
 
     def check_static_ipv4_routes(router):
@@ -202,7 +194,7 @@ def test_static_route_srte():
     step(
         "Configure routes with the same prefix but with different IPv6 next-hops, iterating to two different SR-TEs and forming ECMP. Check the route iteration status."
     )
-    r1.vtysh_cmd("conf t\nip route 10.10.10.10/32 2000::178 color 2\n")
+    r1.vtysh_cmd("conf t\nip route 10.10.10.10/32 2000::178 color 2\nend\n")
 
     def check_static_ipv4_routes_ecmp(router):
         output = json.loads(
@@ -298,7 +290,7 @@ def test_static_route_srte():
     step(
         "Delete one colored route and verify only the other color's nexthops remain."
     )
-    r1.vtysh_cmd("conf t\nno ip route 10.10.10.10/32 1000::178 color 1\n")
+    r1.vtysh_cmd("conf t\nno ip route 10.10.10.10/32 1000::178 color 1\nend\n")
 
     def check_no_static_ipv4_routes_color(router):
         output = json.loads(
