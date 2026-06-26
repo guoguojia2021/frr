@@ -338,6 +338,8 @@ struct attr {
 
 	/* For BGP-LS Attribute (RFC 9552) */
 	struct bgp_ls_attr *ls_attr;
+
+	union sockunion from;  /* Sockunion address of the peer. */
 };
 
 /* rmap_change_flags definition */

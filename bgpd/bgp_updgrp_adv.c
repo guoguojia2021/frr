@@ -495,6 +495,26 @@ struct bgp_adj_out *bgp_adj_out_alloc(struct update_subgroup *subgrp,
 	return adj;
 }
 
+struct bgp_advertise *bgp_advertise_free_old_adv_subgroup(
+	struct update_subgroup *subgrp, struct bgp_adj_out *adj)
+{
+	struct bgp_advertise *next = NULL;
+	struct bgp_advertise_attr *withdraw_baa;
+
+	if (adj != NULL && adj->old_adv != NULL) {
+		withdraw_baa = adj->old_adv->withdraw_baa;
+		if (withdraw_baa) {
+			bgp_advertise_delete(withdraw_baa, adj->old_adv);
+			next = bgp_advertise_attr_fifo_first(&withdraw_baa->fifo);
+			bgp_advertise_attr_unintern(subgrp->hash, withdraw_baa);
+		}
+		bgp_adv_fifo_del(&subgrp->sync->withdraw, adj->old_adv);
+		bgp_advertise_free(adj->old_adv);
+		adj->old_adv = NULL;
+	}
+	return next;
+}
+
 
 struct bgp_advertise *
 bgp_advertise_clean_subgroup(struct update_subgroup *subgrp,
@@ -502,6 +522,7 @@ bgp_advertise_clean_subgroup(struct update_subgroup *subgrp,
 {
 	struct bgp_advertise *adv;
 	struct bgp_advertise_attr *baa;
+	struct bgp_advertise_attr *withdraw_baa;
 	struct bgp_advertise *next;
 	struct bgp_adv_fifo_head *fhead;
 
@@ -520,9 +541,15 @@ bgp_advertise_clean_subgroup(struct update_subgroup *subgrp,
 
 		/* Unintern BGP advertise attribute.  */
 		bgp_advertise_attr_unintern(subgrp->hash, baa);
-	} else
+	} else {
 		fhead = &subgrp->sync->withdraw;
-
+		withdraw_baa = adv->withdraw_baa;
+		if (withdraw_baa) {
+			bgp_advertise_delete(withdraw_baa, adv);
+			next = bgp_advertise_attr_fifo_first(&withdraw_baa->fifo);
+			bgp_advertise_attr_unintern(subgrp->hash, withdraw_baa);
+		}
+	}
 
 	/* Unlink myself from advertisement FIFO.  */
 	bgp_adv_fifo_del(fhead, adv);
@@ -539,7 +566,7 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 			      struct bgp_path_info *path)
 {
 	struct bgp_adj_out *adj = NULL;
-	struct bgp_advertise *adv;
+	struct bgp_advertise *adv, *old_adv;
 	struct peer *peer;
 	afi_t afi;
 	safi_t safi;
@@ -547,6 +574,17 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 	struct peer_af *paf;
 	struct bgp *bgp;
 	uint32_t attr_hash = 0;
+
+	if (path != NULL && path->peer != NULL) {
+		memset(&(attr->from), 0, sizeof(union sockunion));
+		if (path->peer->su.sa.sa_family == AF_INET)
+			memcpy(&(attr->from.sin.sin_addr),
+			       &(path->peer->su.sin.sin_addr), 4);
+		else if (path->peer->su.sa.sa_family == AF_INET6)
+			memcpy(&(attr->from.sin6.sin6_addr),
+			       &(path->peer->su.sin6.sin6_addr), 16);
+		attr->from.sa.sa_family = path->peer->su.sa.sa_family;
+	}
 
 	peer = SUBGRP_PEER(subgrp);
 	afi = SUBGRP_AFI(subgrp);
@@ -626,6 +664,34 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 
 	if (adj->adv)
 		bgp_advertise_clean_subgroup(subgrp, adj);
+	bgp_advertise_free_old_adv_subgroup(subgrp, adj);
+
+	/*this is a new best selected route update, we will withdraw the old best select advertised out*/
+	/*the withdraw only take effect to the peer from which the new best select comes from*/
+	if (adj->attr_hash != attr_hash) {
+		if (adj->attr) {
+			struct attr dummy_attr;
+
+			memset(&dummy_attr, 0, sizeof(struct attr));
+
+			if (attr->from.sa.sa_family != 0)
+				memcpy(&(dummy_attr.from), &(attr->from),
+				       sizeof(union sockunion));
+
+			old_adv = bgp_advertise_new();
+			old_adv->dest = dest;
+			assert(old_adv->pathi == NULL);
+			old_adv->pathi = bgp_path_info_lock(path);
+			old_adv->withdraw_baa =
+				bgp_advertise_attr_intern(subgrp->hash,
+							  &dummy_attr);
+			old_adv->adj = adj;
+			bgp_advertise_add(old_adv->withdraw_baa, old_adv);
+			adj->old_adv = old_adv;
+			bgp_adv_fifo_add_tail(&subgrp->sync->withdraw, old_adv);
+		}
+	}
+
 	adj->adv = bgp_advertise_new();
 
 	adv = adj->adv;
@@ -707,6 +773,7 @@ void bgp_adj_out_unset_subgroup(struct bgp_dest *dest,
 		/* Clean up previous advertisement.  */
 		if (adj->adv)
 			bgp_advertise_clean_subgroup(subgrp, adj);
+		bgp_advertise_free_old_adv_subgroup(subgrp, adj);
 
 		/* If default originate is enabled and the route is default
 		 * route, do not send withdraw. This will prevent deletion of
@@ -717,11 +784,18 @@ void bgp_adj_out_unset_subgroup(struct bgp_dest *dest,
 			return;
 
 		if (adj->attr && withdraw) {
+			struct attr dummy_attr;
+
+			memset(&dummy_attr, 0, sizeof(struct attr));
 			/* We need advertisement structure.  */
 			adj->adv = bgp_advertise_new();
 			adv = adj->adv;
 			adv->dest = dest;
 			adv->adj = adj;
+			adv->withdraw_baa =
+				bgp_advertise_attr_intern(subgrp->hash,
+							  &dummy_attr);
+			bgp_advertise_add(adv->withdraw_baa, adv);
 
 			/* Note if we need to trigger a packet write */
 			trigger_write =
@@ -752,6 +826,7 @@ void bgp_adj_out_remove_subgroup(struct bgp_dest *dest, struct bgp_adj_out *adj,
 
 	if (adj->adv)
 		bgp_advertise_clean_subgroup(subgrp, adj);
+	bgp_advertise_free_old_adv_subgroup(subgrp, adj);
 
 	adj_free(adj);
 }
@@ -1069,6 +1144,7 @@ void subgroup_default_originate(struct update_subgroup *subgrp, bool withdraw)
 					if (adj->adv)
 						bgp_advertise_clean_subgroup(
 							subgrp, adj);
+					bgp_advertise_free_old_adv_subgroup(subgrp, adj);
 
 					/* Free allocated information.  */
 					adj_free(adj);

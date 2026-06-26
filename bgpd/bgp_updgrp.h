@@ -87,6 +87,9 @@ struct bpacket {
 	struct stream *buffer;
 	bpacket_attr_vec_arr arr;
 
+	/*indicates from which peer the prefix was recieved*/
+	union sockunion from;
+
 	unsigned int ver;
 };
 
@@ -383,7 +386,8 @@ extern void bpacket_queue_cleanup(struct bpacket_queue *q);
 extern void bpacket_queue_sanity_check(struct bpacket_queue *q);
 extern struct bpacket *bpacket_queue_add(struct bpacket_queue *q,
 					 struct stream *s,
-					 struct bpacket_attr_vec_arr *vecarr);
+					 struct bpacket_attr_vec_arr *vecarr,
+					 union sockunion *from);
 struct bpacket *bpacket_queue_remove(struct bpacket_queue *q);
 extern struct bpacket *bpacket_queue_first(struct bpacket_queue *q);
 struct bpacket *bpacket_queue_last(struct bpacket_queue *q);
@@ -413,6 +417,9 @@ extern void subgroup_default_withdraw_packet(struct update_subgroup *subgrp);
 extern struct bgp_advertise *
 bgp_advertise_clean_subgroup(struct update_subgroup *subgrp,
 			     struct bgp_adj_out *adj);
+extern struct bgp_advertise *
+bgp_advertise_free_old_adv_subgroup(struct update_subgroup *subgrp,
+				    struct bgp_adj_out *adj);
 extern void update_group_show_adj_queue(struct bgp *bgp, afi_t afi, safi_t safi,
 					struct vty *vty, uint64_t id);
 extern void update_group_show_advertised(struct bgp *bgp, afi_t afi,

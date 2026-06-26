@@ -114,6 +114,9 @@ static void bgp_packet_add(struct peer_connection *connection,
 	uint32_t holdtime;
 	intmax_t sendholdtime;
 
+	if (s == NULL)
+		return;
+
 	frr_with_mutex (&connection->io_mtx) {
 		/* if the queue is empty, reset the "last OK" timestamp to
 		 * now, otherwise if we write another packet immediately
