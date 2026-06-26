@@ -443,7 +443,7 @@ static int bgp_dest_set_defer_flag(struct bgp_dest *dest, bool delete)
 		return 0;
 
 	if (CHECK_FLAG(dest->flags, BGP_NODE_PROCESS_SCHEDULED)) {
-		if (BGP_DEBUG(update, UPDATE_OUT)) {
+		if (bgp_debug_bestpath(dest)) {
 			table = bgp_dest_table(dest);
 			if (table)
 				bgp = table->bgp;
@@ -498,7 +498,7 @@ static int bgp_dest_set_defer_flag(struct bgp_dest *dest, bool delete)
 			if (!CHECK_FLAG(dest->flags, BGP_NODE_SELECT_DEFER))
 				bgp->gr_info[afi][safi].gr_deferred++;
 			SET_FLAG(dest->flags, BGP_NODE_SELECT_DEFER);
-			if (BGP_DEBUG(update, UPDATE_OUT))
+			if (bgp_debug_bestpath(dest))
 				zlog_debug("DEFER route %pBD(%s), dest %p",
 					   dest, bgp->name_pretty, dest);
 			return 0;
@@ -1829,7 +1829,7 @@ static enum filter_type bgp_in_filter_run(struct peer *peer, const struct prefix
 {
 	enum filter_type ret = FILTER_PERMIT;
 #define FILTER_EXIST_WARN(F, f, filter)                                        \
-	if (BGP_DEBUG(update, UPDATE_IN) && !(F##_IN(filter)))                 \
+	if (bgp_debug_update(peer, p, NULL, 1) && !(F##_IN(filter)))           \
 		zlog_debug("%s: Could not find configured input %s-list %s!",  \
 			   peer->host, #f, F##_IN_NAME(filter));
 
@@ -1902,7 +1902,7 @@ static enum filter_type bgp_out_filter_run(struct peer *peer, const struct prefi
 {
 	enum filter_type ret = FILTER_PERMIT;
 #define FILTER_EXIST_WARN(F, f, filter)                                        \
-	if (BGP_DEBUG(update, UPDATE_OUT) && !(F##_OUT(filter)))               \
+	if (bgp_debug_update(peer, p, NULL, 0) && !(F##_OUT(filter)))          \
 		zlog_debug("%s: Could not find configured output %s-list %s!", \
 			   peer->host, #f, F##_OUT_NAME(filter));
 
@@ -2419,8 +2419,7 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 	if (CHECK_FLAG(peer->af_flags[afi][safi], PEER_FLAG_MAX_PREFIX_OUT) &&
 	    peer->pmax_out[afi][safi] != 0 &&
 	    subgrp->pscount >= peer->pmax_out[afi][safi]) {
-		if (BGP_DEBUG(update, UPDATE_OUT) ||
-		    BGP_DEBUG(update, UPDATE_PREFIX)) {
+		if (bgp_debug_update(NULL, bgp_dest_get_prefix(dest), subgrp->update_group, 0)) {
 			zlog_debug("%s reached maximum prefix to be send (%u)",
 				   peer->host, peer->pmax_out[afi][safi]);
 		}
@@ -3906,8 +3905,8 @@ void subgroup_process_announce_selected(struct update_subgroup *subgrp,
 	onlypeer = ((SUBGRP_PCOUNT(subgrp) == 1) ? (SUBGRP_PFIRST(subgrp))->peer
 						 : NULL);
 
-	if (BGP_DEBUG(update, UPDATE_OUT))
-		zlog_debug("%s: p=%pFX, selected=%p", __func__, p, selected);
+	if (bgp_debug_update(NULL, p, subgrp->update_group, 0))
+		zlog_debug("%s: dest %p flags %x p=%pFX, selected=%p", __func__, dest, dest->flags, p, selected);
 
 	/* First update is deferred until ORF or ROUTE-REFRESH is received */
 	if (onlypeer && CHECK_FLAG(onlypeer->af_sflags[afi][safi],
@@ -4238,7 +4237,7 @@ static void bgp_process_main_one(struct bgp *bgp, struct bgp_dest *dest,
 	 * BGP_NODE_SELECT_DEFER is set
 	 */
 	if (CHECK_FLAG(dest->flags, BGP_NODE_SELECT_DEFER)) {
-		if (BGP_DEBUG(update, UPDATE_OUT))
+		if (debug)
 			zlog_debug("SELECT_DEFER flag set for route %p(%s)",
 				   dest, bgp->name_pretty);
 		return;
@@ -4870,7 +4869,7 @@ static void bgp_process_internal(struct bgp *bgp, struct bgp_dest *dest,
 	 * the workqueue
 	 */
 	if (CHECK_FLAG(dest->flags, BGP_NODE_SELECT_DEFER)) {
-		if (BGP_DEBUG(update, UPDATE_OUT))
+		if (bgp_debug_bestpath(dest))
 			zlog_debug("BGP_NODE_SELECT_DEFER set for route %p",
 				   dest);
 		bgp->node_deferred_on_queue++;
@@ -7225,8 +7224,7 @@ void bgp_set_stale_route(struct peer *peer, afi_t afi, safi_t safi)
 					    && !CHECK_FLAG(
 						       pi->flags,
 						       BGP_PATH_UNUSEABLE)) {
-						if (bgp_debug_neighbor_events(
-							    peer))
+						if (bgp_debug_update(peer, bgp_dest_get_prefix(ndest), NULL, 1))
 							zlog_debug(
 								"%pBP route-refresh for %s/%s, marking prefix %pFX as stale",
 								peer,
@@ -7255,7 +7253,7 @@ void bgp_set_stale_route(struct peer *peer, afi_t afi, safi_t safi)
 				    && !CHECK_FLAG(pi->flags, BGP_PATH_STALE)
 				    && !CHECK_FLAG(pi->flags,
 						   BGP_PATH_UNUSEABLE)) {
-					if (bgp_debug_neighbor_events(peer))
+					if (bgp_debug_update(peer, bgp_dest_get_prefix(dest), NULL, 1))
 						zlog_debug(
 							"%pBP route-refresh for %s/%s, marking prefix %pFX as stale",
 							peer, afi2str(afi),
@@ -8616,7 +8614,7 @@ static bool aggr_suppress_path(struct bgp_aggregate *aggregate,
 
 	/* Only mark for processing if suppressed. */
 	if (listcount(pie->aggr_suppressors) == 1) {
-		if (BGP_DEBUG(update, UPDATE_OUT))
+		if (bgp_debug_bestpath(pi->net))
 			zlog_debug("aggregate-address suppressing: %pFX",
 				   bgp_dest_get_prefix(pi->net));
 
@@ -8643,7 +8641,7 @@ static bool aggr_unsuppress_path(struct bgp_aggregate *aggregate,
 
 	/* Unsuppress and free extra memory if last item. */
 	if (listcount(pi->extra->aggr_suppressors) == 0) {
-		if (BGP_DEBUG(update, UPDATE_OUT))
+		if (bgp_debug_bestpath(pi->net))
 			zlog_debug("aggregate-address unsuppressing: %pFX",
 				   bgp_dest_get_prefix(pi->net));
 

@@ -227,7 +227,7 @@ static int group_announce_route_walkcb(struct update_group *updgrp, void *arg)
 	peer = UPDGRP_PEER(updgrp);
 	addpath_capable = bgp_addpath_encode_tx(peer, afi, safi);
 
-	if (BGP_DEBUG(update, UPDATE_OUT))
+	if (bgp_debug_update(NULL, bgp_dest_get_prefix(ctx->dest), updgrp, 0))
 		zlog_debug("%s: afi=%s, safi=%s, p=%pBD", __func__,
 			   afi2str(afi), safi2str(safi), ctx->dest);
 
@@ -588,7 +588,7 @@ bool bgp_adj_out_set_subgroup(struct bgp_dest *dest,
 	    attr_hash && adj->attr_hash == attr_hash &&
 	    bgp_labels_cmp(path->extra ? path->extra->labels : NULL,
 			   adj->labels)) {
-		if (BGP_DEBUG(update, UPDATE_OUT)) {
+		if (bgp_debug_update(NULL, bgp_dest_get_prefix(dest), subgrp->update_group, 0)) {
 			char attr_str[BUFSIZ] = {0};
 
 			bgp_dump_attr(attr, attr_str, sizeof(attr_str));
