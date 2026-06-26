@@ -1742,6 +1742,10 @@ void peer_xfer_config(struct peer *peer_dst, struct peer *peer_src)
 	}
 	peer_dst->ttl = peer_src->ttl;
 	peer_dst->gtsm_hops = peer_src->gtsm_hops;
+
+	peer_dst->last_reset = peer_src->last_reset;
+	peer_dst->notify.code = peer_src->notify.code;
+	peer_dst->notify.subcode = peer_src->notify.subcode;
 }
 
 static int bgp_peer_conf_if_to_su_update_v4(struct peer_connection *connection,
