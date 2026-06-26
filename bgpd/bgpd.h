@@ -250,6 +250,8 @@ struct bgp_master {
 	/* To preserve ordering of processing of BGP-VRFs for L3 VNIs */
 	struct zebra_l3_vni_head zebra_l3_vni_head;
 
+	bool local_vrf_leak_enable;
+
 	QOBJ_FIELDS;
 };
 DECLARE_QOBJ_TYPE(bgp_master);
@@ -2552,6 +2554,7 @@ extern void bgp_router_id_zebra_bump(vrf_id_t, const struct prefix *);
 extern void bgp_router_id_static_set(struct bgp *, struct in_addr);
 
 extern void bm_wait_for_fib_set(bool set);
+extern void bgp_local_vrf_leak_enable_set(bool set);
 extern void bgp_suppress_fib_pending_set(struct bgp *bgp, bool set);
 extern void bgp_cluster_id_set(struct bgp *bgp, struct in_addr *cluster_id);
 extern void bgp_cluster_id_unset(struct bgp *bgp);

@@ -2828,6 +2828,12 @@ void vpn_leak_to_vrf_update_ex(struct bgp *from_bgp,
 	struct ecommunity_val eval;
 	int debug = BGP_DEBUG(vpn, VPN_LEAK_TO_VRF);
 
+	if (path_vpn->extra && path_vpn->extra->parent && !bm->local_vrf_leak_enable) {
+		if (debug)
+			zlog_debug("local vrf import is disabled: prefix: %pFX", p);
+		return;
+	}
+
 	if (debug)
 		zlog_debug("%s: start (path_vpn=%p, prefix=%pFX)", __func__,
 			   path_vpn, p);
