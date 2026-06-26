@@ -698,6 +698,9 @@ void rib_install_kernel(struct route_node *rn, struct route_entry *re,
 	 */
 	hook_call(rib_update, rn, "installing in kernel");
 
+	if (CHECK_FLAG(dest->flags, RIB_DEST_PENDING_FPM))
+		return;
+
 	/* Send add or update */
 	if (old)
 		ret = dplane_route_update(rn, re, old);
