@@ -2570,9 +2570,22 @@ class Router(Node):
 
         # Make sure we have version information first
         if self.version == None:
-            self.version = self.cmd(
+            raw = self.cmd(
                 os.path.join(self.daemondir, "bgpd") + " -v"
-            ).split()[2]
+            )
+            # Under --enable-gcov bgpd emits a stream of 'profiling:...:Cannot
+            # open' lines on stderr which router.cmd() merges into stdout.
+            # Filter those out so .split()[2] picks the real
+            # 'bgpd version 10.3-...' line.
+            version_line = next(
+                (
+                    line
+                    for line in raw.splitlines()
+                    if line.strip() and not line.startswith("profiling:")
+                ),
+                "",
+            )
+            self.version = version_line.split()[2]
             logger.info("{}: running version: {}".format(self.name, self.version))
 
         rversion = self.version
