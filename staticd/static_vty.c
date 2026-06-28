@@ -1973,6 +1973,38 @@ DEFUN_NOSH (show_debugging_static,
 
 #endif /* ifndef INCLUDE_MGMTD_CMDDEFS_ONLY */
 
+DEFPY(show_static_ip_route, show_static_route_ip_cmd,
+      "show static ip route [vrf NAME]",
+      SHOW_STR
+      STATICD_STR
+      "IP address\n"
+      "Static route table\n"
+      VRF_CMD_HELP_STR)
+{
+	if (!vrf)
+		vrf = VRF_DEFAULT_NAME;
+
+	static_route_show(vty, AFI_IP, vrf);
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(show_static_ipv6_route, show_static_route_ipv6_cmd,
+      "show static ipv6 route [vrf NAME]",
+      SHOW_STR
+      STATICD_STR
+      "IPv6 address\n"
+      "Static route table\n"
+      VRF_CMD_HELP_STR)
+{
+	if (!vrf)
+		vrf = VRF_DEFAULT_NAME;
+
+	static_route_show(vty, AFI_IP6, vrf);
+
+	return CMD_SUCCESS;
+}
+
 void static_vty_init(void)
 {
 #ifndef INCLUDE_MGMTD_CMDDEFS_ONLY
@@ -1980,6 +2012,8 @@ void static_vty_init(void)
 	install_element(CONFIG_NODE, &debug_staticd_cmd);
 	install_element(ENABLE_NODE, &show_debugging_static_cmd);
 	install_element(ENABLE_NODE, &staticd_show_bfd_routes_cmd);
+	install_element(ENABLE_NODE, &show_static_route_ip_cmd);
+	install_element(ENABLE_NODE, &show_static_route_ipv6_cmd);
 #else /* else INCLUDE_MGMTD_CMDDEFS_ONLY */
 	install_element(CONFIG_NODE, &ip_mroute_dist_cmd);
 
