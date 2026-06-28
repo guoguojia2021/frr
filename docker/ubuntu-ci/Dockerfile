@@ -128,7 +128,6 @@ RUN cd ~/frr && \
        --sysconfdir=/etc \
        --localstatedir=/var \
        --sbindir=/usr/lib/frr \
-       --enable-gcov \
        --enable-werror \
        --enable-dev-build \
        --enable-mgmtd-test-be-client \
