@@ -5790,6 +5790,17 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 			else
 				UNSET_FLAG(pi->extFlags, BGP_PATH_SUPERNET);
 		}
+		else if (afi == AFI_IP6 && pi && BGP_ATTR_NEXTHOP_AFI_IP6(attr))
+		{
+			pNht.family = AF_INET6;
+			pNht.u.prefix6 = attr->mp_nexthop_global;
+			pNht.prefixlen = IPV6_MAX_BITLEN;
+			if (prefix_match(&pNht, &dest->rn->p))
+				SET_FLAG(pi->extFlags, BGP_PATH_SUPERNET);
+			else
+				UNSET_FLAG(pi->extFlags, BGP_PATH_SUPERNET);
+		}
+
 		/* Same attribute comes in. */
 		if (!CHECK_FLAG(pi->flags, BGP_PATH_REMOVED) && same_attr &&
 		    (!bgp_labels.num_labels ||
@@ -6151,6 +6162,16 @@ void bgp_update(struct peer *peer, const struct prefix *p, uint32_t addpath_id,
 		pNht.family = AF_INET;
 		pNht.u.prefix4 = attr->nexthop;
 		pNht.prefixlen = IPV4_MAX_BITLEN;
+		if (prefix_match(&pNht, &dest->rn->p))
+			SET_FLAG(new->extFlags, BGP_PATH_SUPERNET);
+		else
+			UNSET_FLAG(new->extFlags, BGP_PATH_SUPERNET);
+	}
+	else if (afi == AFI_IP6 && new && BGP_ATTR_NEXTHOP_AFI_IP6(attr))
+	{
+		pNht.family = AF_INET6;
+		pNht.u.prefix6 = attr->mp_nexthop_global;
+		pNht.prefixlen = IPV6_MAX_BITLEN;
 		if (prefix_match(&pNht, &dest->rn->p))
 			SET_FLAG(new->extFlags, BGP_PATH_SUPERNET);
 		else
