@@ -3859,10 +3859,12 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 		    is_default_prefix(dest_p))
 			break;
 		bgp_adj_out_unset_subgroup(dest, subgrp, 1, addpath_tx_id);
+		bgp_attr_flush(&attr);
 		break;
 
 	case ANNOUNCE_CHK_TO_SENDER:
 		bgp_adj_out_unset_subgroup(dest, subgrp, 1, addpath_tx_id);
+		bgp_attr_flush(&attr);
 		if (!adv_2nd)
 			break;
 		if (!CHECK_FLAG(pi->flags, BGP_PATH_SELECTED))
@@ -3881,6 +3883,7 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 		} else {
 			bgp_adj_out_unset_subgroup(dest, subgrp, 1,
 						   addpath_tx_id);
+			bgp_attr_flush(&attr);
 		}
 		break;
 
