@@ -201,11 +201,52 @@ DEFUN (show_srv6_locator_detail,
 	json_object *json_locator = NULL;
 
 	if (uj) {
+		struct zebra_srv6_sid_ctx *sctx;
+		struct listnode *snode;
+		json_object *jo_sids, *jo_sid;
+
 		locator = zebra_srv6_locator_lookup(locator_name);
 		if (!locator)
 			return CMD_WARNING;
 
 		json_locator = srv6_locator_detailed_json(locator);
+
+		jo_sids = json_object_new_array();
+		json_object_object_add(json_locator, "sids", jo_sids);
+		for (ALL_LIST_ELEMENTS_RO(srv6->sids, snode, sctx)) {
+			if (!sctx->sid || sctx->sid->locator != locator)
+				continue;
+
+			jo_sid = json_object_new_object();
+			json_object_string_addf(jo_sid, "sid", "%pI6",
+						&sctx->sid->value);
+			json_object_string_add(jo_sid, "behavior",
+					       seg6local_action2str(
+						       sctx->ctx.behavior));
+			json_object_int_add(jo_sid, "func", sctx->sid->func);
+			json_object_string_add(jo_sid, "allocMode",
+					       srv6_sid_alloc_mode2str(
+						       sctx->sid->alloc_mode));
+
+			if (sctx->ctx.vrf_id != VRF_UNKNOWN) {
+				struct vrf *vrf =
+					vrf_lookup_by_id(sctx->ctx.vrf_id);
+				if (vrf)
+					json_object_string_add(jo_sid, "vrf",
+							       vrf->name);
+			}
+			if (sctx->ctx.nh4.s_addr != INADDR_ANY)
+				json_object_string_addf(jo_sid, "nexthop",
+							"%pI4",
+							&sctx->ctx.nh4);
+			if (!IN6_IS_ADDR_UNSPECIFIED(&sctx->ctx.nh6))
+				json_object_string_addf(jo_sid, "nexthop",
+							"%pI6",
+							&sctx->ctx.nh6);
+
+			json_object_array_add(jo_sids, jo_sid);
+		}
+
 		vty_json(vty, json_locator);
 		return CMD_SUCCESS;
 	}
@@ -213,6 +254,9 @@ DEFUN (show_srv6_locator_detail,
 	for (ALL_LIST_ELEMENTS_RO(srv6->locators, node, locator)) {
 		struct listnode *node;
 		struct srv6_locator_chunk *chunk;
+		struct zebra_srv6_sid_ctx *sctx;
+		struct listnode *snode;
+		char ctx_str[256];
 
 		if (strcmp(locator->name, locator_name) != 0)
 			continue;
@@ -254,8 +298,21 @@ DEFUN (show_srv6_locator_detail,
 			vty_out(vty, "- prefix: %s, owner: %s\n", str,
 				zebra_route_string(chunk->proto));
 		}
-	}
 
+		vty_out(vty, "SIDs:\n");
+		for (ALL_LIST_ELEMENTS_RO(srv6->sids, snode, sctx)) {
+			if (!sctx->sid || sctx->sid->locator != locator)
+				continue;
+
+			srv6_sid_ctx2str(ctx_str, sizeof(ctx_str),
+					 &sctx->ctx);
+			vty_out(vty,
+				"- sid: %pI6, func: %u, context: %s, alloc-mode: %s\n",
+				&sctx->sid->value, sctx->sid->func, ctx_str,
+				srv6_sid_alloc_mode2str(
+					sctx->sid->alloc_mode));
+		}
+	}
 
 	return CMD_SUCCESS;
 }
