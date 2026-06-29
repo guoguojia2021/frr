@@ -1019,7 +1019,23 @@ void subgroup_default_originate(struct update_subgroup *subgrp, bool withdraw)
 			attr.mp_nexthop_len = BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL;
 	}
 
-	if (peer->default_rmap[afi][safi].name) {
+	char *high_rmap_name = NULL;
+	struct route_map *high_rmap = NULL;
+	struct route_map *final_rmap = NULL;
+
+	if (bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT) {
+		high_rmap_name = BGP_HRMAP_DEFAULT_NAME(afi, safi, RMAP_OUT);
+		high_rmap = BGP_HRMAP_DEFAULT(afi, safi, RMAP_OUT);
+	} else if (bgp->inst_type == BGP_INSTANCE_TYPE_VRF) {
+		high_rmap_name = BGP_HRMAP_VRF_NAME(afi, safi, RMAP_OUT);
+		high_rmap = BGP_HRMAP_VRF(afi, safi, RMAP_OUT);
+	}
+	if (high_rmap_name)
+		final_rmap = high_rmap;
+	else if (peer->default_rmap[afi][safi].name)
+		final_rmap = peer->default_rmap[afi][safi].map;
+
+	if (peer->default_rmap[afi][safi].name || high_rmap_name) {
 		struct bgp_path_info tmp_pi = {0};
 
 		tmp_pi.peer = bgp->peer_self;
@@ -1042,7 +1058,7 @@ void subgroup_default_originate(struct update_subgroup *subgrp, bool withdraw)
 				tmp_pi.attr = &tmp_attr;
 
 				new_ret = route_map_apply_ext(
-					peer->default_rmap[afi][safi].map,
+					final_rmap,
 					bgp_dest_get_prefix(dest), pi, &tmp_pi,
 					&new_pref);
 
