@@ -1336,6 +1336,12 @@ static void sendmsg_zebra_rnh(struct bgp_nexthop_cache *bnc, int command)
 					     bnc->bgp->vrf_id,
 					     NEXTHOP_REGISTER_TYPE_IMPORTCHECK,
 					     NULL);
+	} else if (CHECK_FLAG(bnc->flags, BGP_CONDITION_TRACK_ROUTE)) {
+		ret = zclient_send_rnh_color(zclient, command, &bnc->prefix,
+					     exact_match, resolve_via_default,
+					     bnc->bgp->vrf_id,
+					     NEXTHOP_REGISTER_TYPE_TRACK,
+					     NULL);
 	} else {
 		ret = zclient_send_rnh(zclient, command, &bnc->prefix,
 				       SAFI_UNICAST, exact_match,
