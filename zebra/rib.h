@@ -82,6 +82,7 @@ struct rnh {
 
 	uint8_t srte_color_flag;
 	uint8_t srte_backup_color_flag;
+	uint8_t rnh_type_flag;
 	uint32_t srte_color;
 	uint32_t srte_backup_color;
 	enum zebra_sr_policy_status srp_status;

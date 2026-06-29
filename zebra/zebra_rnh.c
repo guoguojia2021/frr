@@ -246,6 +246,7 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		rnh->srte_color_flag = srte_color_flag;
 		rnh->srte_backup_color = srte_backup_color;
 		rnh->srte_backup_color_flag = srte_backup_color_flag;
+		rnh->rnh_type_flag = rnh_type_flag;
 		rnh->srp_status = ZEBRA_SR_POLICY_DOWN;
 		rnh->backup_srp_status = ZEBRA_SR_POLICY_DOWN;
 		route_lock_node(rn);
@@ -364,15 +365,21 @@ static int zebra_rnh_apply_nht_rmap(afi_t afi, struct zebra_vrf *zvrf,
 	route_map_result_t ret;
 
 	if (prn && rnh->state) {
-		for (nexthop = rnh->state->nhe->nhg.nexthop; nexthop;
-			nexthop = nexthop->next) {
-			ret = zebra_nht_route_map_check(
-				afi, proto, &prn->p, zvrf, rnh->state, nexthop);
-			if (ret != RMAP_DENYMATCH)
-				at_least_one++; /* at least one valid NH */
-			else {
-				SET_FLAG(nexthop->flags,
-					NEXTHOP_FLAG_RNH_FILTERED);
+		if (CHECK_FLAG(rnh->rnh_type_flag, ZEBRA_NHT_TYPE_IMPORT_CHECK)) {
+			for (nexthop = rnh->state->nhe->nhg.nexthop; nexthop;
+			     nexthop = nexthop->next)
+				at_least_one++;
+		} else {
+			for (nexthop = rnh->state->nhe->nhg.nexthop; nexthop;
+			     nexthop = nexthop->next) {
+				ret = zebra_nht_route_map_check(
+					afi, proto, &prn->p, zvrf, rnh->state, nexthop);
+				if (ret != RMAP_DENYMATCH)
+					at_least_one++;
+				else {
+					SET_FLAG(nexthop->flags,
+						 NEXTHOP_FLAG_RNH_FILTERED);
+				}
 			}
 		}
 	}
