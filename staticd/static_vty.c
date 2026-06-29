@@ -1971,8 +1971,6 @@ DEFUN_NOSH (show_debugging_static,
 	return CMD_SUCCESS;
 }
 
-#endif /* ifndef INCLUDE_MGMTD_CMDDEFS_ONLY */
-
 DEFPY(show_static_ip_route, show_static_route_ip_cmd,
       "show static ip route [vrf NAME]",
       SHOW_STR
@@ -2004,6 +2002,8 @@ DEFPY(show_static_ipv6_route, show_static_route_ipv6_cmd,
 
 	return CMD_SUCCESS;
 }
+
+#endif /* ifndef INCLUDE_MGMTD_CMDDEFS_ONLY */
 
 void static_vty_init(void)
 {
