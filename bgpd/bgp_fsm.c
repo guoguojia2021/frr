@@ -189,6 +189,7 @@ static struct peer *peer_xfer_conn(struct peer *from_peer)
 
 	peer_lock(held_from_peer);
 	bgp_keepalives_off(keeper);
+	bgp_keepalives_off(going_away);
 
 	EVENT_OFF(going_away->t_routeadv);
 	EVENT_OFF(going_away->t_connect);
