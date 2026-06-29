@@ -4502,6 +4502,41 @@ DEFUN(no_bgp_bestpath_peer_type_multipath_relax,
 	return CMD_SUCCESS;
 }
 
+DEFUN (bgp_bestpath_nexthop_resolved_tunnel,
+       bgp_bestpath_nexthop_resolved_tunnel_cmd,
+       "bgp bestpath nexthop-resolved tunnel",
+       BGP_STR
+       "Change the default bestpath selection\n"
+       "Select bestpath by nexthop iteration\n"
+       "Use tunnel nexthop\n")
+{
+	VTY_DECLVAR_CONTEXT(bgp, bgp);
+
+	SET_FLAG(bgp->flags, BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL);
+
+	bgp_nht_update_paths(bgp);
+
+	return CMD_SUCCESS;
+}
+
+DEFUN (no_bgp_bestpath_nexthop_resolved_tunnel,
+       no_bgp_bestpath_nexthop_resolved_tunnel_cmd,
+       "no bgp bestpath nexthop-resolved tunnel",
+       NO_STR
+       BGP_STR
+       "Change the default bestpath selection\n"
+       "Select bestpath by nexthop iteration\n"
+       "Use tunnel nexthop\n")
+{
+	VTY_DECLVAR_CONTEXT(bgp, bgp);
+
+	UNSET_FLAG(bgp->flags, BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL);
+
+	bgp_nht_update_paths(bgp);
+
+	return CMD_SUCCESS;
+}
+
 /* "bgp log-neighbor-changes" configuration.  */
 DEFUN (bgp_log_neighbor_changes,
        bgp_log_neighbor_changes_cmd,
@@ -21090,6 +21125,10 @@ int bgp_config_write(struct vty *vty)
 			vty_out(vty,
 				" bgp bestpath peer-type multipath-relax\n");
 
+		if (CHECK_FLAG(bgp->flags, BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL))
+			vty_out(vty,
+				" bgp bestpath nexthop-resolved tunnel\n");
+
 		/* Link bandwidth handling. */
 		if (bgp->lb_handling == BGP_LINK_BW_IGNORE_BW)
 			vty_out(vty, " bgp bestpath bandwidth ignore\n");
@@ -22001,6 +22040,11 @@ void bgp_vty_init(void)
 	install_element(BGP_NODE, &bgp_bestpath_peer_type_multipath_relax_cmd);
 	install_element(BGP_NODE,
 			&no_bgp_bestpath_peer_type_multipath_relax_cmd);
+
+	/* "bgp bestpath nexthop-resolved tunnel" commands */
+	install_element(BGP_NODE, &bgp_bestpath_nexthop_resolved_tunnel_cmd);
+	install_element(BGP_NODE,
+			&no_bgp_bestpath_nexthop_resolved_tunnel_cmd);
 
 	/* "bgp log-neighbor-changes" commands */
 	install_element(BGP_NODE, &bgp_log_neighbor_changes_cmd);

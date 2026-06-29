@@ -1690,6 +1690,25 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 	RESET_FLAG(bnc->change_flags);
 }
 
+static void bgp_nht_update_paths_from_bnc(struct bgp *bgp,
+					  struct bgp_nexthop_cache_head *table)
+{
+	struct bgp_nexthop_cache *bnc;
+
+	frr_each (bgp_nexthop_cache, table, bnc) {
+		evaluate_paths(bnc);
+	}
+}
+
+void bgp_nht_update_paths(struct bgp *bgp)
+{
+	if (!bgp)
+		return;
+
+	bgp_nht_update_paths_from_bnc(bgp, &bgp->nexthop_cache_table[AFI_IP]);
+	bgp_nht_update_paths_from_bnc(bgp, &bgp->nexthop_cache_table[AFI_IP6]);
+}
+
 /**
  * path_nh_map - make or break path-to-nexthop association.
  * ARGUMENTS:
