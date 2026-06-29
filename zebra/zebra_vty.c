@@ -415,10 +415,19 @@ static void show_nexthop_detail_helper(struct vty *vty,
 		vty_out(vty, " discriminator %u", nexthop->my_discriminator);
 		break;
 	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		vty_out(vty, " %s%s",
-			inet_ntop(AF_INET6, &nexthop->gate.ipv6,
-				  buf, sizeof(buf)),
-			CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
+		if (IS_MAPPED_IPV6(&nexthop->gate.ipv6)) {
+			struct in_addr ipv4_addr;
+
+			ipv4_mapped_ipv6_to_ipv4(&nexthop->gate.ipv6, &ipv4_addr);
+			vty_out(vty, " %pI4%s",
+				&ipv4_addr,
+				CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
+		} else {
+			vty_out(vty, " %s%s",
+				inet_ntop(AF_INET6, &nexthop->gate.ipv6,
+					  buf, sizeof(buf)),
+				CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
+		}
 		vty_out(vty, " segment-list %s", nexthop->sidlist_name);
 		vty_out(vty, " discriminator %u", nexthop->my_discriminator);
 		break;
