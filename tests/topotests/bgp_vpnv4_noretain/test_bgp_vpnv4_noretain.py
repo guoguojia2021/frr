@@ -139,11 +139,14 @@ def router_json_cmp_exact_filter(router, cmd, expected):
     json_output = json.loads(output)
 
     # filter out tableVersion, version and nhVrfID
-    json_output.pop("tableVersion")
+    if "tableVersion" in json_output:
+        json_output.pop("tableVersion")
     if "totalRoutes" in json_output:
         json_output.pop("totalRoutes")
     if "totalPaths" in json_output:
         json_output.pop("totalPaths")
+    if "routes" not in json_output or "routeDistinguishers" not in json_output["routes"]:
+        return topotest.json_cmp(json_output, expected, exact=True)
     for rd, data in json_output["routes"]["routeDistinguishers"].items():
         for _, attrs in data.items():
             for attr in attrs:
