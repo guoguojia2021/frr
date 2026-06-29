@@ -3823,16 +3823,12 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 	struct attr attr;
 	struct bgp_path_info *second;
 	bool advertise;
-	struct peer *peer;
-	afi_t afi;
 	safi_t safi;
 	struct bgp *bgp;
 
 	const struct prefix *dest_p = bgp_dest_get_prefix(dest);
 	memset(&attr, 0, sizeof(struct attr));
 
-	peer = SUBGRP_PEER(subgrp);
-	afi = SUBGRP_AFI(subgrp);
 	safi = SUBGRP_SAFI(subgrp);
 	bgp = SUBGRP_INST(subgrp);
 
