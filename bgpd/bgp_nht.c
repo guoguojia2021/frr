@@ -1596,7 +1596,8 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		    bgp_attr_get_color(path->attr))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 		else if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
-			 !path->attr->srv6_l3vpn && !path->attr->srv6_vpn)
+			 !path->attr->srv6_l3vpn && !path->attr->srv6_vpn &&
+			 !CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 
 		path_valid = CHECK_FLAG(path->flags, BGP_PATH_VALID);
