@@ -237,6 +237,31 @@ def get_normalized_interface_vrf(line):
     return line
 
 
+def get_sorted_community_attrs(line):
+    """Sort community attributes (ASN:value) in a config line to match
+    the sorted order in show running-config."""
+    newline = line.split(" ")
+    community_attrs = []
+    start_idx = 0
+    count = 0
+    for i, val in enumerate(newline):
+        if re.match(r"^\d+:\d+$", val) is not None:
+            community_attrs.append(val)
+            if start_idx == 0:
+                start_idx = i
+            count = count + 1
+        else:
+            if start_idx != 0:
+                break
+    if community_attrs:
+        sorted_attrs = sorted(
+            community_attrs,
+            key=lambda x: (int(x.split(":")[0]), int(x.split(":")[1])),
+        )
+        newline[start_idx : start_idx + count] = sorted_attrs
+    return " ".join(newline)
+
+
 def get_normalized_ebgp_multihop_line(line):
     obj = re.search(r"(.*)ebgp-multihop\s+255", line)
     if obj:
@@ -420,6 +445,14 @@ class Config(object):
                 self.lines.append(newline)
                 self.lines.append("exit-vrf")
                 line = "end"
+
+            # community attributes will be sorted by numbers in show running-config
+            # but our community attributes in config file may not arrange by numbers
+            # sort the community attributes in config file to match running config
+            if line.startswith("set community") or line.startswith(
+                "bgp community-list"
+            ):
+                line = get_sorted_community_attrs(line)
 
             self.lines.append(line)
 
