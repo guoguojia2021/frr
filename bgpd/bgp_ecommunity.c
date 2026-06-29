@@ -830,16 +830,16 @@ static const char *ecommunity_gettoken(const char *str, void *eval_ptr,
 
 	if (ecomm_type != ECOMMUNITY_ENCODE_IP) {
 		/* Encode result into extended community for AS format or color.  */
-		if (as > BGP_AS_MAX)
-			ecomm_type = ECOMMUNITY_ENCODE_AS4;
-		else if (type == ECOMMUNITY_COLOR) {
+		if (type == ECOMMUNITY_COLOR) {
 			ecomm_type = ECOMMUNITY_ENCODE_OPAQUE;
 			sub_type = ECOMMUNITY_COLOR;
 			if (val_color) {
 				val = val_color;
 				as = 0;
 			}
-		} else if (as > 0)
+		} else if (as > BGP_AS_MAX)
+			ecomm_type = ECOMMUNITY_ENCODE_AS4;
+		else if (as > 0)
 			ecomm_type = ECOMMUNITY_ENCODE_AS;
 	}
 	if (ecommunity_encode(ecomm_type, sub_type, 1, as, ip, val, eval))
