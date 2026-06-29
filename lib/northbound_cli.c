@@ -49,13 +49,21 @@ static void vty_show_nb_errors(struct vty *vty, int error, const char *errmsg)
 static int nb_cli_classic_commit(struct vty *vty)
 {
 	struct nb_context context = {};
+	struct nb_transaction *transaction = NULL;
 	char errmsg[BUFSIZ] = {0};
 	int ret;
 
 	context.client = NB_CLIENT_CLI;
 	context.user = vty;
-	ret = nb_candidate_commit(context, vty->candidate_config, true, NULL,
-				  NULL, errmsg, sizeof(errmsg));
+	ret = nb_candidate_commit_prepare(context, vty->candidate_config,
+					  NULL, &transaction, true, false,
+					  errmsg, sizeof(errmsg));
+	if (ret == NB_OK)
+		nb_candidate_commit_apply(transaction, true, NULL, errmsg,
+					  sizeof(errmsg));
+	else if (transaction != NULL)
+		nb_candidate_commit_abort(transaction, errmsg, sizeof(errmsg));
+
 	switch (ret) {
 	case NB_OK:
 		/* Successful commit. Print warnings (if any). */
