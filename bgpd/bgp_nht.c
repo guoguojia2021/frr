@@ -1626,7 +1626,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 					vpn_leak_from_vrf_withdraw(
 						bgp_get_default(), bgp_path,
 						path);
-			} else if (!CHECK_FLAG(path->extFlags, BGP_PATH_SUPERNET)) {
+			} else if (!CHECK_FLAG(path->flags, BGP_PATH_SUPERNET)) {
 				/* Path becomes valid, set flag; also for EVPN
 				 * routes, import from VRFs if needed.
 				 */

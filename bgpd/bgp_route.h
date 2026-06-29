@@ -349,6 +349,7 @@ struct bgp_path_info {
  * the actual ecmp path.
  */
 #define BGP_PATH_MULTIPATH_NEW (1 << 20)
+#define BGP_PATH_SUPERNET (1 << 21)
 
 	/* BGP route type.  This can be static, RIP, OSPF, BGP etc.  */
 	uint8_t type;
@@ -372,8 +373,6 @@ struct bgp_path_info {
 	/* Addpath identifiers */
 	uint32_t addpath_rx_id;
 	struct bgp_addpath_info_data tx_addpath;
-	uint32_t extFlags;
-#define BGP_PATH_SUPERNET (1 << 0)
 
 	union {
 		struct bgp_mplsvpn_label_nh blnc;
