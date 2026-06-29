@@ -112,6 +112,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 				bgp_attr_flush(&advmap_attr);
 				continue;
 			}
+			bgp_attr_flush(&advmap_attr);
 
 			/* Skip route-map checks in
 			 * subgroup_announce_check while executing from
@@ -130,7 +131,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 						bgp_addpath_id_for_peer(
 							peer, afi, safi,
 							&pi->tx_addpath),
-						&advmap_attr);
+						NULL);
 				} else if (CHECK_FLAG(pi->flags,
 						      BGP_PATH_SELECTED)) {
 					subgroup_announce_action(
@@ -138,7 +139,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 						bgp_addpath_id_for_peer(
 							peer, afi, safi,
 							&pi->tx_addpath),
-						&advmap_attr);
+						NULL);
 				}
 			} else {
 				if (CHECK_FLAG(peer->af_flags[afi][safi],
