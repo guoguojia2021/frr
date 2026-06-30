@@ -99,6 +99,8 @@ inline struct bgp_dest *bgp_dest_unlock_node(struct bgp_dest *dest)
 				bgp_ls_nlri_hash_del(&rt->bgp->ls_info->nlri_hash, dest->ls_nlri);
 			bgp_ls_nlri_free(dest->ls_nlri);
 		}
+		if (dest->mpath)
+			bgp_path_info_mpath_free(&dest->mpath);
 		XFREE(MTYPE_BGP_NODE, dest);
 		dest = NULL;
 		rn->info = NULL;
