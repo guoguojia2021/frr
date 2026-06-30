@@ -123,6 +123,8 @@ struct bpacket *bpacket_queue_add(struct bpacket_queue *q, struct stream *s,
 			bpacket_attr_vec_arr_reset(&pkt->arr);
 		if (from != NULL)
 			memcpy(&(pkt->from), from, sizeof(union sockunion));
+		else
+			pkt->from.sa.sa_family = 0;
 		bpacket_queue_add_packet(q, pkt);
 		return pkt;
 	}
@@ -136,6 +138,8 @@ struct bpacket *bpacket_queue_add(struct bpacket_queue *q, struct stream *s,
 	last_pkt->buffer = s;
 	if (from != NULL)
 		memcpy(&(last_pkt->from), from, sizeof(union sockunion));
+	else
+		last_pkt->from.sa.sa_family = 0;
 	if (vecarrp)
 		memcpy(&last_pkt->arr, vecarrp,
 		       sizeof(struct bpacket_attr_vec_arr));
@@ -1216,6 +1220,9 @@ struct bpacket *subgroup_withdraw_packet(struct update_subgroup *subgrp)
 		} else {
 			subgrp->scount--;
 			bgp_adj_out_remove_subgroup(dest, adj, subgrp);
+			next = bgp_adv_fifo_first(&subgrp->sync->withdraw);
+			if (next != NULL && next->pathi != NULL)
+				break;
 			adv = next;
 		}
 	}
@@ -1242,7 +1249,9 @@ struct bpacket *subgroup_withdraw_packet(struct update_subgroup *subgrp)
 				   (stream_get_endp(s) - stream_get_getp(s)),
 				   num_pfx);
 		pkt = bpacket_queue_add(SUBGRP_PKTQ(subgrp), stream_dup(s),
-					NULL, &withdraw_peer);
+					NULL,
+					withdraw_peer.sa.sa_family != 0
+						? &withdraw_peer : NULL);
 		stream_reset(s);
 		return pkt;
 	}

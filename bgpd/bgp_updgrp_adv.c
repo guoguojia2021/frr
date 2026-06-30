@@ -784,18 +784,12 @@ void bgp_adj_out_unset_subgroup(struct bgp_dest *dest,
 			return;
 
 		if (adj->attr && withdraw) {
-			struct attr dummy_attr;
-
-			memset(&dummy_attr, 0, sizeof(struct attr));
 			/* We need advertisement structure.  */
 			adj->adv = bgp_advertise_new();
 			adv = adj->adv;
 			adv->dest = dest;
 			adv->adj = adj;
-			adv->withdraw_baa =
-				bgp_advertise_attr_intern(subgrp->hash,
-							  &dummy_attr);
-			bgp_advertise_add(adv->withdraw_baa, adv);
+			adv->withdraw_baa = NULL;
 
 			/* Note if we need to trigger a packet write */
 			trigger_write =
