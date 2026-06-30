@@ -257,7 +257,6 @@ static_add_nexthop(struct static_path *pn, enum static_nh_type type,
 		break;
 	case STATIC_IPV4_GATEWAY_IFNAME:
 	case STATIC_IPV6_GATEWAY_IFNAME:
-	case STATIC_IFNAME:
 		ifp = if_lookup_by_name(ifname, nh->nh_vrf_id);
 		if (ifp && ifp->ifindex != IFINDEX_INTERNAL)
 			nh->ifindex = ifp->ifindex;
@@ -266,6 +265,22 @@ static_add_nexthop(struct static_path *pn, enum static_nh_type type,
 				"Static Route using %s interface not installed because the interface does not exist in specified vrf",
 				ifname);
 		break;
+	case STATIC_IFNAME:
+	{
+		struct vrf *target_vrf = vrf_lookup_by_name(ifname);
+		if (target_vrf && target_vrf->vrf_id != VRF_UNKNOWN) {
+			nh->ifindex = target_vrf->vrf_id;
+		} else {
+			ifp = if_lookup_by_name(ifname, nh->nh_vrf_id);
+			if (ifp && ifp->ifindex != IFINDEX_INTERNAL)
+				nh->ifindex = ifp->ifindex;
+			else
+				zlog_warn(
+					"Static Route using %s interface not installed because the interface does not exist in specified vrf",
+					ifname);
+		}
+		break;
+	}
 	}
 
 	return nh;
