@@ -3380,6 +3380,7 @@ void bgp_best_selection(struct bgp *bgp, struct bgp_dest *dest,
 	enum bgp_path_selection_reason reason = bgp_path_selection_none;
 	bool unsorted_items = true;
 	uint32_t num_candidates = 0;
+	struct list mp_list;
 
 	do_mpath =
 		(mpath_cfg->maxpaths_ebgp > 1 || mpath_cfg->maxpaths_ibgp > 1);
@@ -3772,6 +3773,8 @@ void bgp_best_selection(struct bgp *bgp, struct bgp_dest *dest,
 	}
 
 	if (do_mpath && new_select) {
+		bgp_mp_list_init(&mp_list);
+		bgp_mp_list_add(&mp_list, new_select);
 		for (pi = bgp_dest_get_bgp_path_info(dest); pi; pi = pi->next) {
 			if (debug)
 				bgp_path_info_path_with_addpath_rx_str(
@@ -3794,15 +3797,24 @@ void bgp_best_selection(struct bgp *bgp, struct bgp_dest *dest,
 					  &dest->reason);
 
 			if (paths_eq) {
-				if (debug)
-					zlog_debug(
-						"%pBD(%s): %s is equivalent to the bestpath, add to the multipath list",
-						dest, bgp->name_pretty,
-						path_buf);
-				SET_FLAG(pi->flags, BGP_PATH_MULTIPATH_NEW);
-				num_candidates++;
+				if (bgp_mp_list_add(&mp_list, pi)) {
+					if (debug)
+						zlog_debug(
+							"%pBD(%s): %s is equivalent to the bestpath, add to the multipath list",
+							dest, bgp->name_pretty,
+							path_buf);
+					SET_FLAG(pi->flags, BGP_PATH_MULTIPATH_NEW);
+					num_candidates++;
+				} else {
+					if (debug)
+						zlog_debug(
+							"%pBD(%s): %s has the same nexthop as existing multipath, skip it",
+							dest, bgp->name_pretty,
+							path_buf);
+				}
 			}
 		}
+		bgp_mp_list_clear(&mp_list);
 	}
 
 	bgp_path_info_mpath_update(bgp, dest, new_select, old_select, num_candidates, mpath_cfg);

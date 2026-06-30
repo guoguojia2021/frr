@@ -69,5 +69,8 @@ extern struct attr *bgp_dest_mpath_attr(struct bgp_dest *dest);
 extern bool bgp_dest_mpath_chkwtd(struct bgp *bgp,
 				       struct bgp_dest *dest);
 extern uint64_t bgp_dest_mpath_cumbw(struct bgp_dest *dest);
+extern void bgp_mp_list_init(struct list *);
+extern void bgp_mp_list_clear(struct list *);
+extern bool bgp_mp_list_add(struct list *mp_list, struct bgp_path_info *mpinfo);
 
 #endif /* _FRR_BGP_MPATH_H */
