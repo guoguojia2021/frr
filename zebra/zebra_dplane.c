@@ -26,6 +26,7 @@
 #include "zebra/zebra_pbr.h"
 #include "zebra/zebra_neigh.h"
 #include "zebra/zebra_tc.h"
+#include "zebra/zebra_srv6.h"
 #include "printfrr.h"
 
 /* Memory types */
@@ -429,6 +430,7 @@ struct zebra_dplane_ctx {
 	/* Support info for different kinds of updates */
 	union {
 		struct dplane_route_info rinfo;
+		struct zebra_srv6_sidlist sidlist;
 		struct zebra_lsp lsp;
 		struct dplane_pw_info pw;
 		struct dplane_br_port_info br_port;
@@ -788,6 +790,17 @@ static void dplane_ctx_free_internal(struct zebra_dplane_ctx *ctx)
 		break;
 	}
 
+	case DPLANE_OP_PIC_CONTEXT_INSTALL:
+	case DPLANE_OP_PIC_CONTEXT_UPDATE:
+	case DPLANE_OP_PIC_CONTEXT_DELETE:
+	case DPLANE_OP_SID_LIST_INSTALL:
+	case DPLANE_OP_SID_LIST_UPDATE:
+	case DPLANE_OP_SID_LIST_DELETE:
+		/* alibgp does not currently produce these ops; defined only so
+		 * dplane_fpm_sonic.c can reference them in switch cases.
+		 */
+		break;
+
 	case DPLANE_OP_LSP_INSTALL:
 	case DPLANE_OP_LSP_UPDATE:
 	case DPLANE_OP_LSP_DELETE:
@@ -1074,6 +1087,20 @@ const char *dplane_op2str(enum dplane_op_e op)
 		return "NH_UPDATE";
 	case DPLANE_OP_NH_DELETE:
 		return "NH_DELETE";
+
+	case DPLANE_OP_PIC_CONTEXT_INSTALL:
+		return "PIC_CONTEXT_INSTALL";
+	case DPLANE_OP_PIC_CONTEXT_UPDATE:
+		return "PIC_CONTEXT_UPDATE";
+	case DPLANE_OP_PIC_CONTEXT_DELETE:
+		return "PIC_CONTEXT_DELETE";
+
+	case DPLANE_OP_SID_LIST_INSTALL:
+		return "SID_LIST_INSTALL";
+	case DPLANE_OP_SID_LIST_UPDATE:
+		return "SID_LIST_UPDATE";
+	case DPLANE_OP_SID_LIST_DELETE:
+		return "SID_LIST_DELETE";
 
 	case DPLANE_OP_LSP_INSTALL:
 		return "LSP_INSTALL";
@@ -2352,6 +2379,19 @@ uint32_t dplane_ctx_get_old_nhe_id(const struct zebra_dplane_ctx *ctx)
 }
 
 uint32_t dplane_ctx_get_nhe_pic_id(const struct zebra_dplane_ctx *ctx)
+{
+	DPLANE_CTX_VALID(ctx);
+	return ctx->u.rinfo.nhe.pic_nhe_id;
+}
+
+const struct zebra_srv6_sidlist *dplane_ctx_get_sidlist(const struct zebra_dplane_ctx *ctx)
+{
+	DPLANE_CTX_VALID(ctx);
+
+	return &(ctx->u.sidlist);
+}
+
+uint32_t dplane_ctx_get_pic_nhe_id(const struct zebra_dplane_ctx *ctx)
 {
 	DPLANE_CTX_VALID(ctx);
 	return ctx->u.rinfo.nhe.pic_nhe_id;
@@ -6732,6 +6772,15 @@ static void kernel_dplane_log_detail(struct zebra_dplane_ctx *ctx)
 			   dplane_op2str(dplane_ctx_get_op(ctx)));
 		break;
 
+	case DPLANE_OP_PIC_CONTEXT_INSTALL:
+	case DPLANE_OP_PIC_CONTEXT_UPDATE:
+	case DPLANE_OP_PIC_CONTEXT_DELETE:
+	case DPLANE_OP_SID_LIST_INSTALL:
+	case DPLANE_OP_SID_LIST_UPDATE:
+	case DPLANE_OP_SID_LIST_DELETE:
+		/* alibgp does not currently produce these ops. */
+		break;
+
 	case DPLANE_OP_LSP_INSTALL:
 	case DPLANE_OP_LSP_UPDATE:
 	case DPLANE_OP_LSP_DELETE:
@@ -6936,6 +6985,15 @@ static void kernel_dplane_handle_result(struct zebra_dplane_ctx *ctx)
 			atomic_fetch_add_explicit(
 				&zdplane_info.dg_nexthop_errors, 1,
 				memory_order_relaxed);
+		break;
+
+	case DPLANE_OP_PIC_CONTEXT_INSTALL:
+	case DPLANE_OP_PIC_CONTEXT_UPDATE:
+	case DPLANE_OP_PIC_CONTEXT_DELETE:
+	case DPLANE_OP_SID_LIST_INSTALL:
+	case DPLANE_OP_SID_LIST_UPDATE:
+	case DPLANE_OP_SID_LIST_DELETE:
+		/* alibgp does not currently produce these ops. */
 		break;
 
 	case DPLANE_OP_LSP_INSTALL:
