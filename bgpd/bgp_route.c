@@ -3872,9 +3872,12 @@ void subgroup_announce_action(struct update_subgroup *subgrp,
 		memset(&attr, 0, sizeof(struct attr));
 		if (subgroup_announce_check(dest, second, subgrp, dest_p,
 					    &attr, post_attr, 0)) {
+			SET_FLAG(subgrp->sflags, SUBGRP_STATUS_FORCE_UPDATES);
 			if (!bgp_adj_out_set_subgroup(dest, subgrp, &attr,
-						      second))
+						      second)) {
+				UNSET_FLAG(subgrp->sflags, SUBGRP_STATUS_FORCE_UPDATES);
 				bgp_attr_flush(&attr);
+			}
 		} else {
 			bgp_adj_out_unset_subgroup(dest, subgrp, 1,
 						   addpath_tx_id);
