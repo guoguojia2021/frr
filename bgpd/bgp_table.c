@@ -18,6 +18,7 @@
 #include "bgp_addpath.h"
 #include "bgp_trace.h"
 #include "bgp_ls.h"
+#include "bgp_mpath.h"
 
 void bgp_table_lock(struct bgp_table *rt)
 {
@@ -123,6 +124,8 @@ static void bgp_node_destroy(route_table_delegate_t *delegate,
 										&dest->tx_addpath,
 										rt->afi, rt->safi);
 		}
+		if (dest->mpath)
+			bgp_path_info_mpath_free(&dest->mpath);
 		XFREE(MTYPE_BGP_NODE, dest);
 		node->info = NULL;
 	}
