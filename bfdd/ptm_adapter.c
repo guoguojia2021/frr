@@ -242,10 +242,9 @@ int ptm_bfd_notify(struct bfd_session *bs, uint8_t notify_state)
 
 	case PTM_BFD_DOWN:
 	case PTM_BFD_INIT:
-		if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_SHUTDOWN))
-			stream_putl(msg, BFD_STATUS_ADMIN_DOWN);
-		else if (CHECK_FLAG(bs->flags,
-				    BFD_SESS_FLAG_REMOTE_ADMIN_DOWN))
+		if (CHECK_FLAG(bs->flags,
+			       BFD_SESS_FLAG_SHUTDOWN
+				       | BFD_SESS_FLAG_REMOTE_ADMIN_DOWN))
 			stream_putl(msg, BFD_STATUS_ADMIN_DOWN);
 		else
 			stream_putl(msg, BFD_STATUS_DOWN);
@@ -434,6 +433,9 @@ static int _ptm_msg_read(struct stream *msg, int command, vrf_id_t vrf_id,
 		if (vrf) {
 			bpc->bpc_has_vrfname = true;
 			strlcpy(bpc->bpc_vrfname, vrf->name, sizeof(bpc->bpc_vrfname));
+			strlcpy(bpc->bpc_aliasvrfname, vrf->aliasName,
+				sizeof(bpc->bpc_aliasvrfname));
+			bpc->vrf_id = vrf_id;
 		} else {
 			zlog_err("ptm-read: vrf id %u could not be identified",
 				 vrf_id);

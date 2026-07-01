@@ -18,6 +18,8 @@
 #include "lib/network.h"
 
 #include "bfd.h"
+#include "bfd_fpm.h"
+#include "bfd_db.h"
 
 DEFINE_MTYPE_STATIC(BFDD, BFDD_CONFIG, "long-lived configuration memory");
 DEFINE_MTYPE_STATIC(BFDD, BFDD_PROFILE, "long-lived profile memory");
@@ -30,8 +32,8 @@ DEFINE_MTYPE_STATIC(BFDD, SBFD_REFLECTOR, "SBFD REFLECTOR");
  */
 static uint32_t ptm_bfd_gen_ID(void);
 static void ptm_bfd_echo_xmt_TO(struct bfd_session *bfd);
-static struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
-					 uint32_t ldisc);
+struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
+				 uint32_t ldisc);
 static int bfd_session_update(struct bfd_session *bs, struct bfd_peer_cfg *bpc);
 static const char *get_diag_str(int diag);
 
@@ -305,6 +307,8 @@ int bfd_session_enable(struct bfd_session *bs)
 	 */
 	if (bs->key.vrfname[0]) {
 		vrf = vrf_lookup_by_name(bs->key.vrfname);
+		if (vrf == NULL)
+			vrf = vrf_lookup_by_name(bs->key.vrfaliasname);
 		if (vrf == NULL) {
 			zlog_err(
 				"session-enable: specified VRF %s doesn't exists.",
@@ -409,18 +413,23 @@ void bfd_session_disable(struct bfd_session *bs)
 	if (bs->bdc)
 		return;
 
-	/* Free up socket resources. */
-	if (bs->sock != -1) {
-		close(bs->sock);
-		bs->sock = -1;
-	}
-
+	/* Notify hardware to delete session. */
+	bfd_fpm_peer_sendmsg(bs, false);
 	/* Disable all timers. */
 	bfd_recvtimer_delete(bs);
 	bfd_xmttimer_delete(bs);
+	EVENT_OFF(bs->xmttimer_delay);
 	ptm_bfd_echo_stop(bs);
 	bs->vrf = NULL;
 	bs->ifp = NULL;
+	/* Free up socket resources. */
+	if (bs->sock != -1) {
+		bs->ses_state = PTM_BFD_ADM_DOWN;
+		bs->local_diag = BD_ADMIN_DOWN;
+		ptm_bfd_snd(bs, 0);
+		close(bs->sock);
+		bs->sock = -1;
+	}
 
 	/* Set session down so it doesn't report UP and disabled. */
 	ptm_bfd_sess_dn(bs, BD_PATH_DOWN);
@@ -595,11 +604,19 @@ void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	 * this case we won't have a valid socket (i.e. interface was
 	 * removed or VRF doesn't exist anymore).
 	 */
-	if (bfd->sock != -1)
+	if (bfd->sock != -1
+	    && !CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN))
 		ptm_bfd_snd(bfd, 0);
 
 	/* Slow down the control packets, the connection is down. */
 	bs_set_slow_timers(bfd);
+
+	if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE)) {
+		bfd_fpm_peer_sendmsg(bfd, false);
+		ptm_bfd_start_xmt_timer(bfd, false);
+		bfd_recvtimer_update(bfd);
+		EVENT_OFF(bfd->xmttimer_delay);
+	}
 
 	/* only signal clients when going from up->down state */
 	if (old_state == PTM_BFD_UP)
@@ -725,8 +742,8 @@ void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	}
 }
 
-static struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
-					 uint32_t ldisc)
+struct bfd_session *bfd_find_disc(struct sockaddr_any *sa,
+				 uint32_t ldisc)
 {
 	struct bfd_session *bs;
 
@@ -817,6 +834,31 @@ void bfd_recvtimer_cb(struct event *t)
 	}
 }
 
+void bfd_notify_down(struct bfd_session *bs)
+{
+	switch (bs->ses_state) {
+	case PTM_BFD_INIT:
+	case PTM_BFD_UP:
+		ptm_bfd_sess_dn(bs, BD_CONTROL_EXPIRED);
+		bfd_recvtimer_update(bs);
+		break;
+	default:
+		bs->discrs.remote_discr = 0;
+		break;
+	}
+}
+
+void bfd_xmtdel_delay_cb(struct event *t)
+{
+	struct bfd_session *bs = EVENT_ARG(t);
+
+	if (bs->ses_state == PTM_BFD_UP
+	    && CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
+		bfd_xmttimer_delete(bs);
+	bfd_echo_xmttimer_delete(bs);
+	bs->xmttimer_delay = NULL;
+}
+
 /* Was ptm_bfd_echo_detect_TO() */
 void bfd_echo_recvtimer_cb(struct event *t)
 {
@@ -900,6 +942,7 @@ struct bfd_session *bfd_session_new(enum bfd_mode_type mode)
 	bs->sock = -1;
 	monotime(&bs->uptime);
 	bs->downtime = bs->uptime;
+	bs->allow_offload = is_hw_bfd_enabled();
 
 	return bs;
 }
@@ -978,6 +1021,7 @@ void bfd_session_free(struct bfd_session *bs)
 {
 	struct bfd_session_observer *bso;
 
+	bfd_Db_ClearSessStatus(bs);
 	bfd_session_disable(bs);
 
 	/* Remove session from data plane if any. */
@@ -1025,12 +1069,17 @@ struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc)
 		strlcpy(bfd->key.ifname, bpc->bpc_localif,
 			sizeof(bfd->key.ifname));
 
-	if (bpc->bpc_has_vrfname)
+	if (bpc->bpc_has_vrfname) {
 		strlcpy(bfd->key.vrfname, bpc->bpc_vrfname,
 			sizeof(bfd->key.vrfname));
-	else
+		strlcpy(bfd->key.vrfaliasname, bpc->bpc_aliasvrfname,
+			sizeof(bfd->key.vrfaliasname));
+	} else {
 		strlcpy(bfd->key.vrfname, VRF_DEFAULT_NAME,
 			sizeof(bfd->key.vrfname));
+		strlcpy(bfd->key.vrfaliasname, VRF_DEFAULT_NAME,
+			sizeof(bfd->key.vrfaliasname));
+	}
 
 	/* Copy remaining data. */
 	if (bpc->bpc_ipv4 == false)
@@ -1077,6 +1126,7 @@ struct bfd_session *bs_registrate(struct bfd_session *bfd)
 	bfd_key_insert(bfd);
 	bfd->discrs.my_discr = ptm_bfd_gen_ID();
 	bfd_id_insert(bfd);
+	bfd_Db_SetSessStatus(bfd);
 
 	/* Try to enable session and schedule for packet receive/send. */
 	if (bfd_session_enable(bfd) == -1) {
@@ -1261,7 +1311,10 @@ static void bs_up_handler(struct bfd_session *bs, int nstate)
 
 	case PTM_BFD_DOWN:
 		/* Peer lost or asked to shutdown connection. */
-		UNSET_FLAG(bs->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
+		if (bs->remote_diag == BD_ADMIN_DOWN)
+			SET_FLAG(bs->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
+		else
+			UNSET_FLAG(bs->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
 		ptm_bfd_sess_dn(bs, BD_NEIGHBOR_DOWN);
 		break;
 
@@ -1897,6 +1950,7 @@ static unsigned int bfd_key_hash_do(const void *p)
 	 */
 	memset(&key.local, 0, sizeof(key.local));
 	memset(key.ifname, 0, sizeof(key.ifname));
+	memset(key.vrfaliasname, 0, sizeof(key.vrfaliasname));
 
 	return jhash(&key, sizeof(key), 0);
 }
@@ -2483,6 +2537,7 @@ struct sbfd_reflector *sbfd_reflector_new(const uint32_t discr, struct in6_addr 
 	memcpy(&sr->local, sip, sizeof(struct in6_addr));
 
 	sbfd_discr_insert(sr);
+	bfd_fpm_sbfd_reflector_sendmsg(sr, true);
 
 
 	return sr;
@@ -2496,6 +2551,7 @@ void sbfd_reflector_free(const uint32_t discr)
 	if (!sr)
 		return;
 
+	bfd_fpm_sbfd_reflector_sendmsg(sr, false);
 	sbfd_discr_delete(discr);
 	XFREE(MTYPE_SBFD_REFLECTOR, sr);
 

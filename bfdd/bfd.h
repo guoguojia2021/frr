@@ -27,6 +27,8 @@
 #define BFDD_JSON_CONV_OPTIONS (0)
 #endif
 
+#define MAXALIASNAMELEN 256
+
 #ifndef MAXNAMELEN
 #define MAXNAMELEN 32
 #endif
@@ -59,6 +61,7 @@ struct bfd_peer_cfg {
 
 	bool bpc_has_vrfname;
 	char bpc_vrfname[MAXNAMELEN + 1];
+	char bpc_aliasvrfname[MAXALIASNAMELEN + 1];
 
 	bool bpc_has_detectmultiplier;
 	uint8_t bpc_detectmultiplier;
@@ -218,7 +221,7 @@ enum bfd_diagnosticis {
 	BD_ADMIN_DOWN = 7,
 	/* Reverse Concatenated Path Down. */
 	BD_REVCONCATPATH_DOWN = 8,
-	/* 9..31: reserved. */
+	BD_ECHO_DETECT_FAILED = 9,
 };
 
 /* BFD session flags */
@@ -267,6 +270,7 @@ struct bfd_key {
 	struct in6_addr local;
 	char ifname[IFNAMSIZ];
 	char vrfname[VRF_NAMSIZ];
+	char vrfaliasname[MAXALIASNAMELEN];
 	char bfdname[BFD_NAME_SIZE + 1];
 } __attribute__((packed));
 
@@ -396,7 +400,23 @@ struct bfd_session {
 	uint8_t segnum;
 	struct in6_addr out_sip6;
 	struct in6_addr seg_list[SRV6_MAX_SEGS];
+
+	/* Hardware BFD offload fields */
+	uint32_t hwbfd_flags;
+	uint32_t srcport;
+	uint64_t counterOid;
+	bool allow_offload;
+	struct in6_addr inner_sip;
+	struct sockaddr_any outer_dip;
+	uint64_t echo_hw_xmt_TO;
+	uint64_t echo_hw_detect_TO;
+	struct event *xmttimer_delay;
+	struct event *sbfd_echo_hw_offload_delay;
 };
+
+#define BFD_HWFLAG_SENDCREATE       (1 << 0)
+#define BFD_HWFLAG_CREATE_SUCCESS   (1 << 1)
+#define BFD_HWFLAG_DELAYSENDCREATE  (1 << 2)
 
 struct bfd_diag_str_list {
 	const char *str;
@@ -421,6 +441,7 @@ TAILQ_HEAD(obslist, bfd_session_observer);
 struct sbfd_reflector {
 	uint32_t discr;
 	struct in6_addr local;
+	uint16_t family;
 };
 
 /* States defined per 4.1 */
@@ -457,6 +478,9 @@ struct sbfd_reflector {
 #define BFD_DEF_SBFD_DEST_PORT 7784
 
 #define BFD_SBFD_INITIATOR_DEMAND 1
+
+#define BFD_XMTDEL_DELAY_TIMER               5
+#define SBFD_ECHO_HW_OFFLOAD_DELAY_TIMER      60
 
 /*
  * bfdd.c
@@ -519,6 +543,8 @@ struct bfd_global {
 	 * - Network system call failures.
 	 */
 	bool debug_network;
+
+	bool bg_enable_frc;
 };
 
 extern struct bfd_global bglobal;
@@ -555,8 +581,8 @@ int bp_udp_shop(const struct vrf *vrf);
 int bp_udp_mhop(const struct vrf *vrf);
 int bp_udp6_shop(const struct vrf *vrf);
 int bp_udp6_mhop(const struct vrf *vrf);
-int bp_peer_socket(const struct bfd_session *bs);
-int bp_peer_socketv6(const struct bfd_session *bs);
+int bp_peer_socket(struct bfd_session *bs);
+int bp_peer_socketv6(struct bfd_session *bs);
 int bp_echo_socket(const struct vrf *vrf);
 int bp_echov6_socket(const struct vrf *vrf);
 int bp_peer_srh_socketv6(struct bfd_session *bs);
@@ -729,6 +755,13 @@ void sbfd_init_recvtimer_cb(struct event *t);
 void sbfd_echo_recvtimer_cb(struct event *t);
 void sbfd_init_xmt_cb(struct event *t);
 void sbfd_echo_xmt_cb(struct event *t);
+
+void bfd_xmtdel_delay_cb(struct event *t);
+void bfd_notify_down(struct bfd_session *bs);
+struct bfd_session *bfd_find_disc(struct sockaddr_any *sa, uint32_t ldisc);
+void sbfd_echo_hw_offload_delay_cb(struct event *t);
+bool is_hw_bfd_enabled(void);
+void sbfd_echo_hwoffloadtimer_delete(struct bfd_session *bs);
 
 extern struct in6_addr zero_addr;
 

@@ -14,6 +14,8 @@
 
 #include "bfd.h"
 
+#include "bfd_fpm.h"
+
 #include "bfdd/bfdd_vty_clippy.c"
 
 /*
@@ -127,7 +129,9 @@ static void _display_peer_header(struct vty *vty, struct bfd_session *bs)
 			inet_ntop(bs->key.family, &bs->key.local, addr_buf,
 				  sizeof(addr_buf)));
 
-	if (bs->key.vrfname[0])
+	if (bs->key.vrfaliasname[0])
+		vty_out(vty, " vrf %s", bs->key.vrfaliasname);
+	else if (bs->key.vrfname[0])
 		vty_out(vty, " vrf %s", bs->key.vrfname);
 	if (bs->key.ifname[0])
 		vty_out(vty, " interface %s", bs->key.ifname);
@@ -225,6 +229,9 @@ static void _display_peer(struct vty *vty, struct bfd_session *bs)
 			bs->timers.desired_min_echo_tx / 1000);
 	else
 		vty_out(vty, "\t\t\tEcho transmission interval: disabled\n");
+
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+		vty_out(vty, "\t\tCreated by hardware.\n");
 
 
 	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT || bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
@@ -388,8 +395,10 @@ static void _display_peer_iter(struct hash_bucket *hb, void *arg)
 	vty = bvt->vty;
 
 	if (bvt->vrfname) {
-		if (!bs->key.vrfname[0] ||
-		    !strmatch(bs->key.vrfname, bvt->vrfname))
+		if ((!bs->key.vrfname[0] ||
+		     !strmatch(bs->key.vrfname, bvt->vrfname)) &&
+		    (!bs->key.vrfaliasname[0] ||
+		     !strmatch(bs->key.vrfaliasname, bvt->vrfname)))
 			return;
 	}
 	_display_peer(vty, bs);
@@ -585,8 +594,10 @@ static void _display_peer_counter_iter(struct hash_bucket *hb, void *arg)
 	vty = bvt->vty;
 
 	if (bvt->vrfname) {
-		if (!bs->key.vrfname[0] ||
-		    !strmatch(bs->key.vrfname, bvt->vrfname))
+		if ((!bs->key.vrfname[0] ||
+		     !strmatch(bs->key.vrfname, bvt->vrfname)) &&
+		    (!bs->key.vrfaliasname[0] ||
+		     !strmatch(bs->key.vrfaliasname, bvt->vrfname)))
 			return;
 	}
 
@@ -1416,6 +1427,16 @@ static int bfdd_write_config(struct vty *vty)
 	return written;
 }
 
+DEFPY(bfd_enable_frc, bfd_enable_frc_cmd,
+      "[no] bfd frc",
+      NO_STR
+      "BFD commands\n"
+      "Fast route convergence\n")
+{
+	bglobal.bg_enable_frc = !no;
+	return CMD_SUCCESS;
+}
+
 void bfdd_vty_init(void)
 {
 	install_element(ENABLE_NODE, &bfd_show_peers_counters_cmd);
@@ -1438,10 +1459,14 @@ void bfdd_vty_init(void)
 	/* BFD mock commands for testing session state */
 	install_element(ENABLE_NODE, &bfd_mock_peer_state_cmd);
 
+	install_element(ENABLE_NODE, &bfd_enable_frc_cmd);
+
 	install_element(CONFIG_NODE, &bfd_debug_distributed_cmd);
 	install_element(CONFIG_NODE, &bfd_debug_peer_cmd);
 	install_element(CONFIG_NODE, &bfd_debug_zebra_cmd);
 	install_element(CONFIG_NODE, &bfd_debug_network_cmd);
+
+	install_element(CONFIG_NODE, &bfd_enable_frc_cmd);
 
 	/* Install BFD node and commands. */
 	install_node(&bfd_node);

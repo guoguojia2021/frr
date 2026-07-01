@@ -34,6 +34,9 @@ void bfd_recvtimer_update(struct bfd_session *bs)
 	    bs->sock == -1)
 		return;
 
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+		return;
+
 	tv_normalize(&tv);
 
 	event_add_timer_tv(master, bfd_recvtimer_cb, bs, &tv,
@@ -50,6 +53,9 @@ void bfd_echo_recvtimer_update(struct bfd_session *bs)
 	/* Don't add event if peer is deactivated. */
 	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_SHUTDOWN) ||
 	    bs->sock == -1)
+		return;
+
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
 		return;
 
 	tv_normalize(&tv);
@@ -198,4 +204,9 @@ void sbfd_init_xmttimer_delete(struct bfd_session *bs)
 void sbfd_echo_xmttimer_delete(struct bfd_session *bs)
 {
 	EVENT_OFF(bs->echo_xmttimer_ev);
+}
+
+void sbfd_echo_hwoffloadtimer_delete(struct bfd_session *bs)
+{
+	EVENT_OFF(bs->sbfd_echo_hw_offload_delay);
 }

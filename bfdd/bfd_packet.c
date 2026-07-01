@@ -36,6 +36,7 @@
 #include "lib/network.h"
 
 #include "bfd.h"
+#include "bfd_fpm.h"
 #define BUF_SIZ		   1024
 #define SOCK_OPT_PRIO_HIGH 6
 
@@ -392,6 +393,14 @@ static int ptm_bfd_process_echo_pkt(struct bfd_vrf_global *bvrf, int s)
 	/* Update sbfd-echo session state */
 	if (bfd->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
 		sbfd_echo_state_handler(bfd, PTM_BFD_UP);
+		if (bfd->allow_offload
+		    && !bfd->sbfd_echo_hw_offload_delay
+		    && !CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
+			SET_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE);
+			event_add_timer(master, sbfd_echo_hw_offload_delay_cb,
+					bfd, SBFD_ECHO_HW_OFFLOAD_DELAY_TIMER,
+					&bfd->sbfd_echo_hw_offload_delay);
+		}
 
 		if (bfd->echo_xmt_TO != bfd->timers.desired_min_echo_tx) {
 			bfd->echo_xmt_TO = bfd->timers.desired_min_echo_tx;
@@ -1082,6 +1091,9 @@ void bfd_recv_cb(struct event *t)
 
 		/* Handle poll finalization. */
 		bs_final_handler(bfd);
+		bfd_fpm_peer_sendmsg(bfd, true);
+		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+			bfd_recvtimer_delete(bfd);
 	}
 
 	/*
@@ -1117,6 +1129,9 @@ void bfd_recv_cb(struct event *t)
 
 		/* Send the control packet with the final bit immediately. */
 		ptm_bfd_snd(bfd, 1);
+		bfd_fpm_peer_sendmsg(bfd, true);
+		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+			bfd_recvtimer_delete(bfd);
 	}
 }
 
@@ -1504,7 +1519,7 @@ int bp_udp_mhop(const struct vrf *vrf)
 	return sd;
 }
 
-int bp_peer_socket(const struct bfd_session *bs)
+int bp_peer_socket(struct bfd_session *bs)
 {
 	int sd, pcount;
 	struct sockaddr_in sin;
@@ -1564,6 +1579,8 @@ int bp_peer_socket(const struct bfd_session *bs)
 		sin.sin_port = htons(srcPort++);
 	} while (bind(sd, (struct sockaddr *)&sin, sizeof(sin)) < 0);
 
+	bs->srcport = srcPort;
+
 	return sd;
 }
 
@@ -1572,7 +1589,7 @@ int bp_peer_socket(const struct bfd_session *bs)
  * IPv6 sockets
  */
 
-int bp_peer_socketv6(const struct bfd_session *bs)
+int bp_peer_socketv6(struct bfd_session *bs)
 {
 	int sd, pcount;
 	struct sockaddr_in6 sin6;
@@ -1633,6 +1650,8 @@ int bp_peer_socketv6(const struct bfd_session *bs)
 			srcPort = BFD_SRCPORTINIT;
 		sin6.sin6_port = htons(srcPort++);
 	} while (bind(sd, (struct sockaddr *)&sin6, sizeof(sin6)) < 0);
+
+	bs->srcport = srcPort;
 
 	return sd;
 }
@@ -2067,6 +2086,22 @@ void ptm_sbfd_echo_snd(struct bfd_session *bfd)
 
 	if (!CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_ECHO_ACTIVE))
 		SET_FLAG(bfd->flags, BFD_SESS_FLAG_ECHO_ACTIVE);
+}
+
+void sbfd_echo_hw_offload_delay_cb(struct event *t)
+{
+	struct bfd_session *bs = EVENT_ARG(t);
+
+	bs->echo_hw_xmt_TO = bs->timers.desired_min_echo_tx;
+	bs->echo_hw_detect_TO = bs->detect_mult * bs->echo_hw_xmt_TO;
+
+	sbfd_echo_state_handler(bs, PTM_BFD_UP);
+	bfd_fpm_peer_sendmsg(bs, true);
+
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+		bfd_echo_recvtimer_delete(bs);
+
+	bs->sbfd_echo_hw_offload_delay = NULL;
 }
 
 static int ptm_bfd_reflector_process_init_packet(struct bfd_vrf_global *bvrf, int sd)

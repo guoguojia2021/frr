@@ -20,6 +20,8 @@
 #include "bfd.h"
 #include "bfdd_nb.h"
 #include "bfddp_packet.h"
+#include "bfd_fpm.h"
+#include "bfd_db.h"
 #include "lib/version.h"
 #include "lib/command.h"
 
@@ -39,6 +41,13 @@ static zebra_capabilities_t _caps_p[] = {ZCAP_BIND, ZCAP_SYS_ADMIN, ZCAP_NET_RAW
 
 /* BFD daemon information. */
 static struct frr_daemon_info bfdd_di;
+
+static int hardwareBFD;
+
+bool is_hw_bfd_enabled(void)
+{
+	return hardwareBFD > 0;
+}
 
 void socket_close(int *s)
 {
@@ -73,6 +82,8 @@ static void sigterm_handler(void)
 	bfd_vrf_terminate();
 
 	bfdd_zclient_terminate();
+
+	bfd_db_deinit();
 
 	/* Terminate and free() FRR related memory. */
 	frr_fini();
@@ -130,8 +141,10 @@ FRR_DAEMON_INFO(bfdd, BFD,
 /* clang-format on */
 
 #define OPTION_DPLANEADDR 2000
+#define OPTION_FRC 2001
 static const struct option longopts[] = {
 	{"dplaneaddr", required_argument, NULL, OPTION_DPLANEADDR},
+	{"frc", no_argument, NULL, OPTION_FRC},
 	{0}
 };
 
@@ -150,6 +163,7 @@ const struct bfd_diag_str_list diag_list[] = {
 	{.str = "concatenated-path-down", .type = BD_CONCATPATH_DOWN},
 	{.str = "administratively-down", .type = BD_ADMIN_DOWN},
 	{.str = "reverse-concat-path-down", .type = BD_REVCONCATPATH_DOWN},
+	{.str = "Echo Detect Failed", .type = BD_ECHO_DETECT_FAILED},
 	{.str = NULL},
 };
 
@@ -331,7 +345,9 @@ int main(int argc, char *argv[])
 	bg_init();
 
 	frr_preinit(&bfdd_di, argc, argv);
-	frr_opt_add("", longopts,
+	frr_opt_add("H", longopts,
+		    "  -H               Enable hardware BFD\n"
+		    "      --frc          Enable fast route convergence\n"
 		    "      --dplaneaddr   Specify BFD data plane address\n");
 
 	while (true) {
@@ -340,9 +356,17 @@ int main(int argc, char *argv[])
 			break;
 
 		switch (opt) {
+		case 'H':
+			hardwareBFD = 1;
+			break;
+
 		case OPTION_DPLANEADDR:
 			strlcpy(dplane_addr, optarg, sizeof(dplane_addr));
 			bglobal.bg_use_dplane = true;
+			break;
+
+		case OPTION_FRC:
+			bglobal.bg_enable_frc = true;
 			break;
 
 		default:
@@ -360,8 +384,12 @@ int main(int argc, char *argv[])
 
 	access_list_init();
 
+	bfd_db_init();
+
 	/* Initialize zebra connection. */
 	bfdd_zclient_init(&bglobal.bfdd_privs);
+
+	bfpm_init(master);
 
 	/* Install commands. */
 	bfdd_vty_init();

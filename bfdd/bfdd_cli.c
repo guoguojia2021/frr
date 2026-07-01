@@ -20,6 +20,7 @@
 
 #include "bfd.h"
 #include "bfdd_nb.h"
+#include "bfd_fpm.h"
 
 /*
  * Definitions.
@@ -1236,7 +1237,7 @@ DEFPY(
 		}
 
 		// notify bfdsyncd
-		//bfd_fpm_sbfd_reflector_sendmsg(sr, false);
+		bfd_fpm_sbfd_reflector_sendmsg(sr, false);
 		sbfd_reflector_free(start_discr);
 
 	} else {
@@ -1249,7 +1250,7 @@ DEFPY(
 			sr = sbfd_discr_lookup(i);
 			if (sr) {
 				// notify bfdsyncd
-				//bfd_fpm_sbfd_reflector_sendmsg(sr, false);
+				bfd_fpm_sbfd_reflector_sendmsg(sr, false);
 				sbfd_reflector_free(i);
 			}
 		}
