@@ -1172,6 +1172,19 @@ void bgp_cleanup_nexthops(struct bgp *bgp)
 	}
 }
 
+void bgp_cleanup_condition_track(struct bgp *bgp)
+{
+	for (afi_t afi = AFI_IP; afi < AFI_MAX; afi++) {
+		struct bgp_nexthop_cache *bnc;
+
+		frr_each (bgp_nexthop_cache, &bgp->condition_track_table[afi],
+			  bnc) {
+			UNSET_FLAG(bnc->flags, BGP_NEXTHOP_VALID);
+			UNSET_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED);
+		}
+	}
+}
+
 /**
  * make_prefix - make a prefix structure from the path (essentially
  * path's node.
