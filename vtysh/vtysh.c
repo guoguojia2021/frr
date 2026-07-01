@@ -5189,6 +5189,7 @@ void vtysh_init_vty(void)
 	install_node(&gbmp_node);
 	install_node(&gbmpins_node);
 	install_node(&bgp_srv6_node);
+	install_node(&bgp_ls_node);
 	install_node(&rip_node);
 	install_node(&ripng_node);
 	install_node(&ospf_node);
@@ -5378,7 +5379,6 @@ void vtysh_init_vty(void)
 	install_element(BGP_SRV6_NODE, &quit_bgp_srv6_cmd);
 	install_element(BGP_SRV6_NODE, &vtysh_end_all_cmd);
 
-	install_node(&bgp_ls_node);
 	install_element(BGP_NODE, &address_family_link_state_cmd);
 	install_element(BGP_LS_NODE, &vtysh_quit_bgpd_cmd);
 	install_element(BGP_LS_NODE, &vtysh_exit_bgpd_cmd);
