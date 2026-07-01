@@ -40,6 +40,12 @@ struct zebra_sr_policy;
 
 /* Nexthop structure. */
 struct rnh {
+	/* Linked list on route_node->info; entries share prefix but differ
+	 * in srte_color / type_flags (multi-color SR-TE tracking).
+	 */
+	struct rnh *next;
+	struct rnh *prev;
+
 	uint8_t flags;
 
 #define ZEBRA_NHT_CONNECTED 0x1

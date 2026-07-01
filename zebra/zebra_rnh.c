@@ -188,6 +188,31 @@ static void zebra_rnh_remove_from_srte_table(struct rnh *rnh)
 		rnh_backup_srte_list_del(&rnh->backup_policy->backup_nht, rnh);
 }
 
+static void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi)
+{
+	struct rnh *top = dest->info;
+
+	pi->next = top;
+	pi->prev = NULL;
+	if (top)
+		top->prev = pi;
+	dest->info = pi;
+
+	route_lock_node(dest);
+}
+
+static void zebra_rnh_info_del(struct route_node *dest, struct rnh *pi)
+{
+	if (pi->next)
+		pi->next->prev = pi->prev;
+	if (pi->prev)
+		pi->prev->next = pi->next;
+	else
+		dest->info = pi->next;
+
+	pi->next = pi->prev = NULL;
+}
+
 struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 			  bool *exists, uint32_t srte_color,
 			  uint8_t srte_color_flag,
@@ -224,7 +249,19 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 	/* Lookup (or add) route node.*/
 	rn = route_node_get(table, p);
 
-	if (!rn->info) {
+	/* Multiple rnh entries can share the same prefix (differing in color
+	 * / type flags). Walk the chain to see if a matching one already
+	 * exists before allocating.
+	 */
+	for (rnh = rn->info; rnh; rnh = rnh->next)
+		if (rnh->srte_color == srte_color &&
+		    rnh->srte_color_flag == srte_color_flag &&
+		    rnh->srte_backup_color == srte_backup_color &&
+		    rnh->srte_backup_color_flag == srte_backup_color_flag &&
+		    rnh->rnh_type_flag == rnh_type_flag)
+			break;
+
+	if (!rnh) {
 		rnh = XCALLOC(MTYPE_RNH, sizeof(struct rnh));
 
 		/*
@@ -247,11 +284,10 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		rnh->rnh_type_flag = rnh_type_flag;
 		rnh->srp_status = ZEBRA_SR_POLICY_DOWN;
 		rnh->backup_srp_status = ZEBRA_SR_POLICY_DOWN;
-		route_lock_node(rn);
 		rnh->node = rn;
 		*exists = false;
 
-		rn->info = rnh;
+		zebra_rnh_info_add(rn, rnh);
 		zebra_rnh_store_in_routing_table(rnh);
 		if (srte_color)
 			zebra_rnh_store_in_srte_table(rnh, NULL, NULL);
@@ -259,7 +295,7 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		*exists = true;
 
 	route_unlock_node(rn);
-	return (rn->info);
+	return rnh;
 }
 
 struct rnh *zebra_lookup_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi)
@@ -331,8 +367,8 @@ static void zebra_delete_rnh(struct rnh *rnh)
 			   rnh->vrf_id, rnh->node);
 	}
 
+	zebra_rnh_info_del(rn, rnh);
 	zebra_free_rnh(rnh);
-	rn->info = NULL;
 	route_unlock_node(rn);
 }
 
