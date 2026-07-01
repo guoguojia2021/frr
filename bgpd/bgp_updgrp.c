@@ -367,7 +367,7 @@ static unsigned int updgrp_hash_key_make(const void *p)
 	 */
 	key = jhash_1word(peer_sort((struct peer *)peer), key);
 	key = jhash_1word(peer->sub_sort, key); /* OAD */
-	key = jhash_1word((peer->flags & PEER_UPDGRP_FLAGS), key);
+	key = jhash_1word((uint32_t)(peer->flags & PEER_UPDGRP_FLAGS), key);
 	key = jhash_1word((flags & PEER_UPDGRP_AF_FLAGS), key);
 	key = jhash_1word((uint32_t)peer->addpath_type[afi][safi], key);
 	key = jhash_1word(peer->addpath_best_selected[afi][safi], key);
@@ -475,7 +475,7 @@ static unsigned int updgrp_hash_key_make(const void *p)
 	/* Neighbors configured with the AIGP attribute are put in a separate
 	 * update group from other neighbors.
 	 */
-	key = jhash_1word((peer->flags & PEER_FLAG_AIGP), key);
+	key = jhash_1word(!!CHECK_FLAG(peer->flags, PEER_FLAG_AIGP), key);
 
 	if (peer->soo[afi][safi]) {
 		const char *soo_str = ecommunity_str(peer->soo[afi][safi]);
