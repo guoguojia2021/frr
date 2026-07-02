@@ -1546,6 +1546,14 @@ void kernel_update_multi(struct dplane_ctx_list_head *ctx_list)
 			res = kernel_nexthop_update(ctx);
 			break;
 
+		case DPLANE_OP_PIC_CONTEXT_INSTALL:
+		case DPLANE_OP_PIC_CONTEXT_UPDATE:
+		case DPLANE_OP_PIC_CONTEXT_DELETE:
+		case DPLANE_OP_SID_LIST_INSTALL:
+		case DPLANE_OP_SID_LIST_UPDATE:
+		case DPLANE_OP_SID_LIST_DELETE:
+			break;
+
 		case DPLANE_OP_LSP_INSTALL:
 		case DPLANE_OP_LSP_UPDATE:
 		case DPLANE_OP_LSP_DELETE:
