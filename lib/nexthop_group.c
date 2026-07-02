@@ -449,6 +449,19 @@ void copy_nexthops(struct nexthop **tnh, const struct nexthop *nh,
 	}
 }
 
+/* Copy a list of nexthops using no-context duplicates. */
+void copy_nexthops_nocontext(struct nexthop **tnh, const struct nexthop *nh,
+			     struct nexthop *rparent)
+{
+	struct nexthop *nexthop;
+	const struct nexthop *nh1;
+
+	for (nh1 = nh; nh1; nh1 = nh1->next) {
+		nexthop = nexthop_dup_no_context(nh1, rparent);
+		_nexthop_add(tnh, nexthop);
+	}
+}
+
 uint32_t nexthop_group_hash_no_recurse(const struct nexthop_group *nhg)
 {
 	struct nexthop *nh;

@@ -865,6 +865,10 @@ void nexthop_copy_no_recurse(struct nexthop *copy,
 	memcpy(&copy->src, &nexthop->src, sizeof(nexthop->src));
 	memcpy(&copy->rmap_src, &nexthop->rmap_src, sizeof(nexthop->rmap_src));
 	memcpy(&copy->rmac, &nexthop->rmac, sizeof(nexthop->rmac));
+	copy->alibgp_flags = nexthop->alibgp_flags;
+	strlcpy(copy->sidlist_name, nexthop->sidlist_name,
+		sizeof(copy->sidlist_name));
+	copy->my_discriminator = nexthop->my_discriminator;
 	copy->rparent = rparent;
 	if (nexthop->nh_label)
 		nexthop_add_labels(copy, nexthop->nh_label_type,
@@ -930,6 +934,10 @@ void nexthop_copy_no_context(struct nexthop *copy,
 	memcpy(&copy->src, &nexthop->src, sizeof(nexthop->src));
 	memcpy(&copy->rmap_src, &nexthop->rmap_src, sizeof(nexthop->rmap_src));
 	memcpy(&copy->rmac, &nexthop->rmac, sizeof(nexthop->rmac));
+	copy->alibgp_flags = nexthop->alibgp_flags;
+	strlcpy(copy->sidlist_name, nexthop->sidlist_name,
+		sizeof(copy->sidlist_name));
+	copy->my_discriminator = nexthop->my_discriminator;
 	copy->rparent = rparent;
 
 	/* Strip SEGMENTLIST types to plain IP+IFINDEX */
@@ -937,6 +945,10 @@ void nexthop_copy_no_context(struct nexthop *copy,
 		copy->type = NEXTHOP_TYPE_IPV4_IFINDEX;
 	else if (copy->type == NEXTHOP_TYPE_IPV6_SEGMENTLIST)
 		copy->type = NEXTHOP_TYPE_IPV6_IFINDEX;
+
+	if (CHECK_FLAG(copy->flags, NEXTHOP_FLAG_RECURSIVE))
+		copy_nexthops_nocontext(&copy->resolved, nexthop->resolved,
+					copy);
 }
 
 struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
