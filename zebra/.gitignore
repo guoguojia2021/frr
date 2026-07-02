@@ -2,4 +2,3 @@ zebra
 zebra.conf
 client
 fpm_listener
-dplane_fpm_sonic.c
