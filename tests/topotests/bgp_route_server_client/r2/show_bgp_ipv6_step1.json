@@ -84,23 +84,6 @@
             "scope": "link-local"
           }
         ]
-      },
-      {
-        "nexthops": [
-          {
-            "ip": "2001:db8:1::3",
-            "hostname": "r4",
-            "afi": "ipv6",
-            "scope": "global",
-            "used": true
-          },
-          {
-            "ip": "link-local:r4:r4-eth0",
-            "hostname": "r4",
-            "afi": "ipv6",
-            "scope": "link-local"
-          }
-        ]
       }
     ],
     "2001:db8:f::3/128": [
@@ -139,23 +122,6 @@
             "scope": "link-local"
           }
         ]
-      },
-      {
-        "nexthops": [
-          {
-            "ip": "2001:db8:1::2",
-            "hostname": "r1",
-            "afi": "ipv6",
-            "scope": "global",
-            "used": true
-          },
-          {
-            "ip": "link-local:r1:r1-eth0",
-            "hostname": "r1",
-            "afi": "ipv6",
-            "scope": "link-local"
-          }
-        ]
       }
     ],
     "2001:db8:f::5/128": [
@@ -166,40 +132,6 @@
             "afi": "ipv6",
             "scope": "global",
             "used": true
-          }
-        ]
-      },
-      {
-        "nexthops": [
-          {
-            "ip": "2001:db8:1::2",
-            "hostname": "r1",
-            "afi": "ipv6",
-            "scope": "global",
-            "used": true
-          },
-          {
-            "ip": "link-local:r1:r1-eth0",
-            "hostname": "r1",
-            "afi": "ipv6",
-            "scope": "link-local"
-          }
-        ]
-      },
-      {
-        "nexthops": [
-          {
-            "ip": "2001:db8:1::3",
-            "hostname": "r4",
-            "afi": "ipv6",
-            "scope": "global",
-            "used": true
-          },
-          {
-            "ip": "link-local:r4:r4-eth0",
-            "hostname": "r4",
-            "afi": "ipv6",
-            "scope": "link-local"
           }
         ]
       }
