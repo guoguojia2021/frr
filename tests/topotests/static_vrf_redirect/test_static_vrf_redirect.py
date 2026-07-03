@@ -11,7 +11,7 @@ Test VRF redirect static route functionality.
 
 VRF redirect allows static routes to redirect route lookups to another VRF's
 routing table by using the VRF device name as the nexthop interface.
-For example: `ip route 10.0.0.0/24 default vrf red` redirects lookups
+For example: `ip route 10.0.0.0/24 Default vrf red` redirects lookups
 from VRF red to the default VRF's routing table.
 """
 
@@ -47,8 +47,8 @@ def tgen(request):
 
 
 @retry(retry_timeout=5, initial_wait=0.5)
-def check_vrf_redirect_route(r1, prefix, vrf, expected=True):
-    """Check that a VRF redirect route exists in FRR RIB via show ip route json."""
+def check_vrf_redirect_route(r1, prefix, vrf, should_exist=True):
+    """Check that a VRF redirect route exists (or not) in FRR RIB via show ip route json."""
     if vrf:
         output = r1.vtysh_cmd(f"show ip route vrf {vrf} {prefix} json")
     else:
@@ -56,12 +56,12 @@ def check_vrf_redirect_route(r1, prefix, vrf, expected=True):
 
     routes = json.loads(output)
 
-    if not expected:
+    if not should_exist:
         assert prefix not in routes, (
             f"Route {prefix} should not exist in vrf {vrf or 'default'}, "
             f"but found: {output:.1920}"
         )
-        return
+        return True
 
     assert prefix in routes, (
         f"Route {prefix} not found in vrf {vrf or 'default'}: {output:.1920}"
@@ -77,6 +77,8 @@ def check_vrf_redirect_route(r1, prefix, vrf, expected=True):
     assert nh.get("directlyConnected") is True, (
         f"Route {prefix} nexthop should be directlyConnected: {nh}"
     )
+
+    return True
 
 
 def test_vrf_redirect_initial(tgen):
@@ -116,7 +118,7 @@ def test_vrf_redirect_dynamic_remove(tgen):
     # Remove the dynamically added route
     r1.vtysh_cmd("configure terminal\nno ip route 192.168.2.0/24 blue\nexit")
 
-    check_vrf_redirect_route(r1, "192.168.2.0/24", None, expected=False)
+    check_vrf_redirect_route(r1, "192.168.2.0/24", None, should_exist=False)
 
     # Verify original routes still intact
     check_vrf_redirect_route(r1, "10.0.0.0/24", "red")
@@ -131,14 +133,14 @@ def test_vrf_redirect_remove_config(tgen):
     r1 = tgen.gears["r1"]
 
     # Remove the VRF red -> default redirect
-    r1.vtysh_cmd("configure terminal\nno ip route 10.0.0.0/24 default vrf red\nexit")
+    r1.vtysh_cmd("configure terminal\nno ip route 10.0.0.0/24 Default vrf red\nexit")
 
-    check_vrf_redirect_route(r1, "10.0.0.0/24", "red", expected=False)
+    check_vrf_redirect_route(r1, "10.0.0.0/24", "red", should_exist=False)
 
     # VRF blue -> VRF red should still be there
     check_vrf_redirect_route(r1, "192.168.1.0/24", "blue")
 
     # Re-add it
-    r1.vtysh_cmd("configure terminal\nip route 10.0.0.0/24 default vrf red\nexit")
+    r1.vtysh_cmd("configure terminal\nip route 10.0.0.0/24 Default vrf red\nexit")
 
     check_vrf_redirect_route(r1, "10.0.0.0/24", "red")
