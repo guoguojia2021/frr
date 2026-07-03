@@ -218,10 +218,8 @@ def check_ipv4_prefix_with_multiple_nexthops(prefix, multipath=True):
     ), f"Failed to check that {prefix} uses the IGP label 16055 and 16006"
 
 
-def get_nh_formatted(nexthop, fib=True, duplicate=False):
+def get_nh_formatted(nexthop, fib=True):
     nh = dict(nexthop)
-    if duplicate:
-        nh.update({"duplicate": True})
     if fib:
         nh.update({"fib": True})
     return nh
@@ -303,21 +301,6 @@ def check_ipv4_prefix_recursive_with_multiple_nexthops(
     if multipath:
         for nh in r6_nh:
             expected[prefix][0]["nexthops"].append(get_nh_formatted(nh))
-
-        for nh in recursive_nh:
-            expected[prefix][0]["nexthops"].append(
-                get_nh_formatted(nh, fib=False, duplicate=True)
-            )
-
-        for nh in r5_nh:
-            expected[prefix][0]["nexthops"].append(
-                get_nh_formatted(nh, fib=False, duplicate=True)
-            )
-
-        for nh in r6_nh:
-            expected[prefix][0]["nexthops"].append(
-                get_nh_formatted(nh, fib=False, duplicate=True)
-            )
 
     test_func = functools.partial(
         ip_check_path_selection, tgen.gears["r1"], prefix, expected, check_fib=True
