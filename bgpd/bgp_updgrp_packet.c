@@ -355,11 +355,13 @@ struct stream *bpacket_reformat_for_peer(struct bpacket *pkt,
 	/*withdraw pkt*/
 	if (withdraw) {
 		if (pkt->from.sa.sa_family != 0) {
-			if (paf->afi == AFI_IP && paf->safi == SAFI_UNICAST) {
+			if (pkt->from.sa.sa_family == AF_INET
+			    && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin.sin_addr),
 					   &(paf->peer->connection->su.sin.sin_addr), 4) != 0)
 					return s;
-			} else if (paf->afi == AFI_IP6 && paf->safi == SAFI_UNICAST) {
+			} else if (pkt->from.sa.sa_family == AF_INET6
+				   && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin6.sin6_addr),
 					   &(paf->peer->connection->su.sin6.sin6_addr), 16) != 0)
 					return s;
@@ -367,11 +369,13 @@ struct stream *bpacket_reformat_for_peer(struct bpacket *pkt,
 		}
 	} else { /*update pkt*/
 		if (pkt->from.sa.sa_family != 0) {
-			if (paf->afi == AFI_IP && paf->safi == SAFI_UNICAST) {
+			if (pkt->from.sa.sa_family == AF_INET
+			    && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin.sin_addr),
 					   &(paf->peer->connection->su.sin.sin_addr), 4) == 0)
 					return s;
-			} else if (paf->afi == AFI_IP6 && paf->safi == SAFI_UNICAST) {
+			} else if (pkt->from.sa.sa_family == AF_INET6
+				   && paf->safi == SAFI_UNICAST) {
 				if (memcmp(&(pkt->from.sin6.sin6_addr),
 					   &(paf->peer->connection->su.sin6.sin6_addr), 16) == 0)
 					return s;
