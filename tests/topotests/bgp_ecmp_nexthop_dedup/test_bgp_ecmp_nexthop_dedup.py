@@ -146,7 +146,7 @@ def test_bgp_r1_receives_two_paths():
 
         as_paths = set()
         for path in paths:
-            as_paths.add(path.get("path", ""))
+            as_paths.add(path.get("aspath", {}).get("string", ""))
 
         if "65002 65003" not in as_paths:
             return "Missing path with AS path '65002 65003'"
