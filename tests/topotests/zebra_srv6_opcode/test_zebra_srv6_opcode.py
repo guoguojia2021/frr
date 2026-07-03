@@ -57,7 +57,7 @@ from lib.topolog import logger
 
 pytestmark = [
     pytest.mark.zebra,
-    pytest.mark.skip(reason="skip pending investigation"),
+    pytest.mark.srv6,
 ]
 
 
@@ -154,12 +154,12 @@ def test_c5_opcode_service_sid_marking():
     logger.info("C5: end-dt46 with service-sid-marking")
 
     output = _opcode_cmd(
-        router, "opcode 0:0:0:5:: end-dt46 vrf Vrf30 service-sid-marking"
+        router, "opcode 0:0:0:5:: end-dt46 vrf Vrf35 service-sid-marking"
     )
     assert "%" not in output, "Unexpected error: {}".format(output)
 
     cfg = _running_config(router)
-    assert "opcode 0:0:0:5:: end-dt46 vrf Vrf30 service-sid-marking" in cfg
+    assert "opcode 0:0:0:5:: end-dt46 vrf Vrf35 service-sid-marking" in cfg
 
 
 def test_c6_malformed_word():
