@@ -4179,6 +4179,12 @@ route_set_ipv6_nexthop_local(void *rule, const struct prefix *p, void *object)
 	SET_FLAG(path->attr->rmap_change_flags,
 		 BATTR_RMAP_IPV6_LL_NHOP_CHANGED);
 
+	/* Explicit "set ipv6 next-hop local" overrides the alibgp
+	 * prefer-global default so that the local address is actually
+	 * used for nexthop tracking.
+	 */
+	UNSET_FLAG(path->attr->nh_flags, BGP_ATTR_NH_MP_PREFER_GLOBAL);
+
 	return RMAP_OKAY;
 }
 
