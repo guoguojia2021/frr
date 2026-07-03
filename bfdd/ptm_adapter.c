@@ -244,6 +244,9 @@ int ptm_bfd_notify(struct bfd_session *bs, uint8_t notify_state)
 	case PTM_BFD_INIT:
 		if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_SHUTDOWN))
 			stream_putl(msg, BFD_STATUS_ADMIN_DOWN);
+		else if (CHECK_FLAG(bs->flags,
+				    BFD_SESS_FLAG_REMOTE_ADMIN_DOWN))
+			stream_putl(msg, BFD_STATUS_ADMIN_DOWN);
 		else
 			stream_putl(msg, BFD_STATUS_DOWN);
 

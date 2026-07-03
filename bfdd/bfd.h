@@ -239,6 +239,7 @@ enum bfd_session_flags {
 	BFD_SESS_FLAG_CBIT = 1 << 9,   /* CBIT is set */
 	BFD_SESS_FLAG_PASSIVE = 1 << 10, /* Passive mode */
 	BFD_SESS_FLAG_MAC_SET = 1 << 11, /* MAC of peer known */
+	BFD_SESS_FLAG_REMOTE_ADMIN_DOWN = 1 << 12, /* peer advertised AdminDown */
 };
 
 enum bfd_mode_type {

@@ -557,6 +557,7 @@ void ptm_bfd_sess_up(struct bfd_session *bfd)
 	int old_state = bfd->ses_state;
 
 	bfd->local_diag = 0;
+	UNSET_FLAG(bfd->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
 	bfd->ses_state = PTM_BFD_UP;
 	monotime(&bfd->uptime);
 
@@ -1253,8 +1254,14 @@ static void bs_up_handler(struct bfd_session *bs, int nstate)
 {
 	switch (nstate) {
 	case PTM_BFD_ADM_DOWN:
+		/* Peer administratively shut down BFD - don't tear down BGP. */
+		SET_FLAG(bs->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
+		ptm_bfd_sess_dn(bs, BD_NEIGHBOR_DOWN);
+		break;
+
 	case PTM_BFD_DOWN:
 		/* Peer lost or asked to shutdown connection. */
+		UNSET_FLAG(bs->flags, BFD_SESS_FLAG_REMOTE_ADMIN_DOWN);
 		ptm_bfd_sess_dn(bs, BD_NEIGHBOR_DOWN);
 		break;
 
