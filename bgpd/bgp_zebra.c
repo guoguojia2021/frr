@@ -2426,6 +2426,13 @@ void bgp_zebra_instance_register(struct bgp *bgp)
 	 */
 	if (bgp->srv6_enabled && bgp->srv6_locator_name[0] != '\0' && !bgp->srv6_locator)
 		bgp_zebra_srv6_manager_get_locator(bgp->srv6_locator_name);
+
+	/* Also request locator for VRF BGP instances with static-locator
+	 * binding (alibgp 8.2.2-style), so they can process SID_NOTIFY
+	 * without the default BGP having srv6-locator configured.
+	 */
+	if (bgp->srv6_vrf_locator_name[0] != '\0' && !bgp->srv6_locator)
+		bgp_zebra_srv6_manager_get_locator(bgp->srv6_vrf_locator_name);
 }
 
 /* Deregister this instance with Zebra. Invoked upon the instance
@@ -3579,33 +3586,51 @@ static int bgp_zebra_process_srv6_locator_chunk(ZAPI_CALLBACK_ARGS)
 static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 {
 	struct bgp *bgp = bgp_get_default();
+	struct bgp *bgp_vrf;
+	struct listnode *node, *nnode;
 
-	if (!bgp || !bgp->srv6_enabled || !locator)
+	if (!locator)
 		return -1;
 
 	/*
-	 * Check if the main BGP instance is configured to use the received
-	 * locator
+	 * Store the locator in the main BGP instance when it is configured
+	 * to use SRv6 with a matching locator name.
 	 */
-	if (strcmp(bgp->srv6_locator_name, locator->name) != 0) {
-		zlog_err("%s: SRv6 Locator name unmatch %s:%s", __func__,
-			 bgp->srv6_locator_name, locator->name);
-		return 0;
+	if (bgp && bgp->srv6_enabled &&
+	    strcmp(bgp->srv6_locator_name, locator->name) == 0) {
+		zlog_info("%s: Received SRv6 locator %s %pFX, loc-block-len=%u, loc-node-len=%u func-len=%u, arg-len=%u",
+			  __func__, locator->name, &locator->prefix,
+			  locator->block_bits_length, locator->node_bits_length,
+			  locator->function_bits_length,
+			  locator->argument_bits_length);
+
+		srv6_locator_free(bgp->srv6_locator);
+		bgp->srv6_locator = srv6_locator_alloc(locator->name);
+		srv6_locator_copy(bgp->srv6_locator, locator);
 	}
 
-	zlog_info("%s: Received SRv6 locator %s %pFX, loc-block-len=%u, loc-node-len=%u func-len=%u, arg-len=%u",
-		  __func__, locator->name, &locator->prefix,
-		  locator->block_bits_length, locator->node_bits_length,
-		  locator->function_bits_length, locator->argument_bits_length);
-
-	/* Store the locator in the main BGP instance */
-	bgp->srv6_locator = srv6_locator_alloc(locator->name);
-	srv6_locator_copy(bgp->srv6_locator, locator);
-
 	/*
-	 * Process VPN-to-VRF and VRF-to-VPN leaks to advertise new locator
-	 * and SIDs.
+	 * Also populate VRF BGP instances that have a matching
+	 * srv6_vrf_locator_name (alibgp 8.2.2-style static-locator
+	 * binding). This allows bgp_zebra_srv6_sid_notify to work
+	 * without requiring the default BGP to configure srv6-locator.
 	 */
+	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp_vrf)) {
+		if (bgp_vrf->srv6_vrf_locator_name[0] == '\0')
+			continue;
+		if (strcmp(bgp_vrf->srv6_vrf_locator_name, locator->name) != 0)
+			continue;
+
+		srv6_locator_free(bgp_vrf->srv6_locator);
+		bgp_vrf->srv6_locator = srv6_locator_alloc(locator->name);
+		srv6_locator_copy(bgp_vrf->srv6_locator, locator);
+
+		if (BGP_DEBUG(zebra, ZEBRA))
+			zlog_debug("%s: stored locator %s on VRF %s",
+				   __func__, locator->name,
+				   bgp_vrf->name_pretty);
+	}
+
 	vpn_leak_postchange_all();
 
 	return 0;
@@ -3614,6 +3639,7 @@ static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 {
 	struct bgp *bgp = bgp_get_default();
+	struct srv6_locator *use_locator = NULL;
 	struct srv6_locator *locator;
 	struct srv6_sid_ctx ctx;
 	struct in6_addr sid_addr;
@@ -3625,29 +3651,25 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 	struct in6_addr *tovpn_sid;
 	struct prefix_ipv6 tmp_prefix;
 	uint32_t sid_func;
+	char *locator_name = NULL;
 	bool found = false;
 
-	if (!bgp || !bgp->srv6_enabled)
+	if (!bgp)
 		return -1;
-
-	if (!bgp->srv6_locator) {
-		if (BGP_DEBUG(zebra, ZEBRA))
-			zlog_debug("%s: ignoring SRv6 SID notify: locator not set",
-				   __func__);
-		return -1;
-	}
 
 	/* Decode the received notification message */
 	if (!zapi_srv6_sid_notify_decode(zclient->ibuf, &ctx, &sid_addr,
-					 &sid_func, NULL, &note, NULL)) {
+					 &sid_func, NULL, &note,
+					 &locator_name)) {
 		zlog_err("%s : error in msg decode", __func__);
 		return -1;
 	}
 
 	if (BGP_DEBUG(zebra, ZEBRA))
-		zlog_debug("%s: received SRv6 SID notify: ctx %s sid_value %pI6 %s",
+		zlog_debug("%s: received SRv6 SID notify: ctx %s sid_value %pI6 %s locator %s",
 			   __func__, srv6_sid_ctx2str(buf, sizeof(buf), &ctx),
-			   &sid_addr, zapi_srv6_sid_notify2str(note));
+			   &sid_addr, zapi_srv6_sid_notify2str(note),
+			   locator_name ? locator_name : "(none)");
 
 	/* Get the BGP instance for which the SID has been requested, if any */
 	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp_vrf)) {
@@ -3670,6 +3692,22 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 		return -1;
 	}
 
+	/* Determine which locator to use:
+	 * 1) default BGP's locator (upstream per-AF / per-VRF auto paths)
+	 * 2) target VRF BGP's own locator (alibgp static-locator path)
+	 */
+	if (bgp->srv6_enabled && bgp->srv6_locator)
+		use_locator = bgp->srv6_locator;
+	else if (bgp_vrf->srv6_locator)
+		use_locator = bgp_vrf->srv6_locator;
+
+	if (!use_locator) {
+		if (BGP_DEBUG(zebra, ZEBRA))
+			zlog_debug("%s: ignoring SRv6 SID notify: no locator available for VRF %s",
+				   __func__, bgp_vrf->name_pretty);
+		return -1;
+	}
+
 	/* Handle notification */
 	switch (note) {
 	case ZAPI_SRV6_SID_ALLOCATED:
@@ -3677,17 +3715,17 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 			zlog_debug("SRv6 SID %pI6 %s : ALLOCATED", &sid_addr,
 				   srv6_sid_ctx2str(buf, sizeof(buf), &ctx));
 
-		/* Verify that the received SID belongs to the configured locator */
+		/* Verify that the received SID belongs to the locator */
 		tmp_prefix.family = AF_INET6;
 		tmp_prefix.prefixlen = IPV6_MAX_BITLEN;
 		tmp_prefix.prefix = sid_addr;
 
-		if (!prefix_match((struct prefix *)&bgp->srv6_locator->prefix,
+		if (!prefix_match((struct prefix *)&use_locator->prefix,
 				  (struct prefix *)&tmp_prefix))
 			return -1;
 
 		/* Get label */
-		uint8_t func_len = bgp->srv6_locator->function_bits_length;
+		uint8_t func_len = use_locator->function_bits_length;
 		uint8_t shift_len = BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH -
 				    func_len;
 
@@ -3699,8 +3737,8 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp,
 				   bgp_vrf);
 
-		locator = srv6_locator_alloc(bgp->srv6_locator_name);
-		srv6_locator_copy(locator, bgp->srv6_locator);
+		locator = srv6_locator_alloc(use_locator->name);
+		srv6_locator_copy(locator, use_locator);
 
 		/* Store SID, locator, and label */
 		tovpn_sid = XCALLOC(MTYPE_BGP_SRV6_SID, sizeof(struct in6_addr));
@@ -3748,7 +3786,7 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 		}
 
 		/* Register the new SID */
-		sid_register(bgp, tovpn_sid, bgp->srv6_locator_name);
+		sid_register(bgp, tovpn_sid, use_locator->name);
 
 		/* Export VPN to VRF routes */
 		vpn_leak_postchange_all();
@@ -3770,7 +3808,7 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 			XFREE(MTYPE_BGP_SRV6_SID,
 			      bgp_vrf->vpn_policy[AFI_IP6].tovpn_sid);
 			if (bgp_vrf->vpn_policy[AFI_IP6].tovpn_sid_locator) {
-				srv6_locator_free(bgp->vpn_policy[AFI_IP6]
+				srv6_locator_free(bgp_vrf->vpn_policy[AFI_IP6]
 							  .tovpn_sid_locator);
 				bgp_vrf->vpn_policy[AFI_IP6].tovpn_sid_locator =
 					NULL;
@@ -3785,7 +3823,7 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 			XFREE(MTYPE_BGP_SRV6_SID,
 			      bgp_vrf->vpn_policy[AFI_IP].tovpn_sid);
 			if (bgp_vrf->vpn_policy[AFI_IP].tovpn_sid_locator) {
-				srv6_locator_free(bgp->vpn_policy[AFI_IP]
+				srv6_locator_free(bgp_vrf->vpn_policy[AFI_IP]
 							  .tovpn_sid_locator);
 				bgp_vrf->vpn_policy[AFI_IP].tovpn_sid_locator =
 					NULL;

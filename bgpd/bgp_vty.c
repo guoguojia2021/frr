@@ -10963,6 +10963,11 @@ DEFPY (bgp_vrf_srv6_locator,
 	strlcpy(bgp->srv6_vrf_locator_name, name,
 		sizeof(bgp->srv6_vrf_locator_name));
 
+	/* Request locator metadata from zebra so that the SID_NOTIFY
+	 * callback can work without the default BGP having srv6-locator.
+	 */
+	bgp_zebra_srv6_manager_get_locator(name);
+
 	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_get_default(),
 			    bgp);
 	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
