@@ -828,12 +828,87 @@ DEFPY (no_locator_sid_format,
 }
 
 /*
+ * Validate the combined full SID against format-specific rules.
+ * Ported from alibgp 8.2.2 zebra_srv6_local_sid_format_valid() and
+ * zebra_srv6_local_sid_get_format().
+ */
+static bool opcode_sid_format_valid(const struct srv6_locator *locator,
+				    const struct in6_addr *sid)
+{
+	enum srv6_format format;
+	uint16_t sid_masklen;
+	uint32_t addr_1 = sid->s6_addr32[1];
+	uint32_t addr_2 = sid->s6_addr32[2];
+	uint32_t addr_3 = sid->s6_addr32[3];
+
+	if (locator->block_bits_length == 40 &&
+	    locator->node_bits_length == 24 &&
+	    locator->function_bits_length == 16 &&
+	    locator->argument_bits_length == 8) {
+		format = SRV6_FORMAT_F1;
+	} else if ((locator->block_bits_length == 32 &&
+		    locator->node_bits_length == 16 &&
+		    locator->function_bits_length == 0) ||
+		   (locator->block_bits_length == 32 &&
+		    locator->node_bits_length == 0 &&
+		    locator->function_bits_length == 16) ||
+		   (locator->block_bits_length == 32 &&
+		    locator->node_bits_length == 16 &&
+		    locator->function_bits_length == 16) ||
+		   (locator->block_bits_length == 32 &&
+		    locator->node_bits_length == 16 &&
+		    locator->function_bits_length == 32)) {
+		format = SRV6_FORMAT_USID_3216;
+	} else {
+		return false;
+	}
+
+	sid_masklen = (format == SRV6_FORMAT_F1)
+			      ? 128
+			      : locator->block_bits_length +
+					locator->node_bits_length +
+					locator->function_bits_length;
+
+	if (format == SRV6_FORMAT_F1) {
+		if (sid_masklen == 128) {
+			if ((addr_2 & 0xff000000) == 0 &&
+			    (addr_3 & 0xffffffff) == 0)
+				return true;
+		}
+		return false;
+	}
+
+	/* SRV6_FORMAT_USID_3216 */
+	if (sid_masklen == 48) {
+		if ((addr_1 & 0xffff) != 0)
+			return true;
+		return false;
+	}
+
+	if (sid_masklen == 64) {
+		if ((addr_1 & 0xffff0000) != 0)
+			return true;
+		return false;
+	}
+
+	if (sid_masklen == 80) {
+		/* WLIB format */
+		if ((addr_1 & 0xf8ff0000) != 0xf0ff0000)
+			return false;
+		if ((addr_2 & 0xffff) != 0)
+			return true;
+	}
+
+	return false;
+}
+
+/*
  * alibgp 8.2.2-compatible opcode CLI.
  *
  * The first argument WORD is a bare IPv6 address (without /M) that
- * encodes the function bits only - the block + node bits in WORD MUST
- * be zero. The full SID is computed by OR-ing WORD into the locator
- * prefix.
+ * encodes the function and argument bits - the block + node bits in
+ * WORD MUST be zero. The full SID is computed by OR-ing WORD into the
+ * locator prefix, then validated against 8.2.2 format rules.
  *
  * Behaviors: end / end-dt4 / end-dt6 / end-dt46 / end-x
  * Optional service-sid-marking (end-dt* only) is parsed and tracked but
@@ -955,35 +1030,26 @@ DEFUN (locator_opcode,
 		vrf_id = vrf ? vrf->vrf_id : VRF_UNKNOWN;
 	}
 
-	/* Step 5: validate WORD bits only exist within the function-bit
-	 * range. Bits outside [block+node, block+node+function) make the
-	 * OR with locator prefix produce a SID that is silently masked
-	 * away by the /prefixlen (which is block+node+function). Concretely
-	 * this rejects:
-	 *   - bits in the locator-prefix portion (would collide with
-	 *     locator's own block+node bits)
-	 *   - bits in the argument portion (would land past prefixlen and
-	 *     be dropped, leading to surprising duplicate SIDs)
+	/* Step 5: reject non-zero bits in the block+node (locator-prefix)
+	 * portion of WORD — they would collide with the locator's own
+	 * prefix when OR'd.  Function and argument bits are allowed,
+	 * matching alibgp 8.2.2 behavior.
 	 */
 	{
 		uint16_t func_start = locator->block_bits_length +
 				      locator->node_bits_length;
-		uint16_t func_end = func_start +
-				    locator->function_bits_length;
 		uint16_t bit_idx;
 
-		for (bit_idx = 0; bit_idx < 128; bit_idx++) {
+		for (bit_idx = 0; bit_idx < func_start; bit_idx++) {
 			uint8_t b = opcode_value.s6_addr[bit_idx / 8];
 			uint8_t mask = 0x80 >> (bit_idx % 8);
 
-			if (!(b & mask))
-				continue;
-			if (bit_idx >= func_start && bit_idx < func_end)
-				continue;
-			vty_out(vty,
-				"%% opcode WORD bit %u is outside the function-bit range [%u, %u); only the function bits are allowed to be non-zero\n",
-				bit_idx, func_start, func_end);
-			return CMD_WARNING_CONFIG_FAILED;
+			if (b & mask) {
+				vty_out(vty,
+					"%% opcode WORD bit %u is in the locator-prefix range [0, %u); block+node bits must be zero\n",
+					bit_idx, func_start);
+				return CMD_WARNING_CONFIG_FAILED;
+			}
 		}
 	}
 
@@ -991,6 +1057,12 @@ DEFUN (locator_opcode,
 	full_sid = locator->prefix.prefix;
 	for (byte_idx = 0; byte_idx < 16; byte_idx++)
 		full_sid.s6_addr[byte_idx] |= opcode_value.s6_addr[byte_idx];
+
+	/* Step 6b: validate the combined SID against 8.2.2 format rules. */
+	if (!opcode_sid_format_valid(locator, &full_sid)) {
+		vty_out(vty, "%% Malformed locator sid opcode format\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
 
 	/* Step 7: hand off to opcode subsystem. */
 	ret = zebra_srv6_opcode_add(
