@@ -32,7 +32,7 @@ from lib.ltemplate import *
 pytestmark = [pytest.mark.bgpd, pytest.mark.ospfd, pytest.mark.esr, pytest.mark.srv6]
 
 
-def SKIP_test_check_vpn_sid():
+def test_check_vpn_sid():
     CliOnFail = None
     # For debugging, uncomment the next line
     # CliOnFail = 'tgen.mininet_cli'

@@ -672,9 +672,13 @@ void sid_unregister(struct bgp *bgp, const struct in6_addr *sid)
 	struct listnode *node, *nnode;
 	struct bgp_srv6_function *func;
 
+	if (!sid)
+		return;
+
 	for (ALL_LIST_ELEMENTS(bgp->srv6_functions, node, nnode, func))
 		if (sid_same(&func->sid, sid)) {
-			listnode_delete(bgp->srv6_functions, func);
+			/* delete node directly; listnode_delete re-traverses */
+			list_delete_node(bgp->srv6_functions, node);
 			srv6_function_free(func);
 		}
 }

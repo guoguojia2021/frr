@@ -27,6 +27,8 @@
 #include "zebra/zebra_srv6_opcode.h"
 #include "zebra/rib.h"
 #include "zebra/interface.h"
+#include "zebra/zserv.h"
+#include "zebra/zapi_msg.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZSRV6_OPCODE, "SRv6 opcode SID");
 
@@ -470,6 +472,38 @@ static bool opcode_sid_vrf_action_conflict(const char *vrfname,
 /* Public API                                                         */
 /* ------------------------------------------------------------------ */
 
+/* Push an ALLOCATED notification for this opcode SID to bgpd.
+ *
+ * The opcode CLI allocates the SID through get_srv6_sid (internal path),
+ * not srv6_manager_get_sid (client-facing path), so bgpd is never added to
+ * the SID's client_list and never receives a ZAPI_SRV6_SID_ALLOCATED event.
+ * On first boot this is fine: bgpd actively requests the SID via
+ * ZEBRA_GET_SRV6_SID.  But when an opcode is re-added after deletion, bgpd
+ * has already cleaned up its tovpn_sid in response to the prior RELEASED
+ * and has no trigger to re-request.  We close the gap by pushing the
+ * ALLOCATED notification ourselves and tracking bgpd in client_list so the
+ * next deletion will naturally broadcast RELEASED to it.
+ */
+static void opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
+{
+	struct zserv *client;
+
+	if (!osid || !osid->sm_sid)
+		return;
+
+	client = zserv_find_client(ZEBRA_ROUTE_BGP, 0);
+	if (!client)
+		return;
+
+	if (!listnode_lookup(osid->sm_sid->client_list, client))
+		listnode_add(osid->sm_sid->client_list, client);
+
+	zsend_srv6_sid_notify(client, &osid->ctx, &osid->sm_sid->value,
+			      osid->sm_sid->func, osid->sm_sid->wide_func,
+			      osid->locator ? osid->locator->name : NULL,
+			      ZAPI_SRV6_SID_ALLOCATED);
+}
+
 int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value,
 			  const struct in6_addr *opcode_value,
@@ -595,6 +629,9 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		zlog_warn("%s: route install failed for SID %pI6 under locator %s",
 			  __func__, &osid->value, locator->name);
 
+	/* Notify bgpd so it can (re-)acquire its tovpn_sid for this VRF. */
+	opcode_sid_notify_allocated(osid);
+
 	return 0;
 }
 
@@ -703,6 +740,8 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 		if (opcode_sid_install(osid) < 0)
 			zlog_warn("%s: retry install still failing for SID %pI6 (vrf %s)",
 				  __func__, &osid->value, osid->vrfname);
+
+		opcode_sid_notify_allocated(osid);
 	}
 }
 

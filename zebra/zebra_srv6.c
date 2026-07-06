@@ -2264,6 +2264,8 @@ int release_srv6_sid(struct zserv *client, struct zebra_srv6_sid_ctx *zctx)
 int release_srv6_sid_internal(struct zebra_srv6_sid_ctx *zctx)
 {
 	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct listnode *node;
+	struct zserv *client;
 	char buf[256];
 
 	if (!zctx || !zctx->sid)
@@ -2292,6 +2294,13 @@ int release_srv6_sid_internal(struct zebra_srv6_sid_ctx *zctx)
 		else
 			assert(0);
 	}
+
+	/* notify clients holding this SID (mirrors ALLOCATED broadcast) */
+	for (ALL_LIST_ELEMENTS_RO(zctx->sid->client_list, node, client))
+		zsend_srv6_sid_notify(client, &zctx->ctx, NULL, 0, 0,
+				      zctx->sid->locator
+					      ? zctx->sid->locator->name : NULL,
+				      ZAPI_SRV6_SID_RELEASED);
 
 	zebra_srv6_sid_free(zctx->sid);
 	zctx->sid = NULL;
