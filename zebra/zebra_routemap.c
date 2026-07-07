@@ -475,9 +475,6 @@ route_match_ip_next_hop(void *rule, const struct prefix *prefix, void *object)
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return RMAP_NOMATCH;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		break;
 	}
 	alist = access_list_lookup(AFI_IP, (char *)rule);
 	if (alist == NULL) {
@@ -541,9 +538,6 @@ route_match_ip_next_hop_prefix_list(void *rule, const struct prefix *prefix,
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return RMAP_NOMATCH;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		break;
 	}
 	plist = prefix_list_lookup(AFI_IP, (char *)rule);
 	if (plist == NULL) {
@@ -819,9 +813,6 @@ route_match_ip_nexthop_prefix_len(void *rule, const struct prefix *prefix,
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return RMAP_NOMATCH;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		break;
 	}
 	return ((p.prefixlen == *prefixlen) ? RMAP_MATCH : RMAP_NOMATCH);
 }
@@ -1020,9 +1011,6 @@ route_set_kernel_bypass(void *rule, const struct prefix *prefix,
 			break;
 		case NEXTHOP_TYPE_BLACKHOLE:
 		case NEXTHOP_TYPE_IFINDEX:
-			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			break;
 		}
 	}

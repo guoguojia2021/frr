@@ -1493,10 +1493,6 @@ _vpn_leak_from_vrf_get_per_nexthop_label(struct bgp_path_info *pi,
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		assert(!"Blackhole nexthop. Already checked by the caller.");
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		// hcjxxx srv6 todo
-		break;
 	}
 
 	/* find or allocate a nexthop label cache entry */
@@ -4608,9 +4604,6 @@ static void bgp_mplsvpn_nh_label_bind_send_nexthop_label(
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		break;
 	}
 	bgp_zebra_send_nexthop_label(cmd, bmnc->new_label, ifindex, vrf_id,
 				     ZEBRA_LSP_BGP, p, num_labels, &label[0]);

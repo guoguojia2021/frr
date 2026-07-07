@@ -187,12 +187,9 @@ static int kernel_rtm(int cmd, const struct prefix *p,
 			} break;
 			}
 			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-			break;
-		}
+			}
 
-		switch (p->family) {
+			switch (p->family) {
 		case AF_INET:
 			masklen2ip(p->prefixlen, &sin_mask.sin.sin_addr);
 			sin_mask.sin.sin_family = AF_INET;

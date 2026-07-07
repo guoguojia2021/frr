@@ -4770,12 +4770,10 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 		break;
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		inet_ntop(AF_INET, &nexthop->gate, nhname, INET6_ADDRSTRLEN);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		inet_ntop(AF_INET6, &nexthop->gate, nhname, INET6_ADDRSTRLEN);
 		break;
 	}

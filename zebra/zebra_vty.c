@@ -407,30 +407,6 @@ static void show_nexthop_detail_helper(struct vty *vty,
 			break;
 		}
 		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		vty_out(vty, " %pI4%s",
-			&nexthop->gate.ipv4,
-			CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
-		vty_out(vty, " segment-list %s", nexthop->sidlist_name);
-		vty_out(vty, " discriminator %u", nexthop->my_discriminator);
-		break;
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		if (IS_MAPPED_IPV6(&nexthop->gate.ipv6)) {
-			struct in_addr ipv4_addr;
-
-			ipv4_mapped_ipv6_to_ipv4(&nexthop->gate.ipv6, &ipv4_addr);
-			vty_out(vty, " %pI4%s",
-				&ipv4_addr,
-				CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
-		} else {
-			vty_out(vty, " %s%s",
-				inet_ntop(AF_INET6, &nexthop->gate.ipv6,
-					  buf, sizeof(buf)),
-				CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP) ? "(B)" : "");
-		}
-		vty_out(vty, " segment-list %s", nexthop->sidlist_name);
-		vty_out(vty, " discriminator %u", nexthop->my_discriminator);
-		break;
 	}
 
 
@@ -459,7 +435,6 @@ static void show_nexthop_detail_helper(struct vty *vty,
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		if (nexthop->rmap_src.ipv4.s_addr)
 			vty_out(vty, ", rmapsrc %pI4", &nexthop->rmap_src.ipv4);
 		else if (nexthop->src.ipv4.s_addr)
@@ -468,7 +443,6 @@ static void show_nexthop_detail_helper(struct vty *vty,
 
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		/* Allow for 5549 ipv4 prefix with ipv6 nexthop */
 		if (rn->p.family == AF_INET && nexthop->rmap_src.ipv4.s_addr)
 			vty_out(vty, ", rmapsrc %pI4", &nexthop->rmap_src.ipv4);
@@ -2262,7 +2236,6 @@ static void show_ip_route_nht_dump(struct vty *vty,
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		vty_out(vty, "      ip address: %s\n",
 			inet_ntop(AF_INET, &nexthop->gate.ipv4, buf,
 				  sizeof(buf)));
@@ -2285,7 +2258,6 @@ static void show_ip_route_nht_dump(struct vty *vty,
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		vty_out(vty, "      ip: %s\n",
 			inet_ntop(AF_INET6, &nexthop->gate.ipv6, buf,
 				  sizeof(buf)));
@@ -4809,11 +4781,7 @@ static void vty_show_ip_route_nexthop_type_summary(struct vty *vty,
 				if (!NEXTHOP_IS_ACTIVE(nexthop->flags))
 					continue;
 				next_cnt[ZEBRA_ROUTE_ENTRY]++;
-				if (nexthop->type == NEXTHOP_TYPE_IPV4_SEGMENTLIST
-					|| nexthop->type == NEXTHOP_TYPE_IPV6_SEGMENTLIST) {
-					next_cnt[ZEBRA_ROUTE_TE]++;
-				}
-				else if (nexthop->nh_srv6) {
+				if (nexthop->nh_srv6) {
 					next_cnt[ZEBRA_ROUTE_VPN]++;
 				}
 				else {

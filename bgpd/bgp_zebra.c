@@ -1527,9 +1527,6 @@ static void bgp_debug_zebra_nh(struct zapi_route *api)
 		case NEXTHOP_TYPE_BLACKHOLE:
 			strlcpy(nh_buf, "blackhole", sizeof(nh_buf));
 			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-			break;
 		default:
 			/* Note: add new nexthop case */
 			assert(0);

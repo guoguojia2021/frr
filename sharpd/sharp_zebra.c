@@ -668,9 +668,6 @@ static int sharp_debug_nexthops(struct zapi_route *api)
 		case NEXTHOP_TYPE_BLACKHOLE:
 			zlog_debug("        Nexthop blackhole");
 			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-			break;
 		}
 	}
 

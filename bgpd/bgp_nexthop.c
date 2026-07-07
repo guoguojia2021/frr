@@ -983,9 +983,6 @@ static void bgp_show_nexthops_detail(struct vty *vty, struct bgp *bgp,
 					break;
 				}
 				break;
-			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-				break;
 			default:
 				break;
 			}
@@ -1032,9 +1029,6 @@ static void bgp_show_nexthops_detail(struct vty *vty, struct bgp *bgp,
 			break;
 		case NEXTHOP_TYPE_BLACKHOLE:
 			vty_out(vty, "  blackhole\n");
-			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			break;
 		default:
 			vty_out(vty, "  invalid nexthop type %u\n",

@@ -267,9 +267,6 @@ static void route_add_helper(struct zapi_route *api, struct nexthop_group nhg,
 		case NEXTHOP_TYPE_BLACKHOLE:
 			api_nh->bh_type = nhop->bh_type;
 			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-			break;
 		}
 		i++;
 	}
@@ -462,9 +459,6 @@ void pbr_send_rnh(struct nexthop *nhop, bool reg)
 			 * interface state.
 			 */
 			return;
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 

@@ -24,7 +24,7 @@ class RibUtils
 		// remote prefix
 		str2prefix(prefix_str, &api->prefix);
 		api->nexthop_num = 1;
-		api->nexthops[0].type = NEXTHOP_TYPE_IPV6_SEGMENTLIST;
+		api->nexthops[0].type = NEXTHOP_TYPE_IPV6;
 		struct prefix tmp_p;
 		str2prefix("0::/0", &tmp_p);
 		if (prefix_same(&p.endpoint, &tmp_p)) {
@@ -55,7 +55,7 @@ class RibUtils
 		for (int i = 0; i < api.nexthop_num; i++) {
 			struct nhe_t &policy =
 				input_route.route_entry[i];
-			api.nexthops[i].type = NEXTHOP_TYPE_IPV6_SEGMENTLIST;
+			api.nexthops[i].type = NEXTHOP_TYPE_IPV6;
 			api.nexthops[i].srte_color = policy.color;
 			api.nexthops[i].srte_color_flag = 1;
 			std::memcpy(&api.nexthops[i].gate.ipv6, policy.gate,

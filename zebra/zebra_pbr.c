@@ -695,9 +695,6 @@ static void zebra_pbr_expand_rule(struct zebra_pbr_rule *rule)
 		case NEXTHOP_TYPE_IFINDEX:
 			action->afi = AFI_UNSPEC;
 			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-			break;
 		}
 	}
 

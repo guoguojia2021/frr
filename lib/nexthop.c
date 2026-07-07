@@ -111,12 +111,10 @@ int nexthop_g_addr_cmp(enum nexthop_types_t type, const union g_addr *addr1,
 	switch (type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		ret = IPV4_ADDR_CMP(&addr1->ipv4, &addr2->ipv4);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		ret = IPV6_ADDR_CMP(&addr1->ipv6, &addr2->ipv6);
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
@@ -168,8 +166,6 @@ static int _nexthop_cmp_no_labels(const struct nexthop *next1,
 	switch (next1->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV6:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		ret = _nexthop_gateway_cmp(next1, next2);
 		if (ret != 0)
 			return ret;
@@ -304,8 +300,6 @@ int nexthop_cmp_basic(const struct nexthop *nh1,
 	switch (nh1->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV6:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		ret = nexthop_g_addr_cmp(nh1->type, &nh1->gate, &nh2->gate);
 		if (ret != 0)
 			return ret;
@@ -705,14 +699,12 @@ const char *nexthop2str(const struct nexthop *nexthop, char *str, int size)
 		break;
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		snprintfrr(str, size, "%pI4 if %u", &nexthop->gate.ipv4,
+	snprintfrr(str, size, "%pI4 if %u", &nexthop->gate.ipv4,
 			   nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		snprintfrr(str, size, "%pI6 if %u", &nexthop->gate.ipv6,
+	snprintfrr(str, size, "%pI6 if %u", &nexthop->gate.ipv6,
 			   nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
@@ -940,12 +932,6 @@ void nexthop_copy_no_context(struct nexthop *copy,
 	copy->my_discriminator = nexthop->my_discriminator;
 	copy->rparent = rparent;
 
-	/* Strip SEGMENTLIST types to plain IP+IFINDEX */
-	if (copy->type == NEXTHOP_TYPE_IPV4_SEGMENTLIST)
-		copy->type = NEXTHOP_TYPE_IPV4_IFINDEX;
-	else if (copy->type == NEXTHOP_TYPE_IPV6_SEGMENTLIST)
-		copy->type = NEXTHOP_TYPE_IPV6_IFINDEX;
-
 	if (CHECK_FLAG(copy->flags, NEXTHOP_FLAG_RECURSIVE))
 		copy_nexthops_nocontext(&copy->resolved, nexthop->resolved,
 					copy);
@@ -1044,20 +1030,12 @@ ssize_t printfrr_nhs(struct fbuf *buf, const struct nexthop *nexthop)
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
 		ret += bprintfrr(buf, "%pI4 if %u", &nexthop->gate.ipv4,
-				 nexthop->ifindex);
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		ret += bprintfrr(buf, "%pI4 color %u", &nexthop->gate.ipv4,
-				 nexthop->srte_color);
+					nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 		ret += bprintfrr(buf, "%pI6 if %u", &nexthop->gate.ipv6,
-				 nexthop->ifindex);
-		break;
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		ret += bprintfrr(buf, "%pI6 color %u", &nexthop->gate.ipv6,
-				 nexthop->srte_color);
+					nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		ret += bputs(buf, "blackhole");
@@ -1114,14 +1092,12 @@ static ssize_t printfrr_nh(struct fbuf *buf, struct printfrr_eargs *ea,
 		switch (nexthop->type) {
 		case NEXTHOP_TYPE_IPV4:
 		case NEXTHOP_TYPE_IPV4_IFINDEX:
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 			ret += bprintfrr(buf, "%s%pI4", v_via,
 					 &nexthop->gate.ipv4);
 			do_ifi = true;
 			break;
 		case NEXTHOP_TYPE_IPV6:
 		case NEXTHOP_TYPE_IPV6_IFINDEX:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			ret += bprintfrr(buf, "%s%pI6", v_via,
 					 &nexthop->gate.ipv6);
 			do_ifi = true;
@@ -1169,13 +1145,11 @@ static ssize_t printfrr_nh(struct fbuf *buf, struct printfrr_eargs *ea,
 			switch (nexthop->type) {
 			case NEXTHOP_TYPE_IPV4:
 			case NEXTHOP_TYPE_IPV4_IFINDEX:
-			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 				ret += bprintfrr(buf, "%pI4",
 						 &nexthop->gate.ipv4);
 				break;
 			case NEXTHOP_TYPE_IPV6:
 			case NEXTHOP_TYPE_IPV6_IFINDEX:
-			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 				ret += bprintfrr(buf, "%pI6",
 						 &nexthop->gate.ipv6);
 				break;
@@ -1198,8 +1172,6 @@ static ssize_t printfrr_nh(struct fbuf *buf, struct printfrr_eargs *ea,
 			case NEXTHOP_TYPE_IPV4_IFINDEX:
 			case NEXTHOP_TYPE_IPV6:
 			case NEXTHOP_TYPE_IPV6_IFINDEX:
-			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 				if (nexthop->ifindex)
 					ret += bprintfrr(
 						buf, "%s",
@@ -1249,7 +1221,6 @@ void nexthop_json_helper(json_object *json_nexthop,
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		json_object_string_addf(json_nexthop, "ip", "%pI4",
 					&nexthop->gate.ipv4);
 		json_object_string_add(json_nexthop, "afi", "ipv4");
@@ -1264,7 +1235,6 @@ void nexthop_json_helper(json_object *json_nexthop,
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		json_object_string_addf(json_nexthop, "ip", "%pI6",
 					&nexthop->gate.ipv6);
 		json_object_string_add(json_nexthop, "afi", "ipv6");
@@ -1345,7 +1315,6 @@ void nexthop_json_helper(json_object *json_nexthop,
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
 		if (nexthop->rmap_src.ipv4.s_addr)
 			json_object_string_addf(json_nexthop, "rmapSource",
 						"%pI4", &nexthop->rmap_src.ipv4);
@@ -1355,7 +1324,6 @@ void nexthop_json_helper(json_object *json_nexthop,
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		/* Allow for 5549 ipv4 prefix with ipv6 nexthop */
 		if (rn_family == AF_INET && nexthop->rmap_src.ipv4.s_addr)
 			json_object_string_addf(json_nexthop, "rmapSource",
@@ -1502,8 +1470,7 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 			break;
 		}
 		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
+	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
 	}
 
@@ -1542,8 +1509,6 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 

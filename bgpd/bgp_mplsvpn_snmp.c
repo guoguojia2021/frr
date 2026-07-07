@@ -1629,9 +1629,6 @@ static uint8_t *mplsL3vpnRteTable(struct variable *v, oid name[],
 						MPLSL3VPNVRFRTECIDRTYPEBLACKHOLE);
 				}
 				break;
-			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-				break;
 			}
 		} else
 			return SNMP_INTEGER(MPLSL3VPNVRFRTECIDRTYPEOTHER);

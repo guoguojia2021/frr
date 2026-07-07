@@ -1938,10 +1938,6 @@ static ssize_t netlink_pic_context_msg_encode(uint16_t cmd,
 			case NEXTHOP_TYPE_IFINDEX:
 				/* Don't need anymore info for this */
 				break;
-			case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-			case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-				/* alibgp does not push these via the PIC encode path. */
-				break;
 			}
 
 			if (!nh->ifindex) {

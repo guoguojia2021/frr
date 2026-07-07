@@ -1055,8 +1055,6 @@ static int zapi_nexthop_cmp_no_labels(const struct zapi_nexthop *next1,
 	switch (next1->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV6:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		ret = nexthop_g_addr_cmp(next1->type, &next1->gate,
 					 &next2->gate);
 		if (ret != 0)
@@ -1193,13 +1191,6 @@ int zapi_nexthop_encode(struct stream *s, const struct zapi_nexthop *api_nh,
 		stream_write(s, (uint8_t *)&api_nh->gate.ipv6,
 			     16);
 		stream_putl(s, api_nh->ifindex);
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		stream_put_in_addr(s, &api_nh->gate.ipv4);
-		break;
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		stream_write(s, (uint8_t *)&api_nh->gate.ipv6,
-			     16);
 		break;
 	}
 
@@ -1577,9 +1568,6 @@ int zapi_nexthop_decode(struct stream *s, struct zapi_nexthop *api_nh,
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 		STREAM_GET(&api_nh->gate.ipv6, s, 16);
 		STREAM_GETL(s, api_nh->ifindex);
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 
@@ -2390,11 +2378,6 @@ struct nexthop *nexthop_from_zapi_nexthop(const struct zapi_nexthop *znh)
 	case NEXTHOP_TYPE_IFINDEX:
 		/* nothing, ifindex is always copied */
 		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		// hcjxxx srv6 todo
-		break;
-		
 	}
 
 	n->srte_color = znh->srte_color;
@@ -2534,10 +2517,6 @@ const char *zapi_nexthop2str(const struct zapi_nexthop *znh, char *buf,
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		snprintf(buf, bufsize, "blackhole");
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		// hcjxxx srv6 todo
 		break;
 	default:
 		snprintf(buf, bufsize, "unknown");

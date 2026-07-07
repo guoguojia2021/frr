@@ -388,9 +388,7 @@ struct yang_data *ripd_instance_state_routes_route_next_hop_get_elem(
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		return NULL;
+		break;
 	}
 
 	assert(!"Reached end of function where we do not expect to reach");
@@ -416,9 +414,7 @@ struct yang_data *ripd_instance_state_routes_route_interface_get_elem(
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		return NULL;
+		break;
 	}
 
 	assert(!"Reached end of function where we do not expect to reach");

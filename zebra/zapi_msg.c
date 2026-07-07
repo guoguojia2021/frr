@@ -137,9 +137,6 @@ static int zserv_encode_nexthop(struct stream *s, struct nexthop *nexthop)
 	case NEXTHOP_TYPE_BLACKHOLE:
 		/* do nothing */
 		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
-		break;
 	}
 	return 1;
 }
@@ -593,9 +590,6 @@ int zsend_redistribute_route(int cmd, struct zserv *client, const struct route_n
 		case NEXTHOP_TYPE_IPV6_IFINDEX:
 			api_nh->gate.ipv6 = nexthop->gate.ipv6;
 			api_nh->ifindex = nexthop->ifindex;
-			break;
-		case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-		case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 			break;
 		}
 		count++;
@@ -1778,9 +1772,6 @@ static struct nexthop *nexthop_from_zapi(const struct zapi_nexthop *api_nh,
 
 		nexthop =
 			nexthop_from_blackhole(api_nh->bh_type, api_nh->vrf_id);
-		break;
-	case NEXTHOP_TYPE_IPV4_SEGMENTLIST:
-	case NEXTHOP_TYPE_IPV6_SEGMENTLIST:
 		break;
 	}
 
