@@ -2,4 +2,5 @@
 if [ $(uname -a | grep -ci Ubuntu) -ge 1 ]; then
     sudo modprobe mpls-router mpls-iptunnel vrf
 fi
+sysctl -w vm.mmap_rnd_bits=28
 while true ; do sleep 365d ; done

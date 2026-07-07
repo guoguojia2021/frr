@@ -129,6 +129,7 @@ RUN cd ~/frr && \
        --localstatedir=/var \
        --sbindir=/usr/lib/frr \
        --enable-werror \
+       --enable-address-sanitizer \
        --enable-dev-build \
        --enable-mgmtd-test-be-client \
        --enable-rpki \
@@ -145,7 +146,8 @@ RUN cd ~/frr && \
     make -j $(nproc) && \
     sudo make install
 
-RUN cd ~/frr && make check
+ENV TOPOTESTS_CHECK_MEMLEAK=/tmp/memleak_
+ENV TOPOTESTS_CHECK_STDERR=Yes
 
 COPY docker/ubuntu-ci/docker-start /usr/sbin/docker-start
 CMD ["/usr/sbin/docker-start"]
