@@ -34,7 +34,7 @@ sys.path.append(os.path.join(CWD, "../"))
 from lib import topotest
 from lib.topogen import Topogen, TopoRouter, get_topogen
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.skip(reason="AIGP feature not yet merged in alibgp 10.3 upgrade")]
+pytestmark = [pytest.mark.bgpd]
 
 
 def build_topo(tgen):

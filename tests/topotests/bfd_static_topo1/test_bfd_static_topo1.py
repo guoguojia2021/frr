@@ -44,7 +44,6 @@ from lib.topolog import logger
 pytestmark = [
     pytest.mark.bfdd,
     pytest.mark.staticd,
-    pytest.mark.skip(reason="Waiting for bfd_session_destroy notify fix - feature bug under debugging"),
 ]
 
 
