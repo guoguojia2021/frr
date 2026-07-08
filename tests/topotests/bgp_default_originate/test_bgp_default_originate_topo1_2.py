@@ -57,7 +57,7 @@ from lib.common_config import (
 )
 
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.staticd, pytest.mark.skip(reason="Skip temporarily or it would fail and block for ever")]
+pytestmark = [pytest.mark.bgpd, pytest.mark.staticd]
 
 # Save the Current Working Directory to find configuration files.
 CWD = os.path.dirname(os.path.realpath(__file__))
@@ -286,13 +286,13 @@ def setup_module(mod):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv4"].split("/")[0]
     ipv6_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv6"].split("/")[0]
-    DEFAULT_ROUTE_NXT_HOP_R1 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    DEFAULT_ROUTE_NXT_HOP_R1 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
     interface = topo["routers"]["r3"]["links"]["r2"]["interface"]
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r3", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv4"].split("/")[0]
     ipv6_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv6"].split("/")[0]
-    DEFAULT_ROUTE_NXT_HOP_R3 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    DEFAULT_ROUTE_NXT_HOP_R3 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
     logger.info("Running setup_module() done")
 
@@ -1818,7 +1818,8 @@ def test_verify_default_originate_after_removing_default_originate_p1(request):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv4"].split("/")[0]
     DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
-    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    ipv6_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv6"].split("/")[0]
+    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
     result = verify_rib_default_route(
         tgen,
@@ -1875,7 +1876,8 @@ def test_verify_default_originate_after_removing_default_originate_p1(request):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r3", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv4"].split("/")[0]
     DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
-    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    ipv6_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv6"].split("/")[0]
+    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
     result = verify_fib_default_route(
         tgen,
         topo,
@@ -1987,7 +1989,8 @@ def test_verify_default_originate_after_removing_default_originate_p1(request):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv4"].split("/")[0]
     DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
-    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    ipv6_nxt_hop = topo["routers"]["r1"]["links"]["r2"]["ipv6"].split("/")[0]
+    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
     result = verify_fib_default_route(
         tgen,
         topo,
@@ -2023,7 +2026,8 @@ def test_verify_default_originate_after_removing_default_originate_p1(request):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r3", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv4"].split("/")[0]
     DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
-    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    ipv6_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv6"].split("/")[0]
+    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
     result = verify_fib_default_route(
         tgen,
         topo,
@@ -2133,7 +2137,8 @@ def test_verify_default_originate_after_removing_default_originate_p1(request):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r3", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv4"].split("/")[0]
     DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
-    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    ipv6_nxt_hop = topo["routers"]["r3"]["links"]["r2"]["ipv6"].split("/")[0]
+    DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
     result = verify_fib_default_route(
         tgen,
         topo,

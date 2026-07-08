@@ -90,7 +90,7 @@ ipv6_uptime_dict = {
 DEFAULT_ROUTES = {"ipv4": "0.0.0.0/0", "ipv6": "0::0/0"}
 NEXT_HOP_IP = {"ipv4": "Null0", "ipv6": "Null0"}
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.skip(reason="Skip temporarily or it would fail and block for ever")]
+pytestmark = [pytest.mark.bgpd]
 
 
 def setup_module(mod):
@@ -135,13 +135,13 @@ def setup_module(mod):
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r1"]["links"]["r2-link1"]["ipv4"].split("/")[0]
     ipv6_nxt_hop = topo["routers"]["r1"]["links"]["r2-link1"]["ipv6"].split("/")[0]
-    DEFAULT_ROUTE_NXT_HOP_LINK1 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    DEFAULT_ROUTE_NXT_HOP_LINK1 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
     interface = topo["routers"]["r1"]["links"]["r2-link2"]["interface"]
     ipv6_link_local = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
     ipv4_nxt_hop = topo["routers"]["r1"]["links"]["r2-link2"]["ipv4"].split("/")[0]
     ipv6_nxt_hop = topo["routers"]["r1"]["links"]["r2-link2"]["ipv6"].split("/")[0]
-    DEFAULT_ROUTE_NXT_HOP_LINK2 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local}
+    DEFAULT_ROUTE_NXT_HOP_LINK2 = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
     logger.info("Running setup_module() done")
 
 
@@ -1540,8 +1540,8 @@ def test_verify_default_originate_with_2way_ecmp_p2(request):
         r2_link = "r2-link" + str(index)
         ipv4_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv4"].split("/")[0]
         interface = topo["routers"]["r1"]["links"][r2_link]["interface"]
-        ipv6_link_local_nxt_hop = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
-        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local_nxt_hop}
+        ipv6_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv6"].split("/")[0]
+        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
         result = verify_rib_default_route(
             tgen,
@@ -1599,8 +1599,8 @@ def test_verify_default_originate_with_2way_ecmp_p2(request):
         r2_link = "r2-link" + str(index)
         ipv4_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv4"].split("/")[0]
         interface = topo["routers"]["r1"]["links"][r2_link]["interface"]
-        ipv6_link_local_nxt_hop = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
-        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local_nxt_hop}
+        ipv6_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv6"].split("/")[0]
+        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
         if index == 1:
             result = verify_rib_default_route(
                 tgen,
@@ -1650,8 +1650,8 @@ def test_verify_default_originate_with_2way_ecmp_p2(request):
         r2_link = "r2-link" + str(index)
         ipv4_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv4"].split("/")[0]
         interface = topo["routers"]["r1"]["links"][r2_link]["interface"]
-        ipv6_link_local_nxt_hop = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
-        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local_nxt_hop}
+        ipv6_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv6"].split("/")[0]
+        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
         if index == 1:
             result = verify_rib_default_route(
                 tgen,
@@ -1782,8 +1782,8 @@ def test_verify_default_originate_with_2way_ecmp_p2(request):
         r2_link = "r2-link" + str(index)
         ipv4_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv4"].split("/")[0]
         interface = topo["routers"]["r1"]["links"][r2_link]["interface"]
-        ipv6_link_local_nxt_hop = get_frr_ipv6_linklocal(tgen, "r1", intf=interface)
-        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_link_local_nxt_hop}
+        ipv6_nxt_hop = topo["routers"]["r1"]["links"][r2_link]["ipv6"].split("/")[0]
+        DEFAULT_ROUTE_NXT_HOP = {"ipv4": ipv4_nxt_hop, "ipv6": ipv6_nxt_hop}
 
         result = verify_rib_default_route(
             tgen,
