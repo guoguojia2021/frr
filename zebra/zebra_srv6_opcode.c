@@ -270,7 +270,7 @@ zebra_srv6_opcode_get_sm_sid_for_request(const char *locator_name,
 
 static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 {
-	struct prefix_ipv6 p = {};
+	struct prefix p = {};
 	struct route_entry *re;
 	struct nexthop nexthop = {};
 	struct nexthop_group ng = {};
@@ -286,7 +286,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 
 	p.family = AF_INET6;
 	p.prefixlen = osid->prefixlen;
-	p.prefix = osid->value;
+	p.u.prefix6 = osid->value;
 
 	switch (osid->ctx.behavior) {
 	case ZEBRA_SEG6_LOCAL_ACTION_END:
@@ -366,7 +366,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		return -1;
 	}
 
-	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, (struct prefix *)&p,
+	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p,
 				NULL, re, &ng, false);
 
 	nexthop_del_srv6_seg6local(&nexthop);
@@ -380,7 +380,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 
 static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 {
-	struct prefix_ipv6 p = {};
+	struct prefix p = {};
 	struct zebra_vrf *zvrf;
 
 	if (!osid->installed)
@@ -392,11 +392,11 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 
 	p.family = AF_INET6;
 	p.prefixlen = osid->prefixlen;
-	p.prefix = osid->value;
+	p.u.prefix6 = osid->value;
 
 	rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
 		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE,
-		   (const struct prefix *)&p, NULL, NULL, 0,
+		   &p, NULL, NULL, 0,
 		   zvrf->table_id, 0, 0, false);
 
 	osid->installed = false;
