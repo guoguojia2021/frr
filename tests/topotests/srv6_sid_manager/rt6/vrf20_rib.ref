@@ -46,7 +46,7 @@
           "fib": true,
           "afi": "ipv6",
           "interfaceName": "eth-rt5",
-          "vrf": "default",
+          "vrf": "Default",
           "active": true,
           "weight": 1,
           "seg6": {
