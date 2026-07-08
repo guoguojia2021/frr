@@ -1627,17 +1627,6 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 					 table->afi, table->safi, &nhg_id,
 					 &metric, &tag, &allow_recursion);
 
-	/* SRv6 routes must not be recursively resolved by zebra so PIC
-	 * NHEs can be created for prefix-independent convergence.
-	 */
-	for (unsigned int i = 0; i < valid_nh_count; i++) {
-		if (CHECK_FLAG(api.nexthops[i].flags,
-			       ZAPI_NEXTHOP_FLAG_SEG6)) {
-			allow_recursion = false;
-			break;
-		}
-	}
-
 	if (CHECK_FLAG(bm->flags, BM_FLAG_SEND_EXTRA_DATA_TO_ZEBRA)) {
 		struct bgp_zebra_opaque bzo = {};
 		const char *reason =
