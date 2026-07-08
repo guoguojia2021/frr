@@ -363,9 +363,7 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 			return 0;
 		}
 
-		if (pi->attr->srte_color)
-			srte_color = pi->attr->srte_color;
-		else if (pi->attr->ecommunity)
+		if (pi->attr->ecommunity)
 			ecommunity_select_color_ex(pi->attr->ecommunity,
 						   &srte_color,
 						   &srte_color_flag,
@@ -1231,6 +1229,10 @@ static int make_prefix(int afi, struct bgp_path_info *pi, struct prefix *p)
 		break;
 	case AFI_IP6:
 		p->family = AF_INET6;
+		/*
+		 * Disabled: dev-sonic8.2.2 uses nexthop (not SID) to create BNC
+		 * for SRv6 L3VPN routes. color+nexthop is the correct key.
+		 *
 		if (pi->attr->srv6_l3vpn) {
 			p->prefixlen = IPV6_MAX_BITLEN;
 			if (pi->attr->srv6_l3vpn->transposition_len != 0 &&
@@ -1242,7 +1244,9 @@ static int make_prefix(int afi, struct bgp_path_info *pi, struct prefix *p)
 					      pi->attr->srv6_l3vpn->transposition_len);
 			} else
 				IPV6_ADDR_COPY(&(p->u.prefix6), &(pi->attr->srv6_l3vpn->sid));
-		} else if (is_bgp_static) {
+		} else
+		*/
+		if (is_bgp_static) {
 			p->u.prefix6 = p_orig->u.prefix6;
 			p->prefixlen = p_orig->prefixlen;
 		} else {

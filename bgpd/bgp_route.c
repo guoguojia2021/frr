@@ -12187,6 +12187,160 @@ void route_vty_out_detail(struct vty *vty, struct bgp *bgp, struct bgp_dest *bn,
 	if (!json_paths)
 		vty_out(vty, "\n");
 
+	/* Display relay/iterated nexthop info (SRv6 SR-TE tunnel) */
+	if (path->nexthop) {
+		struct nexthop *nhop;
+		struct bgp_nexthop_cache *bnc = path->nexthop;
+
+		if (!json_paths) {
+			vty_out(vty, "      Relay-Nexthop(ip):");
+			for (nhop = bnc->nexthop; nhop; nhop = nhop->next) {
+				switch (nhop->type) {
+				case NEXTHOP_TYPE_IPV6:
+					vty_out(vty, " gate %pI6, ",
+						&nhop->gate.ipv6);
+					break;
+				case NEXTHOP_TYPE_IPV6_IFINDEX:
+					vty_out(vty, " gate %pI6, if %s, ",
+						&nhop->gate.ipv6,
+						ifindex2ifname(nhop->ifindex,
+							       bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_IPV4:
+					vty_out(vty, " gate %pI4, ",
+						&nhop->gate.ipv4);
+					break;
+				case NEXTHOP_TYPE_IPV4_IFINDEX:
+					vty_out(vty, " gate %pI4, if %s, ",
+						&nhop->gate.ipv4,
+						ifindex2ifname(nhop->ifindex,
+							       bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_IFINDEX:
+					vty_out(vty, " if %s, ",
+						ifindex2ifname(nhop->ifindex,
+							       bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_BLACKHOLE:
+					vty_out(vty, " blackhole, ");
+					break;
+				default:
+					vty_out(vty, " invalid nexthop type %u\n",
+						nhop->type);
+				}
+			}
+			vty_out(vty, "\n");
+
+			if (CHECK_FLAG(bnc->flags,
+				       BGP_NEXTHOP_SRV6TE_VALID)) {
+				vty_out(vty,
+					"      Relay-Nexthop(tunnel):");
+				vty_out(vty,
+					" srv6-tunnel:%s|%u(endpoint|color), ",
+					inet_ntop(bnc->prefix.family,
+						  &bnc->prefix.u.prefix,
+						  buf, sizeof(buf)),
+					bnc->srte_color);
+				vty_out(vty, "\n");
+			}
+
+			if (CHECK_FLAG(bnc->flags,
+				       BGP_NEXTHOP_SRV6_BACKUPTE_VALID)) {
+				vty_out(vty,
+					"      Relay-Nexthop(backup-tunnel):");
+				vty_out(vty,
+					" srv6-tunnel:%s|%u(endpoint|color), ",
+					inet_ntop(bnc->prefix.family,
+						  &bnc->prefix.u.prefix,
+						  buf, sizeof(buf)),
+					bnc->srte_backup_color);
+				vty_out(vty, "\n");
+			}
+		} else {
+			for (nhop = bnc->nexthop; nhop;
+			     nhop = nhop->next) {
+				switch (nhop->type) {
+				case NEXTHOP_TYPE_IPV6:
+					json_object_string_addf(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"gate %pI6",
+						&nhop->gate.ipv6);
+					break;
+				case NEXTHOP_TYPE_IPV6_IFINDEX:
+					json_object_string_addf(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"gate %pI6, if %s",
+						&nhop->gate.ipv6,
+						ifindex2ifname(
+							nhop->ifindex,
+							bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_IPV4:
+					json_object_string_addf(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"gate %pI4",
+						&nhop->gate.ipv4);
+					break;
+				case NEXTHOP_TYPE_IPV4_IFINDEX:
+					json_object_string_addf(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"gate %pI4, if %s",
+						&nhop->gate.ipv4,
+						ifindex2ifname(
+							nhop->ifindex,
+							bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_IFINDEX:
+					json_object_string_addf(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"if %s",
+						ifindex2ifname(
+							nhop->ifindex,
+							bgp->vrf_id));
+					break;
+				case NEXTHOP_TYPE_BLACKHOLE:
+					json_object_string_add(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"blackhole");
+					break;
+				default:
+					json_object_string_add(
+						json_path,
+						"Relay-Nexthop(ip)",
+						"invalid nexthop type");
+				}
+			}
+
+			if (CHECK_FLAG(bnc->flags,
+				       BGP_NEXTHOP_SRV6TE_VALID))
+				json_object_string_addf(
+					json_path,
+					"Relay-Nexthop(tunnel)",
+					"srv6-tunnel:%s|%u(endpoint|color)",
+					inet_ntop(bnc->prefix.family,
+						  &bnc->prefix.u.prefix,
+						  buf, sizeof(buf)),
+					bnc->srte_color);
+
+			if (CHECK_FLAG(bnc->flags,
+				       BGP_NEXTHOP_SRV6_BACKUPTE_VALID))
+				json_object_string_addf(
+					json_path,
+					"Relay-Nexthop(backup-tunnel)",
+					"srv6-tunnel:%s|%u(endpoint|color)",
+					inet_ntop(bnc->prefix.family,
+						  &bnc->prefix.u.prefix,
+						  buf, sizeof(buf)),
+					bnc->srte_backup_color);
+		}
+	}
+
 	/* display the link-local nexthop */
 	if (attr->mp_nexthop_len == BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL) {
 		if (json_paths) {

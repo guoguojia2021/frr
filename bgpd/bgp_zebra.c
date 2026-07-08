@@ -1351,6 +1351,15 @@ static void bgp_zebra_announce_parse_nexthop(
 		}
 
 		if (bgp_debug_zebra(&api->prefix)) {
+			zlog_debug("%s: p=%pFX, nh_srte_color=%u nh_flags=0x%x "
+				   "SRTE_VALID=%d BACKUPTE=%d attr_color=%u ecom_color=%u",
+				   __func__, p, api_nh->srte_color, api_nh->flags,
+				   mpinfo->nexthop ?
+				   !!CHECK_FLAG(mpinfo->nexthop->flags, BGP_NEXTHOP_SRV6TE_VALID) : 0,
+				   mpinfo->nexthop ?
+				   !!CHECK_FLAG(mpinfo->nexthop->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID) : 0,
+				   info->attr->srte_color,
+				   bgp_attr_get_color(info->attr));
 			if (BGP_PATH_INFO_NUM_LABELS(mpinfo)) {
 				zlog_debug("%s: p=%pFX, bgp_is_valid_label: %d",
 					   __func__, p,
@@ -1500,7 +1509,7 @@ static void bgp_debug_zebra_nh(struct zapi_route *api)
 	char eth_buf[ETHER_ADDR_STRLEN + 7] = { '\0' };
 	char buf1[ETHER_ADDR_STRLEN];
 	char label_buf[20];
-	char sid_buf[20];
+	char sid_buf[INET6_ADDRSTRLEN];
 	char segs_buf[256];
 	struct zapi_nexthop *api_nh;
 	int count;
@@ -1614,8 +1623,15 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 		api.tableid = info->attr->rmap_table_id;
 	}
 
-	if (info->attr->srte_color)
-		SET_FLAG(api.message, ZAPI_MESSAGE_SRTE);
+	/* Disabled: dev-sonic8.2.2 does not set ZAPI_MESSAGE_SRTE flag here.
+	 * The color is carried per-nexthop via ZAPI_NEXTHOP_FLAG_SRTE, not
+	 * as a message-level flag. Setting ZAPI_MESSAGE_SRTE causes zebra
+	 * to expect a color field in the message that is not serialized,
+	 * resulting in route install failures (msg flags mismatch).
+	 *
+	 * if (CHECK_FLAG(info->attr->flag, ATTR_FLAG_BIT(BGP_ATTR_SRTE_COLOR)))
+	 *     SET_FLAG(api.message, ZAPI_MESSAGE_SRTE);
+	 */
 
 	/* Metric is currently based on the best-path only */
 	metric = info->attr->med;
@@ -1683,9 +1699,12 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 
 	if (bgp_debug_zebra(p)) {
 		zlog_debug("Tx route add %s (table id %u) %pFX metric %u tag %" ROUTE_TAG_PRI
-			   " count %d nhg %d",
+			   " count %d nhg %d msg_flags=0x%x SRTE=%d color=%u",
 			   bgp->name_pretty, api.tableid, &api.prefix,
-			   api.metric, api.tag, api.nexthop_num, nhg_id);
+			   api.metric, api.tag, api.nexthop_num, nhg_id,
+			   api.message,
+			   !!CHECK_FLAG(api.message, ZAPI_MESSAGE_SRTE),
+			   bgp_attr_get_color(info->attr));
 		bgp_debug_zebra_nh(&api);
 
 		zlog_debug("%s: %pFX: announcing to zebra (recursion %sset)",
