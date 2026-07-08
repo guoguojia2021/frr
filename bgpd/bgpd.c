@@ -9589,6 +9589,7 @@ void bgp_terminate(void)
 				    bgp_hash_irt_free);
 	}
 	bitmap_free(bm->bitmap_leakvrf);
+	bm->bitmap_leakvrf = NULL;
 
 	bgp_mac_finish();
 }

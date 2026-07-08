@@ -2947,6 +2947,9 @@ void vpn_leak_to_vrf_withdraw(struct bgp_path_info *path_vpn)
 	if (!ecom_route_target)
 		return;
 
+	if (!bm->bitmap_leakvrf)
+		return;
+
 	memset(bm->bitmap_leakvrf, 0,
 	       ROUND_UP(BGP_VRF_RANGE, BITMAP_ULONG_BITS) / 8);
 
