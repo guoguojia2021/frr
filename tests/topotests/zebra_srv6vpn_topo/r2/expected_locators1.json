@@ -3,7 +3,7 @@
     {
       "name":"aaa",
       "prefix":"1234::\/48",
-      "functionBitsLength":32,
+      "functionBitsLength":16,
       "statusUp":true,
       "chunks":[
       ]

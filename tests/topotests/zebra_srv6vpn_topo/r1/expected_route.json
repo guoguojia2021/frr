@@ -1,8 +1,8 @@
 {
-    "1234::100:0\/104":[
+    "1234:0:0:100::\/64":[
       {
-        "prefix":"1234::100:0\/104",
-        "prefixLen":104,
+        "prefix":"1234:0:0:100::\/64",
+        "prefixLen":64,
         "protocol":"static",
         "vrfName":"Default",
         "selected":true,
@@ -18,14 +18,14 @@
         ]
       }
     ],
-    "1234::200:0\/104":[
+    "1234:0:0:200::\/64":[
       {
-        "prefix":"1234::200:0\/104",
-        "prefixLen":104,
+        "prefix":"1234:0:0:200::\/64",
+        "prefixLen":64,
         "protocol":"static",
         "vrfName":"Default",
         "selected":true,
-        "failed":true,
+        "installed":true,
         "nexthops":[
           {
             "interfaceName":"Vrf2",

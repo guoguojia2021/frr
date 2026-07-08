@@ -2,8 +2,8 @@
   "locators":[
     {
       "name":"aaa",
-      "prefix":"1234::\/64",
-      "functionBitsLength":40,
+      "prefix":"1234::\/48",
+      "functionBitsLength":16,
       "statusUp":true,
       "chunks":[
       ]
