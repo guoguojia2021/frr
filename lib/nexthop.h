@@ -120,6 +120,9 @@ struct nexthop {
 #define NEXTHOP_FLAG_LINKDOWN   (1 << 9) /* is not removed on link down */
 #define NEXTHOP_FLAG_IS_BACKUP    (1 << 10)
 #define NEXTHOP_FLAG_SRV6_TUNNEL  (1 << 11)
+#define NEXTHOP_FLAG_COLOR_ONLY   (1 << 12)
+#define NEXTHOP_FLAG_IS_HIDDEN    (1 << 13)
+#define NEXTHOP_FLAG_SRV6_BSID    (1 << 14) /* SRv6 Binding SID nexthop */
 	/* which flags are part of nexthop_hash().  Should probably be split
 	 * off into a separate field...
 	 */
@@ -167,9 +170,11 @@ struct nexthop {
 
 	/* SR-TE color used for matching SR-TE policies */
 	uint32_t srte_color;
+	uint8_t srte_color_flag;
 
 	/* SRv6 information */
 	struct nexthop_srv6 *nh_srv6;
+	struct in6_addr seg6_src;
 
 	// for compile
 	uint32_t my_discriminator;
@@ -221,7 +226,7 @@ void nexthop_add_srv6_seg6local(struct nexthop *nexthop, uint32_t action,
 				const struct seg6local_context *ctx);
 void nexthop_del_srv6_seg6local(struct nexthop *nexthop);
 void nexthop_add_srv6_seg6(struct nexthop *nexthop, const struct in6_addr *seg,
-			   int num_segs);
+			   int num_segs, const struct in6_addr *seg6_src);
 void nexthop_del_srv6_seg6(struct nexthop *nexthop);
 
 /*
@@ -240,6 +245,11 @@ struct nexthop *nexthop_from_ipv6_ifindex(const struct in6_addr *ipv6,
 					  ifindex_t ifindex, vrf_id_t vrf_id);
 struct nexthop *nexthop_from_blackhole(enum blackhole_type bh_type,
 				       vrf_id_t nh_vrf_id);
+
+struct nexthop *nexthop_from_ipv4_segment_list(const struct in_addr *ipv4,
+					       vrf_id_t vrf_id);
+struct nexthop *nexthop_from_ipv6_segment_list(const struct in6_addr *ipv6,
+					       vrf_id_t vrf_id);
 
 /*
  * Hash a nexthop. Suitable for use with hash tables.
@@ -272,6 +282,7 @@ extern bool nexthop_labels_match(const struct nexthop *nh1,
 extern const char *nexthop2str(const struct nexthop *nexthop,
 			       char *str, int size);
 extern struct nexthop *nexthop_next(const struct nexthop *nexthop);
+extern struct nexthop *nexthop_next_no_upward(const struct nexthop *nexthop);
 extern struct nexthop *nexthop_next_resolution(const struct nexthop *nexthop,
 					       bool nexthop_resolution);
 extern struct nexthop *
@@ -290,12 +301,22 @@ extern struct nexthop *nexthop_dup(const struct nexthop *nexthop,
 /* Duplicates a nexthop and returns the newly allocated nexthop */
 extern struct nexthop *nexthop_dup_no_recurse(const struct nexthop *nexthop,
 					      struct nexthop *rparent);
-/* Copies nexthop without SRv6/MPLS encapsulation context (for PIC NHE) */
+/*
+ * Copies nexthop without SRv6/MPLS encapsulation context (for PIC NHE).
+ * Does not recurse into resolved nexthops; use the recursive variants
+ * below when the resolved chain must also be copied.
+ */
 extern void nexthop_copy_no_context(struct nexthop *copy,
 				    const struct nexthop *nexthop,
 				    struct nexthop *rparent);
 extern struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
 					      struct nexthop *rparent);
+extern void nexthop_copy_recursive_no_context(struct nexthop *copy,
+					    const struct nexthop *nexthop,
+					    struct nexthop *rparent);
+extern struct nexthop *nexthop_dup_recursive_no_context(
+					    const struct nexthop *nexthop,
+					    struct nexthop *rparent);
 
 /* Is this nexthop a blackhole? */
 extern bool nexthop_is_blackhole(const struct nexthop *nh);

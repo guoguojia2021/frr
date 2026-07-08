@@ -2057,7 +2057,8 @@ static struct nexthop *nexthop_set_resolved(afi_t afi,
 			nexthop_add_srv6_seg6(resolved_hop,
 					      &nexthop->nh_srv6->seg6_segs->seg[0],
 					      nexthop->nh_srv6->seg6_segs
-						      ->num_segs);
+						      ->num_segs,
+					      &nexthop->seg6_src);
 	}
 
 	resolved_hop->rparent = nexthop;

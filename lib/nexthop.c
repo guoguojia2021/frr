@@ -197,7 +197,17 @@ static int _nexthop_cmp_no_labels(const struct nexthop *next1,
 	if (next1->srte_color > next2->srte_color)
 		return 1;
 
+	if (next1->srte_color_flag < next2->srte_color_flag)
+		return -1;
+	if (next1->srte_color_flag > next2->srte_color_flag)
+		return 1;
+
 	ret = _nexthop_source_cmp(next1, next2);
+	if (ret != 0)
+		goto done;
+
+	ret = strncmp(next1->sidlist_name,
+		      next2->sidlist_name, sizeof(next1->sidlist_name));
 	if (ret != 0)
 		goto done;
 
@@ -549,6 +559,32 @@ struct nexthop *nexthop_from_blackhole(enum blackhole_type bh_type,
 	return nexthop;
 }
 
+struct nexthop *nexthop_from_ipv4_segment_list(const struct in_addr *ipv4,
+					       vrf_id_t vrf_id)
+{
+	struct nexthop *nexthop;
+
+	nexthop = nexthop_new();
+	nexthop->vrf_id = vrf_id;
+	nexthop->type = NEXTHOP_TYPE_IPV4;
+	nexthop->gate.ipv4 = *ipv4;
+	SET_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL);
+	return nexthop;
+}
+
+struct nexthop *nexthop_from_ipv6_segment_list(const struct in6_addr *ipv6,
+					       vrf_id_t vrf_id)
+{
+	struct nexthop *nexthop;
+
+	nexthop = nexthop_new();
+	nexthop->vrf_id = vrf_id;
+	nexthop->type = NEXTHOP_TYPE_IPV6;
+	nexthop->gate.ipv6 = *ipv6;
+	SET_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL);
+	return nexthop;
+}
+
 /* Update nexthop with label information. */
 void nexthop_add_labels(struct nexthop *nexthop, enum lsp_types_t ltype,
 			uint8_t num_labels, const mpls_label_t *labels)
@@ -647,7 +683,7 @@ void nexthop_del_srv6_seg6local(struct nexthop *nexthop)
 }
 
 void nexthop_add_srv6_seg6(struct nexthop *nexthop, const struct in6_addr *segs,
-			   int num_segs)
+			   int num_segs, const struct in6_addr *seg6_src)
 {
 	int i;
 
@@ -674,6 +710,9 @@ void nexthop_add_srv6_seg6(struct nexthop *nexthop, const struct in6_addr *segs,
 	for (i = 0; i < num_segs; i++)
 		memcpy(&nexthop->nh_srv6->seg6_segs->seg[i], &segs[i],
 		       sizeof(struct in6_addr));
+
+	if (seg6_src)
+		memcpy(&nexthop->seg6_src, seg6_src, sizeof(struct in6_addr));
 }
 
 void nexthop_del_srv6_seg6(struct nexthop *nexthop)
@@ -741,6 +780,17 @@ struct nexthop *nexthop_next(const struct nexthop *nexthop)
 	for (struct nexthop *par = nexthop->rparent; par; par = par->rparent)
 		if (par->next)
 			return par->next;
+
+	return NULL;
+}
+
+struct nexthop *nexthop_next_no_upward(const struct nexthop *nexthop)
+{
+	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_RECURSIVE))
+		return nexthop->resolved;
+
+	if (nexthop->next)
+		return nexthop->next;
 
 	return NULL;
 }
@@ -833,6 +883,11 @@ uint32_t nexthop_hash(const struct nexthop *nexthop)
 		}
 	}
 
+	key = jhash_1word(nexthop->srte_color, key);
+	key = jhash_1word(nexthop->srte_color_flag, key);
+	key = jhash(nexthop->sidlist_name, strnlen(nexthop->sidlist_name,
+						   sizeof(nexthop->sidlist_name)), key);
+
 	return key;
 }
 
@@ -853,10 +908,12 @@ void nexthop_copy_no_recurse(struct nexthop *copy,
 		memcpy(copy->backup_idx, nexthop->backup_idx, copy->backup_num);
 
 	copy->srte_color = nexthop->srte_color;
+	copy->srte_color_flag = nexthop->srte_color_flag;
 	memcpy(&copy->gate, &nexthop->gate, sizeof(nexthop->gate));
 	memcpy(&copy->src, &nexthop->src, sizeof(nexthop->src));
 	memcpy(&copy->rmap_src, &nexthop->rmap_src, sizeof(nexthop->rmap_src));
 	memcpy(&copy->rmac, &nexthop->rmac, sizeof(nexthop->rmac));
+	memcpy(&copy->seg6_src, &nexthop->seg6_src, sizeof(nexthop->seg6_src));
 	copy->alibgp_flags = nexthop->alibgp_flags;
 	strlcpy(copy->sidlist_name, nexthop->sidlist_name,
 		sizeof(copy->sidlist_name));
@@ -879,7 +936,8 @@ void nexthop_copy_no_recurse(struct nexthop *copy,
 			nexthop_add_srv6_seg6(copy,
 					      &nexthop->nh_srv6->seg6_segs->seg[0],
 					      nexthop->nh_srv6->seg6_segs
-						      ->num_segs);
+						      ->num_segs,
+					      &nexthop->seg6_src);
 	}
 }
 
@@ -922,19 +980,16 @@ void nexthop_copy_no_context(struct nexthop *copy,
 		memcpy(copy->backup_idx, nexthop->backup_idx, copy->backup_num);
 
 	copy->srte_color = nexthop->srte_color;
+	copy->srte_color_flag = nexthop->srte_color_flag;
 	memcpy(&copy->gate, &nexthop->gate, sizeof(nexthop->gate));
 	memcpy(&copy->src, &nexthop->src, sizeof(nexthop->src));
 	memcpy(&copy->rmap_src, &nexthop->rmap_src, sizeof(nexthop->rmap_src));
 	memcpy(&copy->rmac, &nexthop->rmac, sizeof(nexthop->rmac));
+	memcpy(&copy->seg6_src, &nexthop->seg6_src, sizeof(nexthop->seg6_src));
 	copy->alibgp_flags = nexthop->alibgp_flags;
-	strlcpy(copy->sidlist_name, nexthop->sidlist_name,
-		sizeof(copy->sidlist_name));
+	strlcpy(copy->sidlist_name, nexthop->sidlist_name, sizeof(copy->sidlist_name));
 	copy->my_discriminator = nexthop->my_discriminator;
 	copy->rparent = rparent;
-
-	if (CHECK_FLAG(copy->flags, NEXTHOP_FLAG_RECURSIVE))
-		copy_nexthops_nocontext(&copy->resolved, nexthop->resolved,
-					copy);
 }
 
 struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
@@ -943,6 +998,31 @@ struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,
 	struct nexthop *new = nexthop_new();
 
 	nexthop_copy_no_context(new, nexthop, rparent);
+	return new;
+}
+
+/*
+ * Same as nexthop_copy_no_context, but also recurses into resolved
+ * nexthops. Used by PIC NHE lookup where the resolved chain must be
+ * preserved while SRv6/MPLS context is still stripped.
+ */
+void nexthop_copy_recursive_no_context(struct nexthop *copy,
+				       const struct nexthop *nexthop,
+				       struct nexthop *rparent)
+{
+	nexthop_copy_no_context(copy, nexthop, rparent);
+
+	if (CHECK_FLAG(copy->flags, NEXTHOP_FLAG_RECURSIVE))
+		copy_nexthops_recursive_nocontext(&copy->resolved,
+						  nexthop->resolved, copy);
+}
+
+struct nexthop *nexthop_dup_recursive_no_context(const struct nexthop *nexthop,
+						 struct nexthop *rparent)
+{
+	struct nexthop *new = nexthop_new();
+
+	nexthop_copy_recursive_no_context(new, nexthop, rparent);
 	return new;
 }
 
@@ -1029,13 +1109,21 @@ ssize_t printfrr_nhs(struct fbuf *buf, const struct nexthop *nexthop)
 		break;
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-		ret += bprintfrr(buf, "%pI4 if %u", &nexthop->gate.ipv4,
-					nexthop->ifindex);
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
+			ret += bprintfrr(buf, "%pI4 color %u", &nexthop->gate.ipv4,
+					 nexthop->srte_color);
+		else
+			ret += bprintfrr(buf, "%pI4 if %u", &nexthop->gate.ipv4,
+					 nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-		ret += bprintfrr(buf, "%pI6 if %u", &nexthop->gate.ipv6,
-					nexthop->ifindex);
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
+			ret += bprintfrr(buf, "%pI6 color %u", &nexthop->gate.ipv6,
+					 nexthop->srte_color);
+		else
+			ret += bprintfrr(buf, "%pI6 if %u", &nexthop->gate.ipv6,
+					 nexthop->ifindex);
 		break;
 	case NEXTHOP_TYPE_BLACKHOLE:
 		ret += bputs(buf, "blackhole");
@@ -1312,6 +1400,9 @@ void nexthop_json_helper(json_object *json_nexthop,
 				       json_backups);
 	}
 
+	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP))
+		json_object_boolean_true_add(json_nexthop, "isBackup");
+
 	switch (nexthop->type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
@@ -1469,8 +1560,6 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 		case BLACKHOLE_UNSPEC:
 			break;
 		}
-		break;
-	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
 	}
 

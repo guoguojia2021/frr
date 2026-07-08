@@ -183,6 +183,19 @@ static struct nexthop *nhg_nh_find(const struct nexthop_group *nhg,
 	return NULL;
 }
 
+struct nexthop *nexthop_exists_in_list(const struct nexthop *head,
+				      const struct nexthop *nh)
+{
+	struct nexthop *nexthop;
+
+	for (nexthop = (struct nexthop *)head; nexthop; nexthop = nexthop->next) {
+		if (nexthop_same(nh, nexthop))
+			return nexthop;
+	}
+
+	return NULL;
+}
+
 static bool nexthop_group_equal_common(
 	const struct nexthop_group *nhg1, const struct nexthop_group *nhg2,
 	uint16_t (*nexthop_group_nexthop_num_func)(const struct nexthop_group *nhg))
@@ -289,8 +302,8 @@ void _nexthop_add(struct nexthop **target, struct nexthop *nexthop)
 }
 
 /* Add nexthop to sorted list of nexthops */
-static void _nexthop_add_sorted(struct nexthop **head,
-				struct nexthop *nexthop)
+void _nexthop_add_sorted(struct nexthop **head,
+			struct nexthop *nexthop)
 {
 	struct nexthop *position, *prev;
 
@@ -381,6 +394,30 @@ void _nexthop_del(struct nexthop_group *nhg, struct nexthop *nh)
 	nh->next = NULL;
 }
 
+void nexthop_del(struct nexthop **head, struct nexthop *nh)
+{
+	struct nexthop *nexthop;
+
+	for (nexthop = *head; nexthop; nexthop = nexthop->next) {
+		if (nexthop_same(nh, nexthop))
+			break;
+	}
+
+	if (nexthop == NULL)
+		return;
+
+	if (nexthop->prev)
+		nexthop->prev->next = nexthop->next;
+	else
+		*head = nexthop->next;
+
+	if (nexthop->next)
+		nexthop->next->prev = nexthop->prev;
+
+	nexthop->prev = NULL;
+	nexthop->next = NULL;
+}
+
 /* Unlink a nexthop from the list it's on, unconditionally */
 static void nexthop_unlink(struct nexthop_group *nhg, struct nexthop *nexthop)
 {
@@ -455,6 +492,19 @@ void copy_nexthops_nocontext(struct nexthop **tnh, const struct nexthop *nh,
 
 	for (nh1 = nh; nh1; nh1 = nh1->next) {
 		nexthop = nexthop_dup_no_context(nh1, rparent);
+		_nexthop_add(tnh, nexthop);
+	}
+}
+
+void copy_nexthops_recursive_nocontext(struct nexthop **tnh,
+				       const struct nexthop *nh,
+				       struct nexthop *rparent)
+{
+	struct nexthop *nexthop;
+	const struct nexthop *nh1;
+
+	for (nh1 = nh; nh1; nh1 = nh1->next) {
+		nexthop = nexthop_dup_recursive_no_context(nh1, rparent);
 		_nexthop_add(tnh, nexthop);
 	}
 }

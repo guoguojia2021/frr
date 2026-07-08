@@ -1214,8 +1214,10 @@ int zapi_nexthop_encode(struct stream *s, const struct zapi_nexthop *api_nh,
 			   sizeof(struct ethaddr));
 
 	/* Color for Segment Routing TE. */
-	if (CHECK_FLAG(api_message, ZAPI_MESSAGE_SRTE))
+	if (CHECK_FLAG(nh_flags, ZAPI_NEXTHOP_FLAG_SRTE)) {
 		stream_putl(s, api_nh->srte_color);
+		stream_putc(s, api_nh->srte_color_flag);
+	}
 
 	/* Index of backup nexthop */
 	if (CHECK_FLAG(nh_flags, ZAPI_NEXTHOP_FLAG_HAS_BACKUP)) {
@@ -1240,6 +1242,7 @@ int zapi_nexthop_encode(struct stream *s, const struct zapi_nexthop *api_nh,
 		stream_putc(s, api_nh->seg_num);
 		stream_put(s, &api_nh->seg6_segs[0],
 			   api_nh->seg_num * sizeof(struct in6_addr));
+		stream_write(s, &api_nh->seg6_src, sizeof(struct in6_addr));
 	}
 done:
 	return ret;
@@ -1596,8 +1599,10 @@ int zapi_nexthop_decode(struct stream *s, struct zapi_nexthop *api_nh,
 			   sizeof(struct ethaddr));
 
 	/* Color for Segment Routing TE. */
-	if (CHECK_FLAG(api_message, ZAPI_MESSAGE_SRTE))
+	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE)) {
 		STREAM_GETL(s, api_nh->srte_color);
+		STREAM_GETC(s, api_nh->srte_color_flag);
+	}
 
 	/* Backup nexthop index */
 	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_HAS_BACKUP)) {
@@ -1627,6 +1632,7 @@ int zapi_nexthop_decode(struct stream *s, struct zapi_nexthop *api_nh,
 
 		STREAM_GET(&api_nh->seg6_segs[0], s,
 			   api_nh->seg_num * sizeof(struct in6_addr));
+		STREAM_GET(&api_nh->seg6_src, s, sizeof(struct in6_addr));
 	}
 
 	/* Success */
@@ -2402,7 +2408,8 @@ struct nexthop *nexthop_from_zapi_nexthop(const struct zapi_nexthop *znh)
 					   &znh->seg6local_ctx);
 
 	if (znh->seg_num && !sid_zero_ipv6(znh->seg6_segs))
-		nexthop_add_srv6_seg6(n, &znh->seg6_segs[0], znh->seg_num);
+		nexthop_add_srv6_seg6(n, &znh->seg6_segs[0], znh->seg_num,
+				      &znh->seg6_src);
 
 	return n;
 }
@@ -2471,6 +2478,8 @@ int zapi_nexthop_from_nexthop(struct zapi_nexthop *znh,
 				memcpy(&znh->seg6_segs[i],
 				       &nh->nh_srv6->seg6_segs->seg[i],
 				       sizeof(struct in6_addr));
+			memcpy(&znh->seg6_src, &nh->seg6_src,
+			       sizeof(struct in6_addr));
 		}
 	}
 
@@ -4201,6 +4210,8 @@ int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp)
 	STREAM_GETC(s, zp->tunnel_type);
 
 	STREAM_GETC(s, zp->srv6_tunnel.path_num);
+	if (zt->path_num > ZEBRA_SID_LIST_MAX_NUM)
+		goto stream_failure;
 	for (uint32_t i = 0; i < zt->path_num; i++) {
 		STREAM_GET(&zt->sidlists[i].sidlist_name, s,
 			   SRTE_SEGMENTLIST_NAME_MAX_LENGTH);

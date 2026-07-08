@@ -52,6 +52,9 @@ void copy_nexthops(struct nexthop **tnh, const struct nexthop *nh,
 		   struct nexthop *rparent);
 void copy_nexthops_nocontext(struct nexthop **tnh, const struct nexthop *nh,
 			     struct nexthop *rparent);
+void copy_nexthops_recursive_nocontext(struct nexthop **tnh,
+				       const struct nexthop *nh,
+				       struct nexthop *rparent);
 
 uint32_t nexthop_group_hash_no_recurse(const struct nexthop_group *nhg);
 uint32_t nexthop_group_hash(const struct nexthop_group *nhg);
@@ -159,6 +162,12 @@ extern uint16_t nexthop_group_nexthop_num(const struct nexthop_group *nhg);
 extern uint16_t nexthop_group_active_nexthop_num(const struct nexthop_group *nhg);
 
 extern bool nexthop_group_has_label(const struct nexthop_group *nhg);
+
+extern void _nexthop_add_sorted(struct nexthop **head,
+				struct nexthop *nexthop);
+extern struct nexthop *nexthop_exists_in_list(const struct nexthop *head,
+					     const struct nexthop *nh);
+extern void nexthop_del(struct nexthop **head, struct nexthop *nh);
 
 #ifdef __cplusplus
 }
