@@ -8,6 +8,7 @@
 
 #include <zebra.h>
 #include "pathd/pathd.h"
+#include "lib/srv6.h"
 
 bool get_ipv4_router_id(struct in_addr *router_id);
 bool get_ipv6_router_id(struct in6_addr *router_id);
@@ -20,5 +21,8 @@ int path_zebra_request_label(mpls_label_t label);
 void path_zebra_release_label(mpls_label_t label);
 void path_zebra_init(struct event_loop *master);
 void path_zebra_stop(void);
+bool path_validate_sids_by_locator_name(const char *loc_name, struct ipaddr *sid);
+void path_zebra_srv6_locators_walk(void (*func)(struct srv6_locator *, void *),
+				   void *arg);
 
 #endif /* _FRR_PATH_MPLS_H_ */

@@ -190,12 +190,6 @@ const struct frr_yang_module_info frr_pathd_info = {
 			}
 		},
 		{
-			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/name",
-			.cbs = {
-				.modify = pathd_srte_policy_candidate_path_name_modify,
-			}
-		},
-		{
 			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/is-best-candidate-path",
 			.cbs = {
 				.get_elem = pathd_srte_policy_candidate_path_is_best_candidate_path_get_elem,
@@ -237,12 +231,6 @@ const struct frr_yang_module_info frr_pathd_info = {
 			.cbs = {
 				.destroy = pathd_srte_policy_candidate_path_bfd_name_destroy,
 				.modify = pathd_srte_policy_candidate_path_bfd_name_modify,
-			}
-		},
-		{
-			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/weight",
-			.cbs = {
-				.modify = pathd_srte_policy_candidate_path_weight_modify,
 			}
 		},
 		{

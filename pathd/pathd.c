@@ -41,10 +41,6 @@ struct debug path_policy_debug = {
 	.desc = "Pathd policy",
 };
 
-#define PATH_POLICY_DEBUG(fmt, ...)                                            \
-	DEBUGD(&path_policy_debug, "policy: " fmt, ##__VA_ARGS__)
-
-
 static void trigger_pathd_candidate_created(struct srte_candidate *candidate);
 static void trigger_pathd_candidate_created_timer(struct event *thread);
 static void trigger_pathd_candidate_updated(struct srte_candidate *candidate);
@@ -83,7 +79,11 @@ struct srte_segment_list_head srte_segment_lists =
 static inline int srte_candidate_compare(const struct srte_candidate *a,
 					 const struct srte_candidate *b)
 {
-	return a->preference - b->preference;
+	if (a->preference > b->preference)
+		return 1;
+	if (a->preference < b->preference)
+		return -1;
+	return strcmp(a->name, b->name);
 }
 RB_GENERATE(srte_candidate_head, srte_candidate, entry, srte_candidate_compare)
 RB_GENERATE(srte_candidate_pref_head, srte_candidate, perf_entry,
@@ -358,12 +358,38 @@ struct srte_policy *srte_policy_add(uint32_t color, struct prefix *endpoint,
 	if (originator != NULL)
 		strlcpy(policy->originator, originator,
 			sizeof(policy->originator));
+	policy->updatetime = monotime(NULL);
 
 	RB_INIT(srte_candidate_head, &policy->candidate_paths);
 	RB_INIT(srte_candidate_group_head, &policy->candidate_groups);
 	RB_INSERT(srte_policy_head, &srte_policies, policy);
 
 	return policy;
+}
+
+/**
+ * Determine policy type from candidate path segment list type.
+ */
+static enum srte_policy_type
+srte_policy_get_type(const struct srte_policy *policy)
+{
+	struct srte_candidate *candidate;
+	struct srte_segment_list *sl;
+	struct srte_segment_entry *se;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths) {
+		sl = candidate->segment_list;
+		if (!sl)
+			sl = candidate->lsp ? candidate->lsp->segment_list : NULL;
+		if (!sl)
+			continue;
+		se = RB_MIN(srte_segment_entry_head, &sl->segments);
+		if (se && se->sid_type == SRTE_SEGMENT_SID_TYPE_V6)
+			return SRTE_POLICY_TYPE_SRV6;
+		if (se && se->sid_type == SRTE_SEGMENT_SID_TYPE_MPLS)
+			return SRTE_POLICY_TYPE_MPLS;
+	}
+	return SRTE_POLICY_TYPE_MPLS;
 }
 
 /**
@@ -377,10 +403,15 @@ struct srte_policy *srte_policy_add(uint32_t color, struct prefix *endpoint,
 void srte_policy_del(struct srte_policy *policy)
 {
 	struct srte_candidate *candidate;
+	enum srte_policy_type type = srte_policy_get_type(policy);
 
-	path_zebra_delete_sr_policy(policy);
-
-	path_zebra_release_label(policy->binding_sid);
+	if (type == SRTE_POLICY_TYPE_SRV6)
+		path_zebra_delete_srv6_policy(policy);
+	else {
+		path_zebra_delete_sr_policy(policy);
+		if (policy->binding_sid != MPLS_LABEL_NONE)
+			path_zebra_release_label(policy->binding_sid);
+	}
 
 	while (!RB_EMPTY(srte_candidate_head, &policy->candidate_paths)) {
 		candidate =
@@ -457,6 +488,9 @@ void srte_candidate_add_group(struct srte_policy *policy,
 	group = srte_candidate_group_find(policy, candidate->preference);
 	if (!group)
 		group = srte_candidate_group_add(policy, candidate->preference);
+
+	if (candidate->preference == 0)
+		SET_FLAG(group->flags, F_CPATH_GROUP_HIDDEN);
 
 	candidate->group = group;
 	RB_INSERT(srte_candidate_pref_head, &group->candidate_paths, candidate);
@@ -599,6 +633,8 @@ srte_policy_best_candidate(const struct srte_policy *policy)
 	RB_FOREACH_REVERSE (candidate, srte_candidate_head,
 			    &policy->candidate_paths) {
 		/* search for highest preference with existing segment list */
+		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_HIDDEN))
+			continue;
 		if (!CHECK_FLAG(candidate->flags, F_CANDIDATE_DELETED)
 		    && candidate->lsp->segment_list
 		    && (!CHECK_FLAG(candidate->lsp->segment_list->flags,
@@ -785,103 +821,244 @@ void srte_policy_apply_changes(struct srte_policy *policy)
 	}
 }
 
+static bool is_candidate_group_state_changed(struct srte_candidate_group *cpath_group)
+{
+	if (!cpath_group)
+		return false;
+	return CHECK_FLAG(cpath_group->flags, F_CPATH_GROUP_STATE_CHANGE);
+}
+
+static void reset_candidate_group_state_changed(struct srte_candidate_group *cpath_group)
+{
+	if (cpath_group)
+		UNSET_FLAG(cpath_group->flags, F_CPATH_GROUP_STATE_CHANGE);
+}
+
+static bool srv6_policy_state_changed(struct srte_policy *policy)
+{
+	if (is_candidate_group_state_changed(policy->best_candidate_group))
+		return true;
+	if (is_candidate_group_state_changed(policy->backup_candidate_group))
+		return true;
+	return CHECK_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED) > 0;
+}
+
 static void srv6_refresh_policy_state(struct srte_policy *policy)
 {
-	struct srte_candidate_group *group;
-	uint32_t up_groups = 0;
+	struct srte_candidate_group *cpath_group, *safe_cg;
+	struct srte_candidate *candidate, *safe_cpath;
+	uint32_t cpath_up_count = 0;
+	uint32_t policy_up_count = 0;
+	char endpoint[ENDPOINT_STR_LENGTH];
+	enum srte_policy_status status = policy->status;
 
-	RB_FOREACH (group, srte_candidate_group_head,
-		    &policy->candidate_groups) {
-		struct srte_candidate *cand;
-		uint32_t up_count = 0;
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
-		RB_FOREACH (cand, srte_candidate_pref_head,
-			    &group->candidate_paths) {
-			if (cand->detect_status == SRTE_DETECT_UP)
-				up_count++;
-		}
-		group->up_cpath_num = up_count;
-		if (up_count > 0) {
-			group->status = SRTE_DETECT_UP;
-			up_groups++;
-		} else {
-			group->status = SRTE_DETECT_DOWN;
-		}
-	}
-	policy->up_cpath_group_num = up_groups;
-}
-
-static struct srte_candidate_group *
-srte_policy_select_candidate_group(struct srte_policy *policy,
-				   struct srte_candidate_group *exclude)
-{
-	struct srte_candidate_group *group;
-
-	RB_FOREACH_REVERSE (group, srte_candidate_group_head,
-			    &policy->candidate_groups) {
-		if (group == exclude)
+	RB_FOREACH_SAFE (cpath_group, srte_candidate_group_head,
+			 &policy->candidate_groups, safe_cg) {
+		if (CHECK_FLAG(cpath_group->flags, F_CPATH_GROUP_HIDDEN)) {
+			cpath_group->up_cpath_num = 1;
+			cpath_group->status = SRTE_DETECT_UP;
 			continue;
-		if (group->status == SRTE_DETECT_UP)
-			return group;
+		}
+		cpath_up_count = 0;
+		RB_FOREACH_SAFE (candidate, srte_candidate_pref_head,
+				 &cpath_group->candidate_paths, safe_cpath) {
+			if (!candidate->segment_list)
+				continue;
+			if (candidate->detect_status != SRTE_DETECT_DOWN)
+				cpath_up_count++;
+		}
+		if (cpath_up_count > 0) {
+			cpath_group->status = SRTE_DETECT_UP;
+			cpath_group->up_cpath_num = cpath_up_count;
+			policy_up_count++;
+		} else {
+			cpath_group->status = SRTE_DETECT_DOWN;
+			cpath_group->up_cpath_num = 0;
+		}
 	}
-	return NULL;
+
+	if (policy_up_count > 0) {
+		policy->status = SRTE_POLICY_STATUS_UP;
+		policy->up_cpath_group_num = policy_up_count;
+	} else {
+		policy->status = SRTE_POLICY_STATUS_DOWN;
+		policy->up_cpath_group_num = 0;
+	}
+
+	PATH_POLICY_DEBUG(
+		"SR-TE(%s, %u): refresh_policy_state status %d->%d up_groups=%u",
+		endpoint, policy->color, status, policy->status,
+		policy->up_cpath_group_num);
+
+	if (status != policy->status) {
+		policy->updatetime = monotime(NULL);
+		redis_Db_Policy_SetEntry(policy);
+	}
 }
 
-static void srv6_choose_best_cpath_group(struct srte_policy *policy)
+static int srte_policy_select_candidate_group(struct srte_policy *policy)
 {
-	struct srte_candidate_group *old_best = policy->best_candidate_group;
-	struct srte_candidate_group *old_backup = policy->backup_candidate_group;
-	struct srte_candidate_group *new_best;
-	struct srte_candidate_group *new_backup;
+	struct srte_candidate_group *cpath_group;
+	bool select_best = false;
 	char endpoint[ENDPOINT_STR_LENGTH];
 
 	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
-	new_best = srte_policy_select_candidate_group(policy, NULL);
-	new_backup = new_best
-		? srte_policy_select_candidate_group(policy, new_best)
-		: NULL;
-
-	if (new_best != old_best || new_backup != old_backup) {
-		if (old_best) {
-			UNSET_FLAG(old_best->flags, F_CPATH_GROUP_BEST);
-			SET_FLAG(old_best->flags, F_CPATH_GROUP_MODIFIED);
+	RB_FOREACH_REVERSE (cpath_group, srte_candidate_group_head,
+			    &policy->candidate_groups) {
+		UNSET_FLAG(cpath_group->flags, F_CPATH_GROUP_BEST);
+		UNSET_FLAG(cpath_group->flags, F_CPATH_GROUP_BACKUP);
+		if (cpath_group->status == SRTE_DETECT_UP &&
+		    cpath_group->up_cpath_num > 0) {
+			if (select_best == false) {
+				SET_FLAG(cpath_group->flags, F_CPATH_GROUP_BEST);
+				policy->best_candidate_group = cpath_group;
+				select_best = true;
+			} else {
+				SET_FLAG(cpath_group->flags, F_CPATH_GROUP_BACKUP);
+				policy->backup_candidate_group = cpath_group;
+				PATH_POLICY_DEBUG(
+					"SR-TE(%s, %u): select_group best=%u backup=%u",
+					endpoint, policy->color,
+					policy->best_candidate_group->preference,
+					cpath_group->preference);
+				return 0;
+			}
 		}
-		if (old_backup) {
-			UNSET_FLAG(old_backup->flags, F_CPATH_GROUP_BACKUP);
-			SET_FLAG(old_backup->flags, F_CPATH_GROUP_MODIFIED);
-		}
+	}
+	PATH_POLICY_DEBUG(
+		"SR-TE(%s, %u): select_group best=%u no backup",
+		endpoint, policy->color,
+		policy->best_candidate_group ? policy->best_candidate_group->preference : 0);
+	return 1;
+}
 
-		policy->best_candidate_group = new_best;
-		policy->backup_candidate_group = new_backup;
+/*
+ * Decide if an SRv6 policy should be pushed to zebra right now.
+ *
+ * If the policy has a binding locator but the BSID is not yet validated
+ * (locator has not arrived), we defer the first send to avoid a transient
+ * "policy without BSID" state in zebra.  We still send when the BSID validity
+ * has changed (e.g. locator was deleted after being valid) so that zebra can
+ * remove a previously-installed BSID route.
+ */
+static bool srv6_policy_ready_for_zebra(struct srte_policy *policy)
+{
+	if (!policy->binding_locator[0])
+		return true;
+	if (policy->binding_sid_valid)
+		return true;
+	if (CHECK_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED))
+		return true;
+	return false;
+}
 
-		if (new_best) {
-			SET_FLAG(new_best->flags, F_CPATH_GROUP_BEST);
-			SET_FLAG(new_best->flags, F_CPATH_GROUP_MODIFIED);
-			PATH_POLICY_DEBUG(
-				"SR-TE(%s, %u): SRv6 best group pref %u",
-				endpoint, policy->color, new_best->preference);
+static void srv6_choose_best_cpath_group(struct srte_policy *policy)
+{
+	struct srte_candidate_group *old_best_cpath_group;
+	struct srte_candidate_group *old_backup_cpath_group;
+	char endpoint[ENDPOINT_STR_LENGTH];
+	bool state_changed = false;
+	enum srte_policy_status status = policy->status;
+
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
+
+	old_best_cpath_group = policy->best_candidate_group;
+	old_backup_cpath_group = policy->backup_candidate_group;
+
+	policy->best_candidate_group = NULL;
+	policy->backup_candidate_group = NULL;
+
+	srte_policy_select_candidate_group(policy);
+
+	if (policy->best_candidate_group &&
+	    CHECK_FLAG(policy->best_candidate_group->flags, F_CPATH_GROUP_HIDDEN))
+		policy->best_candidate_group = NULL;
+
+	policy->status = policy->best_candidate_group ? SRTE_POLICY_STATUS_UP
+						      : SRTE_POLICY_STATUS_DOWN;
+
+	if (policy->best_candidate_group != old_best_cpath_group ||
+	    policy->backup_candidate_group != old_backup_cpath_group) {
+		PATH_POLICY_DEBUG(
+			"SR-TE(%s, %u): best cpath group changed: best:%u -> %u, backup:%u -> %u",
+			endpoint, policy->color,
+			old_best_cpath_group ? old_best_cpath_group->preference : 0,
+			policy->best_candidate_group
+				? policy->best_candidate_group->preference
+				: 0,
+			old_backup_cpath_group ? old_backup_cpath_group->preference
+					       : 0,
+			policy->backup_candidate_group
+				? policy->backup_candidate_group->preference
+				: 0);
+
+		if (policy->best_candidate_group == NULL) {
+			path_zebra_delete_srv6_policy(policy);
+		} else if (srv6_policy_ready_for_zebra(policy)) {
 			path_zebra_add_srv6_policy(policy);
+			reset_candidate_group_state_changed(policy->best_candidate_group);
+			reset_candidate_group_state_changed(
+				policy->backup_candidate_group);
 		} else {
 			PATH_POLICY_DEBUG(
-				"SR-TE(%s, %u): SRv6 no best group, deleting",
-				endpoint, policy->color);
-			path_zebra_delete_srv6_policy(policy);
+				"SR-TE(%s, %u): defer send, locator %s not ready.",
+				endpoint, policy->color,
+				policy->binding_locator);
+			reset_candidate_group_state_changed(policy->best_candidate_group);
+			reset_candidate_group_state_changed(
+				policy->backup_candidate_group);
 		}
-
-		if (new_backup) {
-			SET_FLAG(new_backup->flags, F_CPATH_GROUP_BACKUP);
-			SET_FLAG(new_backup->flags, F_CPATH_GROUP_MODIFIED);
+	} else if (policy->best_candidate_group) {
+		state_changed = srv6_policy_state_changed(policy);
+		if (state_changed) {
+			PATH_POLICY_DEBUG(
+				"SR-TE(%s, %u): best cpg:%u flags 0x%x changed.",
+				endpoint, policy->color,
+				policy->best_candidate_group->preference,
+				policy->flags);
+			if (srv6_policy_ready_for_zebra(policy))
+				path_zebra_add_srv6_policy(policy);
+			else
+				PATH_POLICY_DEBUG(
+					"SR-TE(%s, %u): defer send, locator %s not ready.",
+					endpoint, policy->color,
+					policy->binding_locator);
+			reset_candidate_group_state_changed(
+				policy->best_candidate_group);
+			reset_candidate_group_state_changed(
+				policy->backup_candidate_group);
+		} else {
+			PATH_POLICY_DEBUG(
+				"SR-TE(%s, %u): best cpg:%u needn't to change.",
+				endpoint, policy->color,
+				policy->best_candidate_group->preference);
 		}
+	}
+	if (status != policy->status) {
+		policy->updatetime = monotime(NULL);
+		redis_Db_Policy_SetEntry(policy);
 	}
 }
 
 void srv6_policy_apply_changes(struct srte_policy *policy)
 {
 	struct srte_candidate *candidate, *safe;
+	char endpoint[ENDPOINT_STR_LENGTH];
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
 
-	RB_FOREACH_SAFE (candidate, srte_candidate_head,
-			 &policy->candidate_paths, safe) {
+	RB_FOREACH_SAFE (candidate, srte_candidate_head, &policy->candidate_paths,
+			 safe) {
+		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_HIDDEN))
+			continue;
+
+		if (candidate->flags) {
+			SET_FLAG(candidate->group->flags,
+				 F_CPATH_GROUP_STATE_CHANGE);
+		}
+
 		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_DELETED)) {
 			trigger_pathd_candidate_removed(candidate);
 			redis_Db_Cpath_DelEntry(candidate);
@@ -893,7 +1070,12 @@ void srv6_policy_apply_changes(struct srte_policy *policy)
 		} else if (CHECK_FLAG(candidate->flags, F_CANDIDATE_MODIFIED)) {
 			trigger_pathd_candidate_updated(candidate);
 			redis_Db_Cpath_SetEntry(candidate);
+		} else if (candidate->segment_list &&
+			   CHECK_FLAG(candidate->segment_list->flags,
+				      F_SEGMENT_LIST_MODIFIED)) {
+			trigger_pathd_candidate_updated(candidate);
 		}
+
 		UNSET_FLAG(candidate->flags, F_CANDIDATE_NEW);
 		UNSET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
 	}
@@ -912,7 +1094,8 @@ void srv6_policy_apply_changes(struct srte_policy *policy)
 struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 					  uint32_t preference,
 					  enum srte_protocol_origin origin,
-					  const char *originator)
+					  const char *originator,
+					  const char *name)
 {
 	struct srte_candidate *candidate;
 	struct srte_lsp *lsp;
@@ -921,6 +1104,8 @@ struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 	lsp = XCALLOC(MTYPE_PATH_SR_CANDIDATE, sizeof(*lsp));
 
 	candidate->preference = preference;
+	if (name)
+		strlcpy(candidate->name, name, sizeof(candidate->name));
 	candidate->policy = policy;
 	candidate->type = SRTE_CANDIDATE_TYPE_UNDEFINED;
 	candidate->discriminator = frr_weak_random();
@@ -931,12 +1116,16 @@ struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 		lsp->protocol_origin = origin;
 	}
 
+	candidate->segment_list = NULL;
+	candidate->detect_status = SRTE_DETECT_NONE;
+
 	if (candidate->protocol_origin == SRTE_ORIGIN_PCEP
 	    || candidate->protocol_origin == SRTE_ORIGIN_BGP) {
 		candidate->type = SRTE_CANDIDATE_TYPE_DYNAMIC;
 	}
 	lsp->candidate = candidate;
 	candidate->lsp = lsp;
+	candidate->status_change_time = monotime(NULL);
 
 	RB_INSERT(srte_candidate_head, &policy->candidate_paths, candidate);
 	srte_candidate_add_group(policy, candidate);
@@ -956,11 +1145,22 @@ struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 void srte_candidate_del(struct srte_candidate *candidate)
 {
 	struct srte_policy *srte_policy = candidate->policy;
+	struct srte_candidate_group *cpath_group;
 
 	if (candidate->group) {
 		RB_REMOVE(srte_candidate_pref_head,
 			  &candidate->group->candidate_paths, candidate);
+
+		// Clean up empty group
+		cpath_group = candidate->group;
 		candidate->group = NULL;
+
+		if (RB_EMPTY(srte_candidate_pref_head,
+			     &cpath_group->candidate_paths)) {
+			RB_REMOVE(srte_candidate_group_head,
+				  &srte_policy->candidate_groups, cpath_group);
+			XFREE(MTYPE_PATH_SR_CANDIDATE_GROUP, cpath_group);
+		}
 	}
 
 	RB_REMOVE(srte_candidate_head, &srte_policy->candidate_paths,
@@ -1352,14 +1552,18 @@ void srte_candidate_unset_affinity_filter(struct srte_candidate *candidate,
  *
  * @param policy The policy to search for candidate path
  * @param preference The preference of the candidate path you are looking for
+ * @param name The name of the candidate path you are looking for
  * @return The candidate path if found, NULL otherwise
  */
 struct srte_candidate *srte_candidate_find(struct srte_policy *policy,
-					   uint32_t preference)
+					   uint32_t preference,
+					   const char *name)
 {
 	struct srte_candidate search;
 
 	search.preference = preference;
+	strlcpy(search.name, name, sizeof(search.name));
+
 	return RB_FIND(srte_candidate_head, &policy->candidate_paths, &search);
 }
 

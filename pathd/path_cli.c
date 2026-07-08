@@ -20,6 +20,7 @@
 #include "pathd/path_nb.h"
 #include "pathd/path_cli_clippy.c"
 #include "pathd/path_ted.h"
+#include "pathd/path_zebra.h"
 
 #define XPATH_MAXATTRSIZE 64
 #define XPATH_MAXKEYSIZE 42
@@ -97,6 +98,59 @@ extern bool srv6_tepolicy_hot_standby;
 /*
  * Show SR-TE info
  */
+static void path_cli_srv6_locator_show_one(struct srv6_locator *loc,
+					   void *arg)
+{
+	struct ttable *tt = arg;
+	char prefix[PREFIX_STRLEN];
+	const char *format;
+
+	prefix2str((struct prefix *)&loc->prefix, prefix, sizeof(prefix));
+	if (CHECK_FLAG(loc->flags, SRV6_LOCATOR_USID))
+		format = "uSID";
+	else
+		format = "uncompressed";
+
+	ttable_add_row(tt, "%s|%s|%u|%u|%u|%u|%s|%s", loc->name, prefix,
+		       loc->block_bits_length, loc->node_bits_length,
+		       loc->function_bits_length,
+		       loc->argument_bits_length, format,
+		       loc->status_up ? "up" : "down");
+}
+
+DEFPY(show_pathd_srv6_locator,
+      show_pathd_srv6_locator_cmd,
+      "show pathd srv6 locator",
+      SHOW_STR
+      "pathd information\n"
+      "SRv6\n"
+      "SRv6 cached locators\n")
+{
+	struct ttable *tt;
+	char *table;
+
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt,
+		       "Name|Prefix|Block|Node|Function|Argument|Format|Status");
+	tt->style.cell.rpad = 2;
+	tt->style.corner = '+';
+	ttable_restyle(tt);
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	path_zebra_srv6_locators_walk(path_cli_srv6_locator_show_one, tt);
+
+	if (tt->nrows <= 1) {
+		vty_out(vty, "No cached SRv6 locators.\n\n");
+	} else {
+		table = ttable_dump(tt, "\n");
+		vty_out(vty, "%s\n", table);
+		XFREE(MTYPE_TMP_TTABLE, table);
+	}
+
+	ttable_del(tt);
+	return CMD_SUCCESS;
+}
+
 DEFPY(show_srte_policy,
       show_srte_policy_cmd,
       "show sr-te policy",
@@ -928,7 +982,7 @@ DEFPY_YANG(srte_policy_no_binding_locator,
 DEFPY_YANG(srte_policy_candidate_exp,
       srte_policy_candidate_exp_cmd,
       "candidate-path preference (1-4294967295)$preference name WORD$name \
-	 explicit segment-list WORD$list_name [weight$has_weight (1-4294967295)$weight_val] [bfd-name WORD$bfd_name]",
+	 explicit segment-list WORD$list_name [bfd-name WORD$bfd_name]",
       "Segment Routing Policy Candidate Path\n"
       "Segment Routing Policy Candidate Path Preference\n"
       "Administrative Preference\n"
@@ -937,8 +991,6 @@ DEFPY_YANG(srte_policy_candidate_exp,
       "Explicit Path\n"
       "List of SIDs\n"
       "Name of the Segment List\n"
-      "Set Weight of Candidate Path\n"
-      "Weight Value\n"
       "Specify bfd session name\n"
       "bfd session name\n")
 {
@@ -954,11 +1006,6 @@ DEFPY_YANG(srte_policy_candidate_exp,
 	nb_cli_enqueue_change(vty, "./type", NB_OP_MODIFY, "explicit");
 	nb_cli_enqueue_change(vty, "./segment-list-name", NB_OP_MODIFY,
 			      list_name);
-	if (has_weight != NULL)
-		nb_cli_enqueue_change(vty, "./weight", NB_OP_MODIFY,
-				      weight_val_str);
-	else
-		nb_cli_enqueue_change(vty, "./weight", NB_OP_MODIFY, "1");
 
 	if (bfd_name)
 		nb_cli_enqueue_change(vty, "./bfd-name", NB_OP_MODIFY,
@@ -1156,12 +1203,12 @@ DEFPY(srte_candidate_no_metric,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
-DEFPY(srte_policy_no_candidate,
+DEFPY_YANG(srte_policy_no_candidate,
       srte_policy_no_candidate_cmd,
       "no candidate-path\
 	preference (1-4294967295)$preference\
-	[name WORD\
-	<\
+	name WORD$name\
+	[<\
 	  explicit segment-list WORD\
 	  |dynamic\
 	>]",
@@ -1178,8 +1225,9 @@ DEFPY(srte_policy_no_candidate,
 {
 	nb_cli_enqueue_change(vty, ".", NB_OP_DESTROY, NULL);
 
-	return nb_cli_apply_changes(vty, "./candidate-path[preference='%s']",
-				    preference_str);
+	return nb_cli_apply_changes(vty,
+				    "./candidate-path[preference='%s'][name='%s']",
+				    preference_str, name);
 }
 
 DEFPY(srte_candidate_objfun,
@@ -1578,10 +1626,9 @@ DEFPY_NOSH(segment_routing_srv6,
 
 DEFPY(srv6_te_policy_hot_standby,
       srv6_te_policy_hot_standby_cmd,
-      "backup hot-standby enable",
+      "backup hot-standby",
       "secondary cpath\n"
-      "hot standby\n"
-      "enable hot standby\n")
+      "hot standby\n")
 {
 	srv6_tepolicy_hot_standby = true;
 	return CMD_SUCCESS;
@@ -1589,11 +1636,10 @@ DEFPY(srv6_te_policy_hot_standby,
 
 DEFPY(no_srv6_te_policy_hot_standby,
       no_srv6_te_policy_hot_standby_cmd,
-      "no backup hot-standby enable",
+      "no backup hot-standby",
       NO_STR
       "secondary cpath\n"
-      "hot standby\n"
-      "enable hot standby\n")
+      "hot standby\n")
 {
 	srv6_tepolicy_hot_standby = false;
 	return CMD_SUCCESS;
@@ -1614,7 +1660,7 @@ int config_write_segment_routing(struct vty *vty)
 	vty_out(vty, " traffic-eng\n");
 
 	if (srv6_tepolicy_hot_standby)
-		vty_out(vty, "  backup hot-standby enable\n");
+		vty_out(vty, "  backup hot-standby\n");
 
 	path_ted_config_write(vty);
 
@@ -1649,6 +1695,7 @@ void path_cli_init(void)
 	install_default(SR_CANDIDATE_DYN_NODE);
 
 	install_element(ENABLE_NODE, &show_debugging_pathd_cmd);
+	install_element(ENABLE_NODE, &show_pathd_srv6_locator_cmd);
 	install_element(ENABLE_NODE, &show_srte_policy_cmd);
 	install_element(ENABLE_NODE, &show_srte_policy_detail_cmd);
 	install_element(ENABLE_NODE, &show_srte_filter_policy_detail_cmd);

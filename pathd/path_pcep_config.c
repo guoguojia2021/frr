@@ -337,10 +337,8 @@ int path_pcep_config_initiate_path(struct path *path)
 			SET_FLAG(policy->flags, F_POLICY_NEW);
 			candidate = srte_candidate_add(
 				policy, path->nbkey.preference,
-				SRTE_ORIGIN_PCEP, path->originator);
+				SRTE_ORIGIN_PCEP, path->originator, path->name);
 			candidate->policy->srp_id = path->srp_id;
-			strlcpy(candidate->name, path->name,
-				sizeof(candidate->name));
 			SET_FLAG(candidate->flags, F_CANDIDATE_NEW);
 		} else {
 			policy = candidate->policy;
@@ -483,7 +481,9 @@ struct srte_candidate *lookup_candidate(struct lsp_nb_key *key)
 	policy = srte_policy_find(key->color, &ep);
 	if (policy == NULL)
 		return NULL;
-	return srte_candidate_find(policy, key->preference);
+#define MPLS_CPATH_NAME_STUB "-"
+	return srte_candidate_find(policy, key->preference,
+				   MPLS_CPATH_NAME_STUB);
 }
 
 char *candidate_name(struct srte_candidate *candidate)

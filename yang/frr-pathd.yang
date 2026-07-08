@@ -275,12 +275,6 @@ module frr-pathd {
             description
               "The name of the Segment List to use as LSP.";
           }
-          leaf weight {
-            type uint32;
-            default 1;
-            description
-              "Weight of the Candidate Path.";
-          }
           leaf bfd-name {
             type string {
               length "1..255";

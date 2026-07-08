@@ -33,6 +33,9 @@ enum srte_protocol_origin {
 
 extern struct debug path_policy_debug;
 
+#define PATH_POLICY_DEBUG(fmt, ...)                                            \
+	DEBUGD(&path_policy_debug, "policy: " fmt, ##__VA_ARGS__)
+
 enum srte_policy_status {
 	SRTE_POLICY_STATUS_UNKNOWN = 0,
 	SRTE_POLICY_STATUS_DOWN = 1,
@@ -347,9 +350,6 @@ struct srte_candidate {
 	/* Detection status */
 	enum detection_status detect_status;
 
-	/* Weight for ECMP */
-	uint32_t weight;
-
 	/* BFD session name (placeholder, not implemented) */
 	char bfd_name[64];
 
@@ -400,8 +400,16 @@ RB_PROTOTYPE(srte_candidate_group_head, srte_candidate_group, entry,
 
 #define ENDPOINT_STR_LENGTH PREFIX2STR_BUFFER
 
+enum srte_policy_type {
+	SRTE_POLICY_TYPE_MPLS = 0,
+	SRTE_POLICY_TYPE_SRV6,
+};
+
 struct srte_policy {
 	RB_ENTRY(srte_policy) entry;
+
+	/* Policy type: MPLS or SRv6 */
+	enum srte_policy_type type;
 
 	/* Color */
 	uint32_t color;
@@ -512,7 +520,8 @@ void srte_candidate_add_group(struct srte_policy *policy,
 struct srte_candidate *srte_candidate_add(struct srte_policy *policy,
 					  uint32_t preference,
 					  enum srte_protocol_origin origin,
-					  const char *originator);
+					  const char *originator,
+					  const char *name);
 void srte_candidate_del(struct srte_candidate *candidate);
 void srte_candidate_set_bandwidth(struct srte_candidate *candidate,
 				  float bandwidth, bool required);
@@ -540,7 +549,8 @@ void srte_lsp_set_metric(struct srte_lsp *lsp,
 void srte_lsp_unset_metric(struct srte_lsp *lsp,
 			   enum srte_candidate_metric_type type);
 struct srte_candidate *srte_candidate_find(struct srte_policy *policy,
-					   uint32_t preference);
+					   uint32_t preference,
+					   const char *name);
 struct srte_segment_entry *
 srte_segment_entry_find(struct srte_segment_list *segment_list, uint32_t index);
 void srte_candidate_status_update(struct srte_candidate *candidate, int status);

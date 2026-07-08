@@ -285,9 +285,8 @@ void pathd_create_one_hidden_candidate(struct srte_policy *policy)
 
 	segment_list = srte_segment_list_new();
 	strlcpy(segment_list->name, "hidden-segment", sizeof(segment_list->name));
-	candidate = srte_candidate_add(policy, 0, SRTE_ORIGIN_LOCAL, NULL);
-	strlcpy(candidate->name, "hidden", sizeof(candidate->name));
-	candidate->weight = 1;
+	candidate = srte_candidate_add(policy, 0, SRTE_ORIGIN_LOCAL, NULL,
+				       "hidden");
 	candidate->segment_list = segment_list;
 	SET_FLAG(candidate->flags, F_CANDIDATE_HIDDEN);
 }
@@ -445,7 +444,19 @@ int pathd_srte_policy_binding_v6_sid_modify(struct nb_cb_modify_args *args)
 	case NB_EV_APPLY:
 		policy = nb_running_get_entry(args->dnode, NULL, true);
 		policy->binding_v6_sid = binding_sid;
-		policy->binding_sid_valid = true;
+		{
+			bool old_valid = policy->binding_sid_valid;
+
+			policy->binding_sid_valid = false;
+			if (policy->binding_locator[0])
+				policy->binding_sid_valid =
+					path_validate_sids_by_locator_name(
+						policy->binding_locator,
+						&policy->binding_v6_sid);
+
+			if (!old_valid && !policy->binding_sid_valid)
+				break;
+		}
 		SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 		break;
 	}
@@ -456,15 +467,20 @@ int pathd_srte_policy_binding_v6_sid_modify(struct nb_cb_modify_args *args)
 int pathd_srte_policy_binding_v6_sid_destroy(struct nb_cb_destroy_args *args)
 {
 	struct srte_policy *policy;
+	bool old_valid;
 
 	if (args->event != NB_EV_APPLY)
 		return NB_OK;
 
 	policy = nb_running_get_entry(args->dnode, NULL, true);
 	memset(&policy->binding_v6_sid, 0, sizeof(struct ipaddr));
+	old_valid = policy->binding_sid_valid;
 	policy->binding_sid_valid = false;
-	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 
+	if (!old_valid)
+		return NB_OK;
+
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 	return NB_OK;
 }
 
@@ -475,6 +491,7 @@ int pathd_srte_policy_binding_locator_modify(struct nb_cb_modify_args *args)
 {
 	struct srte_policy *policy;
 	const char *name;
+	bool old_valid;
 
 	if (args->event != NB_EV_APPLY)
 		return NB_OK;
@@ -486,24 +503,35 @@ int pathd_srte_policy_binding_locator_modify(struct nb_cb_modify_args *args)
 	    strcmp(policy->binding_locator, name) == 0)
 		return NB_OK;
 
+	old_valid = policy->binding_sid_valid;
 	strlcpy(policy->binding_locator, name, sizeof(policy->binding_locator));
-	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
+	policy->binding_sid_valid = path_validate_sids_by_locator_name(
+		policy->binding_locator, &policy->binding_v6_sid);
 
+	if (!old_valid && !policy->binding_sid_valid)
+		return NB_OK;
+
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 	return NB_OK;
 }
 
 int pathd_srte_policy_binding_locator_destroy(struct nb_cb_destroy_args *args)
 {
 	struct srte_policy *policy;
+	bool old_valid;
 
 	if (args->event != NB_EV_APPLY)
 		return NB_OK;
 
 	policy = nb_running_get_entry(args->dnode, NULL, true);
 	policy->binding_locator[0] = '\0';
+	old_valid = policy->binding_sid_valid;
 	policy->binding_sid_valid = false;
-	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 
+	if (!old_valid)
+		return NB_OK;
+
+	SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
 	return NB_OK;
 }
 
@@ -515,16 +543,49 @@ int pathd_srte_policy_candidate_path_create(struct nb_cb_create_args *args)
 	struct srte_policy *policy;
 	struct srte_candidate *candidate;
 	uint32_t preference;
+	const char *name, *segment_list_name;
 
-	if (args->event != NB_EV_APPLY)
+	if (args->event != NB_EV_APPLY && args->event != NB_EV_VALIDATE)
 		return NB_OK;
+
+	if (args->event == NB_EV_VALIDATE) {
+		struct srte_candidate *candidate_tmp;
+
+		policy = nb_running_get_entry(args->dnode, NULL, false);
+		if (policy == NULL)
+			return NB_OK;
+
+		preference = yang_dnode_get_uint32(args->dnode, "preference");
+		name = yang_dnode_get_string(args->dnode, "name");
+		segment_list_name = yang_dnode_get_string(args->dnode,
+							  "segment-list-name");
+
+		RB_FOREACH (candidate_tmp, srte_candidate_head,
+			    &policy->candidate_paths) {
+			if (candidate_tmp->segment_list == NULL)
+				continue;
+			if (strcmp(candidate_tmp->segment_list->name,
+				   segment_list_name)
+				    == 0
+			    && candidate_tmp->preference == preference) {
+				snprintf(args->errmsg, args->errmsg_len,
+					 "One policy not allow config the same segment-list");
+				return NB_ERR_VALIDATION;
+			}
+		}
+		return NB_OK;
+	}
 
 	policy = nb_running_get_entry(args->dnode, NULL, true);
 	preference = yang_dnode_get_uint32(args->dnode, "preference");
-	candidate =
-		srte_candidate_add(policy, preference, SRTE_ORIGIN_LOCAL, NULL);
+	name = yang_dnode_get_string(args->dnode, "name");
+
+	candidate = srte_candidate_add(policy, preference, SRTE_ORIGIN_LOCAL,
+				       NULL, name);
+
 	nb_running_set_entry(args->dnode, candidate);
 	SET_FLAG(candidate->flags, F_CANDIDATE_NEW);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
 }
@@ -538,46 +599,7 @@ int pathd_srte_policy_candidate_path_destroy(struct nb_cb_destroy_args *args)
 
 	candidate = nb_running_unset_entry(args->dnode);
 	SET_FLAG(candidate->flags, F_CANDIDATE_DELETED);
-
-	return NB_OK;
-}
-
-/*
- * XPath: /frr-pathd:pathd/srte/policy/candidate-path/name
- */
-int pathd_srte_policy_candidate_path_name_modify(struct nb_cb_modify_args *args)
-{
-	struct srte_candidate *candidate;
-	const char *name;
-	char xpath[XPATH_MAXLEN];
-	char xpath_buf[XPATH_MAXLEN - 3];
-
-	if (args->event != NB_EV_APPLY && args->event != NB_EV_VALIDATE)
-		return NB_OK;
-
-	/* the candidate name is fixed after setting it once, this is checked
-	 * here */
-	if (args->event == NB_EV_VALIDATE) {
-		/* first get the precise path to the candidate path */
-		yang_dnode_get_path(args->dnode, xpath_buf, sizeof(xpath_buf));
-		snprintf(xpath, sizeof(xpath), "%s%s", xpath_buf, "/..");
-
-		candidate = nb_running_get_entry_non_rec(NULL, xpath, false);
-
-		/* then check if it exists and if the name was provided */
-		if (candidate && strlen(candidate->name) > 0) {
-			flog_warn(EC_LIB_NB_CB_CONFIG_VALIDATE,
-				  "The candidate name is fixed!");
-			return NB_ERR_RESOURCE;
-		} else
-			return NB_OK;
-	}
-
-	candidate = nb_running_get_entry(args->dnode, NULL, true);
-
-	name = yang_dnode_get_string(args->dnode, NULL);
-	strlcpy(candidate->name, name, sizeof(candidate->name));
-	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
 }
@@ -857,6 +879,7 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 	refcounter_increase(candidate->segment_list);
 	SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
 }
@@ -879,6 +902,7 @@ int pathd_srte_policy_candidate_path_segment_list_name_destroy(
 	candidate->segment_list = NULL;
 	candidate->lsp->segment_list = NULL;
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
 }
@@ -912,27 +936,6 @@ int pathd_srte_policy_candidate_path_bandwidth_destroy(
 	assert(args->context != NULL);
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
 	srte_candidate_unset_bandwidth(candidate);
-	return NB_OK;
-}
-
-/*
- * XPath: /frr-pathd:pathd/srte/policy/candidate-path/weight
- */
-int pathd_srte_policy_candidate_path_weight_modify(
-	struct nb_cb_modify_args *args)
-{
-	struct srte_candidate *candidate;
-	uint32_t weight;
-
-	if (args->event != NB_EV_APPLY)
-		return NB_OK;
-
-	candidate = nb_running_get_entry(args->dnode, NULL, true);
-	weight = yang_dnode_get_uint32(args->dnode, NULL);
-	candidate->weight = weight;
-
-	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
-	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 	return NB_OK;
 }
 

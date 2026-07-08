@@ -17,6 +17,8 @@
 #include "nexthop.h"
 #include "vrf.h"
 #include "typesafe.h"
+#include "hash.h"
+#include "srv6.h"
 
 #include "pathd/pathd.h"
 #include "pathd/path_ted.h"
@@ -47,6 +49,74 @@ struct in_addr g_router_id_v4;
 struct in6_addr g_router_id_v6;
 pthread_mutex_t g_router_id_v4_mtx = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t g_router_id_v6_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+static struct hash *srv6_locators_hash;
+
+static unsigned int locator_hash_key_make(const void *p)
+{
+	const struct srv6_locator *loc = p;
+	return string_hash_make(loc->name);
+}
+
+static bool locator_hash_same(const void *p1, const void *p2)
+{
+	const struct srv6_locator *loc1 = p1;
+	const struct srv6_locator *loc2 = p2;
+	return strcmp(loc1->name, loc2->name) == 0;
+}
+
+static struct srv6_locator *locator_lookup_by_name(const char *name)
+{
+	struct srv6_locator tmp = {};
+
+	if (!name || name[0] == '\0')
+		return NULL;
+	strlcpy(tmp.name, name, SRV6_LOCNAME_SIZE);
+	return hash_lookup(srv6_locators_hash, &tmp);
+}
+
+bool path_validate_sids_by_locator_name(const char *loc_name, struct ipaddr *sid)
+{
+	struct srv6_locator *loc;
+	struct prefix_ipv6 sid_pfx = {}, loc_pfx = {};
+
+	if (!loc_name)
+		return false;
+
+	loc = locator_lookup_by_name(loc_name);
+	if (!loc)
+		return false;
+
+	sid_pfx.family = AF_INET6;
+	sid_pfx.prefixlen = loc->block_bits_length + loc->node_bits_length;
+	sid_pfx.prefix = sid->ipaddr_v6;
+	apply_mask_ipv6(&sid_pfx);
+
+	loc_pfx.family = AF_INET6;
+	loc_pfx.prefixlen = loc->block_bits_length + loc->node_bits_length;
+	loc_pfx.prefix = loc->prefix.prefix;
+	apply_mask_ipv6(&loc_pfx);
+
+	return memcmp(&sid_pfx, &loc_pfx, sizeof(struct prefix_ipv6)) == 0;
+}
+
+void path_zebra_srv6_locators_walk(void (*func)(struct srv6_locator *, void *),
+				   void *arg)
+{
+	struct srv6_locator *loc;
+	struct hash_bucket *hb;
+	unsigned int i;
+
+	if (!srv6_locators_hash)
+		return;
+
+	for (i = 0; i < srv6_locators_hash->size; i++) {
+		for (hb = srv6_locators_hash->index[i]; hb; hb = hb->next) {
+			loc = hb->data;
+			func(loc, arg);
+		}
+	}
+}
 
 /**
  * Gives the IPv4 router ID received from Zebra.
@@ -93,6 +163,13 @@ static void path_zebra_connected(struct zclient *zclient)
 	zclient_send_reg_requests(zclient, VRF_DEFAULT);
 	zclient_send_router_id_update(zclient, ZEBRA_ROUTER_ID_ADD, AFI_IP6,
 				      VRF_DEFAULT);
+
+	/* Request locators for all policies that have a binding_locator */
+	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
+		if (policy->binding_locator[0])
+			srv6_manager_get_locator(zclient,
+						 policy->binding_locator);
+	}
 
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
 		struct srte_candidate *candidate;
@@ -184,9 +261,15 @@ void path_zebra_add_sr_policy(struct srte_policy *policy,
 	zp.segment_list.type = ZEBRA_LSP_SRTE;
 	zp.segment_list.local_label = policy->binding_sid;
 	zp.segment_list.label_num = 0;
-	RB_FOREACH (segment, srte_segment_entry_head, &segment_list->segments)
+	RB_FOREACH (segment, srte_segment_entry_head, &segment_list->segments) {
+		if (zp.segment_list.label_num >= MPLS_MAX_LABELS) {
+			zlog_warn("SR-TE policy %s: segment list exceeds MPLS_MAX_LABELS (%d), truncating",
+				  policy->name, MPLS_MAX_LABELS);
+			break;
+		}
 		zp.segment_list.labels[zp.segment_list.label_num++] =
 			segment->sid_value;
+	}
 	policy->status = SRTE_POLICY_STATUS_GOING_UP;
 
 	(void)zebra_send_sr_policy(zclient, ZEBRA_SR_POLICY_SET, &zp);
@@ -216,27 +299,36 @@ static void path_zebra_encode_srv6_policy(struct zapi_sr_policy *zp,
 					  struct srte_candidate_group *group)
 {
 	struct srte_candidate *cand;
-	uint32_t idx = 0;
+	uint32_t idx;
 
 	if (!group)
 		return;
 
+	idx = zp->srv6_tunnel.path_num;
 	RB_FOREACH (cand, srte_candidate_pref_head, &group->candidate_paths) {
 		struct srte_segment_list *sl;
 
-		if (cand->detect_status != SRTE_DETECT_UP)
+		if (CHECK_FLAG(cand->flags, F_CANDIDATE_DELETED))
 			continue;
-		sl = cand->lsp ? cand->lsp->segment_list : NULL;
+		if (cand->detect_status == SRTE_DETECT_DOWN)
+			continue;
+		sl = cand->segment_list;
 		if (!sl)
 			continue;
-		if (idx >= ZEBRA_SID_LIST_MAX_NUM)
+		if (idx >= ZEBRA_SID_LIST_MAX_NUM) {
+			zlog_warn("SR-TE policy %s: SRV6 sidlist count exceeds max (%d), skipping remaining",
+				  zp->name, ZEBRA_SID_LIST_MAX_NUM);
 			break;
+		}
 
 		strlcpy(zp->srv6_tunnel.sidlists[idx].sidlist_name, sl->name,
 			sizeof(zp->srv6_tunnel.sidlists[idx].sidlist_name));
-		zp->srv6_tunnel.sidlists[idx].weight = cand->weight;
+		zp->srv6_tunnel.sidlists[idx].weight = 1;
 		zp->srv6_tunnel.sidlists[idx].my_discriminator =
 			cand->my_discriminator;
+		if (CHECK_FLAG(group->flags, F_CPATH_GROUP_BEST))
+			zp->srv6_tunnel.sidlists[idx].flags |=
+				SRV6_SID_LIST_BEST;
 		if (CHECK_FLAG(group->flags, F_CPATH_GROUP_BACKUP))
 			zp->srv6_tunnel.sidlists[idx].flags |=
 				SRV6_SID_LIST_BACKUP;
@@ -251,6 +343,7 @@ static void path_zebra_encode_srv6_policy(struct zapi_sr_policy *zp,
 void path_zebra_add_srv6_policy(struct srte_policy *policy)
 {
 	struct zapi_sr_policy zp = {};
+	struct srv6_locator *loc = NULL;
 
 	zp.color = policy->color;
 	zp.endpoint = policy->endpoint;
@@ -258,38 +351,80 @@ void path_zebra_add_srv6_policy(struct srte_policy *policy)
 	zp.tunnel_type = SRTE_TUNNEL_TYPE_SRV6;
 	zp.segment_list.local_label = policy->binding_sid;
 
-	if (policy->binding_v6_sid.ipa_type == IPADDR_V6) {
+	if (policy->binding_sid_valid)
+		loc = locator_lookup_by_name(policy->binding_locator);
+
+	if (loc) {
+		char bsid_str[INET6_ADDRSTRLEN];
+
 		zp.bsid.sid_v6 = policy->binding_v6_sid;
+		zp.bsid.block_bits_length = loc->block_bits_length;
+		zp.bsid.node_bits_length = loc->node_bits_length;
+		zp.bsid.function_bits_length = loc->function_bits_length;
+		zp.bsid.argument_bits_length = loc->argument_bits_length;
+		zp.bsid.format = CHECK_FLAG(loc->flags, SRV6_LOCATOR_USID)
+					 ? SRV6_FORMAT_USID_3216
+					 : SRV6_FORMAT_F1;
+		zp.bsid.compress = true;
+
+		ipaddr2str(&policy->binding_v6_sid, bsid_str, sizeof(bsid_str));
+		PATH_POLICY_DEBUG(
+			"SR-TE(%s, %u): sending BSID %s locator=%s lengths=%u/%u/%u/%u",
+			policy->name, policy->color, bsid_str,
+			loc->name, loc->block_bits_length,
+			loc->node_bits_length, loc->function_bits_length,
+			loc->argument_bits_length);
+	} else {
+		PATH_POLICY_DEBUG(
+			"SR-TE(%s, %u): BSID not sent (valid=%d locator=%s loc=%p)",
+			policy->name, policy->color,
+			policy->binding_sid_valid,
+			policy->binding_locator, loc);
 	}
 
 	path_zebra_encode_srv6_policy(&zp, policy->best_candidate_group);
 
-	/* Store old paths and encode backup */
-	zp.srv6_tunnel.path_num_old = zp.srv6_tunnel.path_num;
-	memcpy(zp.srv6_tunnel.sidlists_old, zp.srv6_tunnel.sidlists,
-	       sizeof(zp.srv6_tunnel.sidlists_old));
-
-	if (policy->backup_candidate_group) {
-		struct zapi_sr_policy zp_backup = {};
-		path_zebra_encode_srv6_policy(&zp_backup,
-					      policy->backup_candidate_group);
-		zp.srv6_tunnel.path_num += zp_backup.srv6_tunnel.path_num;
-	}
+	path_zebra_encode_srv6_policy(&zp, policy->backup_candidate_group);
 
 	policy->status = SRTE_POLICY_STATUS_UP;
+
+	PATH_POLICY_DEBUG(
+		"SR-TE(%s, %u): add_srv6_policy path_num=%u",
+		policy->name, policy->color, zp.srv6_tunnel.path_num);
+
 	(void)zebra_send_sr_policy(zclient, ZEBRA_SRV6_POLICY_SET, &zp);
 }
 
 void path_zebra_delete_srv6_policy(struct srte_policy *policy)
 {
 	struct zapi_sr_policy zp = {};
+	struct srv6_locator *loc = NULL;
 
 	zp.color = policy->color;
 	zp.endpoint = policy->endpoint;
 	strlcpy(zp.name, policy->name, sizeof(zp.name));
 	zp.tunnel_type = SRTE_TUNNEL_TYPE_SRV6;
 	zp.srv6_tunnel.path_num = 0;
+
+	if (policy->binding_sid_valid)
+		loc = locator_lookup_by_name(policy->binding_locator);
+
+	if (loc) {
+		zp.bsid.sid_v6 = policy->binding_v6_sid;
+		zp.bsid.block_bits_length = loc->block_bits_length;
+		zp.bsid.node_bits_length = loc->node_bits_length;
+		zp.bsid.function_bits_length = loc->function_bits_length;
+		zp.bsid.argument_bits_length = loc->argument_bits_length;
+		zp.bsid.format = CHECK_FLAG(loc->flags, SRV6_LOCATOR_USID)
+					 ? SRV6_FORMAT_USID_3216
+					 : SRV6_FORMAT_F1;
+		zp.bsid.compress = true;
+	}
+
 	policy->status = SRTE_POLICY_STATUS_DOWN;
+
+	PATH_POLICY_DEBUG(
+		"SR-TE(%s, %u): delete_srv6_policy", policy->name, policy->color);
 
 	(void)zebra_send_sr_policy(zclient, ZEBRA_SRV6_POLICY_DELETE, &zp);
 }
@@ -422,10 +557,109 @@ static int path_zebra_opaque_msg_handler(ZAPI_CALLBACK_ARGS)
 	return ret;
 }
 
+static void path_handle_locator_change(struct srv6_locator *loc, bool is_del)
+{
+	struct srte_policy *policy;
+	int changed = 0;
+
+	zlog_debug("Locator %s change event (is_del=%d) lengths=%u/%u/%u/%u",
+		   loc->name, is_del, loc->block_bits_length,
+		   loc->node_bits_length, loc->function_bits_length,
+		   loc->argument_bits_length);
+
+	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
+		bool old_valid;
+
+		if (!policy->binding_locator[0] ||
+		    strcmp(policy->binding_locator, loc->name) != 0)
+			continue;
+
+		old_valid = policy->binding_sid_valid;
+		policy->binding_sid_valid =
+			!is_del && path_validate_sids_by_locator_name(
+					   loc->name, &policy->binding_v6_sid);
+
+		zlog_debug("  policy %s: binding_sid_valid %d → %d",
+			   policy->name, old_valid,
+			   policy->binding_sid_valid);
+
+		if (!old_valid && !policy->binding_sid_valid)
+			continue;
+
+		changed++;
+		SET_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED);
+	}
+
+	if (changed) {
+		zlog_debug("  %d policies updated, applying changes", changed);
+		srte_apply_changes();
+	}
+}
+
+static int path_zebra_process_srv6_locator_add(ZAPI_CALLBACK_ARGS)
+{
+	struct srv6_locator *loc;
+	struct srv6_locator *old_loc;
+
+	loc = srv6_locator_alloc("");
+	if (zapi_srv6_locator_decode(zclient->ibuf, loc) < 0) {
+		srv6_locator_free(loc);
+		return -1;
+	}
+
+	old_loc = locator_lookup_by_name(loc->name);
+	if (!old_loc) {
+		hash_get(srv6_locators_hash, loc, hash_alloc_intern);
+		path_handle_locator_change(loc, false);
+	} else if (memcmp(&old_loc->prefix, &loc->prefix,
+			  sizeof(old_loc->prefix)) != 0 ||
+		   old_loc->block_bits_length != loc->block_bits_length ||
+		   old_loc->node_bits_length != loc->node_bits_length ||
+		   old_loc->function_bits_length != loc->function_bits_length ||
+		   old_loc->argument_bits_length != loc->argument_bits_length ||
+		   old_loc->algonum != loc->algonum ||
+		   old_loc->flags != loc->flags) {
+		old_loc->prefix = loc->prefix;
+		old_loc->block_bits_length = loc->block_bits_length;
+		old_loc->node_bits_length = loc->node_bits_length;
+		old_loc->function_bits_length = loc->function_bits_length;
+		old_loc->argument_bits_length = loc->argument_bits_length;
+		old_loc->algonum = loc->algonum;
+		old_loc->flags = loc->flags;
+		old_loc->sid_format = NULL;
+		path_handle_locator_change(old_loc, false);
+		srv6_locator_free(loc);
+	} else {
+		srv6_locator_free(loc);
+	}
+
+	return 0;
+}
+
+static int path_zebra_process_srv6_locator_delete(ZAPI_CALLBACK_ARGS)
+{
+	struct srv6_locator loc = {};
+	struct srv6_locator *loctmp;
+
+	if (zapi_srv6_locator_decode(zclient->ibuf, &loc) < 0)
+		return -1;
+
+	loctmp = locator_lookup_by_name(loc.name);
+	if (loctmp) {
+		hash_release(srv6_locators_hash, loctmp);
+		srv6_locator_free(loctmp);
+	}
+
+	path_handle_locator_change(&loc, true);
+	return 0;
+}
+
 static zclient_handler *const path_handlers[] = {
 	[ZEBRA_SR_POLICY_NOTIFY_STATUS] = path_zebra_sr_policy_notify_status,
 	[ZEBRA_ROUTER_ID_UPDATE] = path_zebra_router_id_update,
 	[ZEBRA_OPAQUE_MESSAGE] = path_zebra_opaque_msg_handler,
+	[ZEBRA_SRV6_LOCATOR_ADD] = path_zebra_process_srv6_locator_add,
+	[ZEBRA_SRV6_LOCATOR_DELETE] = path_zebra_process_srv6_locator_delete,
 };
 
 /**
@@ -435,6 +669,9 @@ static zclient_handler *const path_handlers[] = {
  */
 void path_zebra_init(struct event_loop *master)
 {
+	srv6_locators_hash = hash_create(locator_hash_key_make, locator_hash_same,
+					 "pathd SRv6 locators");
+
 	/* Initialize asynchronous zclient. */
 	zclient = zclient_new(master, &zclient_options_default, path_handlers,
 			      array_size(path_handlers));
@@ -455,6 +692,10 @@ void path_zebra_init(struct event_loop *master)
 
 void path_zebra_stop(void)
 {
+	hash_clean(srv6_locators_hash, (void (*)(void *))srv6_locator_free);
+	hash_free(srv6_locators_hash);
+	srv6_locators_hash = NULL;
+
 	zclient_stop(zclient);
 	zclient_free(zclient);
 	event_cancel(&t_sync_connect);
