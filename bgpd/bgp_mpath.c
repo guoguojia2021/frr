@@ -436,14 +436,29 @@ void bgp_path_info_mpath_update(struct bgp *bgp, struct bgp_dest *dest,
 	debug = bgp_debug_bestpath(dest);
 
 	if (old_best) {
+		struct attr *saved_mp_attr;
+
 		old_mpath_count = bgp_dest_mpath_count(dest);
 		if (old_mpath_count == 1)
 			SET_FLAG(old_best->flags, BGP_PATH_MULTIPATH);
 		old_cum_bw = bgp_dest_mpath_cumbw(dest);
+		/*
+		 * Preserve the cached aggregate attribute across the mpath
+		 * reset. bgp_path_info_mpath_aggregate_update() detects an
+		 * aggregate change by comparing the freshly interned attr
+		 * against this cache; if we destroy it here it always sees a
+		 * NULL cache, unconditionally sets BGP_PATH_ATTR_CHANGED and
+		 * triggers a spurious zebra re-install of ECMP routes.
+		 */
+		saved_mp_attr = bgp_dest_mpath_attr(dest);
+		if (dest->mpath)
+			dest->mpath->mp_attr = NULL;
 		bgp_dest_mpath_count_set(dest, 0);
 		bgp_dest_mpath_lb_update(dest, false, false, 0);
 		bgp_path_info_mpath_free(&dest->mpath);
 		dest->mpath = NULL;
+		if (saved_mp_attr)
+			bgp_dest_mpath_attr_set(dest, saved_mp_attr);
 	}
 
 	if (new_best) {
@@ -517,7 +532,7 @@ void bgp_path_info_mpath_update(struct bgp *bgp, struct bgp_dest *dest,
 			if (cur_iterator != new_best)
 				SET_FLAG(cur_iterator->flags, BGP_PATH_MULTIPATH);
 
-			if (!old_mpath)
+			if (cur_iterator != new_best && !old_mpath)
 				mpath_changed = true;
 
 			if (ecommunity_linkbw_present(bgp_attr_get_ecommunity(cur_iterator->attr),
