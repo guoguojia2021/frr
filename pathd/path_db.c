@@ -52,6 +52,7 @@ static void path_monotime_to_realtime(time_t time, char *realtime)
 
 void path_db_init(void)
 {
+	return; /* DB disabled: Redis not available */
 	int ret;
 	char dbErrMsg[100] = {0};
 
@@ -235,6 +236,7 @@ static void release_redis_DB_Data(DB_FieldValue_List *pstDataLst)
 
 void redis_Db_Sid_List_SetEntry(struct srte_segment_list *segl)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char field[PATH_DB_MAX_KEY_LEN] = {0};
@@ -308,6 +310,7 @@ void redis_Db_Sid_List_SetEntry(struct srte_segment_list *segl)
 
 void redis_Db_Sid_List_DelEntry(struct srte_segment_list *segl)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char set_key[PATH_DB_MAX_KEY_LEN] = {0};
@@ -364,6 +367,7 @@ void redis_Db_Sid_List_DelEntry(struct srte_segment_list *segl)
 
 void redis_Db_Policy_SetEntry(struct srte_policy *policy)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char field[PATH_DB_MAX_KEY_LEN] = {0};
@@ -427,6 +431,7 @@ void redis_Db_Policy_SetEntry(struct srte_policy *policy)
 
 void redis_Db_Policy_DelEntry(struct srte_policy *policy)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char dbErrMsg[100] = {0};
@@ -452,6 +457,7 @@ void redis_Db_Policy_DelEntry(struct srte_policy *policy)
 
 void redis_Db_Cpath_SetEntry(struct srte_candidate *candidate)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char field[PATH_DB_MAX_KEY_LEN] = {0};
@@ -546,6 +552,7 @@ void redis_Db_Cpath_SetEntry(struct srte_candidate *candidate)
 
 void redis_Db_Cpath_DelEntry(struct srte_candidate *candidate)
 {
+	return; /* DB disabled */
 	int ret;
 	char key[PATH_DB_MAX_KEY_LEN] = {0};
 	char dbErrMsg[100] = {0};

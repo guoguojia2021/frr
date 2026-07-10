@@ -365,9 +365,8 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		nexthop_del_srv6_seg6local(&nexthop);
 		return -1;
 	}
-
-	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p,
-				NULL, re, &ng, false);
+	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p, NULL, re, &ng,
+				 false);
 
 	nexthop_del_srv6_seg6local(&nexthop);
 
@@ -396,8 +395,7 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 
 	rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
 		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE,
-		   &p, NULL, NULL, 0,
-		   zvrf->table_id, 0, 0, false);
+		   &p, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
 
 	osid->installed = false;
 }

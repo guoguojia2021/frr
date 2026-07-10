@@ -116,6 +116,14 @@ struct zebra_mlag_info {
 #define RTADV_TIMER_WHEEL_SLOTS_NO  100
 #define ICMPV6_JOIN_TIMER_EXP_MS    100
 
+PREDECL_DLIST(nhg_update_entry_list);
+struct nhg_update_entry {
+	struct nhg_hash_entry *nhe;
+	struct nhg_update_entry_list_item list;
+};
+
+DECLARE_DLIST(nhg_update_entry_list, struct nhg_update_entry, list);
+
 struct zebra_router {
 	atomic_bool in_shutdown;
 
@@ -234,6 +242,8 @@ struct zebra_router {
 	uint8_t protodown_r_bit;
 
 	uint64_t nexthop_weight_scale_value;
+
+	struct nhg_update_entry_list_head nhg_update_list;
 };
 
 struct pend_list{
@@ -275,6 +285,9 @@ extern void zebra_router_sweep_nhgs(void);
 extern void zebra_router_show_table_summary(struct vty *vty);
 
 extern uint32_t zebra_router_get_next_sequence(void);
+
+extern void nhg_update_entry_free(struct nhg_update_entry *nhg_entry);
+extern struct nhg_update_entry *nhg_update_entry_create(void);
 
 static inline vrf_id_t zebra_vrf_get_evpn_id(void)
 {

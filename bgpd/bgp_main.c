@@ -26,6 +26,7 @@
 #include "bfd.h"
 #include "libfrr.h"
 #include "ns.h"
+#include "lib/bitmap.h"
 #include "libagentx.h"
 
 #include "bgpd/bgpd.h"
@@ -260,6 +261,8 @@ static __attribute__((__noreturn__)) void bgp_exit(int status)
 	list_delete(&bm->addresses);
 
 	bgp_lp_finish();
+
+	bitmap_free(bm->bitmap_leakvrf);
 
 	memset(bm, 0, sizeof(*bm));
 

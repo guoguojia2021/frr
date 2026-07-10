@@ -21,6 +21,7 @@
 
 DEFINE_MTYPE_STATIC(ZEBRA, RIB_TABLE_INFO, "RIB table info");
 DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_RT_TABLE, "Zebra VRF table");
+DEFINE_MTYPE_STATIC(ZEBRA, NHG_UPDATE_ENTRY, "Nexthop group update entry");
 
 struct zebra_router zrouter = {
 	.multipath_num = MULTIPATH_NUM,
@@ -264,6 +265,19 @@ void zebra_router_terminate(void)
 	hash_clean_and_free(&zrouter.qdisc_hash, (void (*)(void *)) zebra_tc_qdisc_free);
 	hash_clean_and_free(&zrouter.class_hash, (void (*)(void *)) zebra_tc_class_free);
 
+	/* Clean up nhg update list */
+	{
+		struct nhg_update_entry *nhg_entry;
+
+		frr_each_safe (nhg_update_entry_list, &zrouter.nhg_update_list,
+			       nhg_entry) {
+			nhg_update_entry_list_del(&zrouter.nhg_update_list,
+						  nhg_entry);
+			nhg_entry->nhe = NULL;
+			nhg_update_entry_free(nhg_entry);
+		}
+	}
+
 #ifdef HAVE_SCRIPTING
 	zebra_script_destroy();
 #endif
@@ -278,6 +292,19 @@ bool zebra_router_notify_on_ack(void)
 	return !zrouter.asic_offloaded || zrouter.notify_on_ack;
 }
 
+struct nhg_update_entry *nhg_update_entry_create(void)
+{
+	struct nhg_update_entry *entry;
+
+	entry = XCALLOC(MTYPE_NHG_UPDATE_ENTRY, sizeof(struct nhg_update_entry));
+	return entry;
+}
+
+void nhg_update_entry_free(struct nhg_update_entry *nhg_entry)
+{
+	XFREE(MTYPE_NHG_UPDATE_ENTRY, nhg_entry);
+}
+
 void zebra_router_init(bool asic_offload, bool notify_on_ack,
 		       bool v6_with_v4_nexthop)
 {
@@ -290,6 +317,8 @@ void zebra_router_init(bool asic_offload, bool notify_on_ack,
 	zrouter.packets_to_process = ZEBRA_ZAPI_PACKETS_TO_PROCESS;
 
 	zrouter.nhg_keep = ZEBRA_DEFAULT_NHG_KEEP_TIMER;
+
+	nhg_update_entry_list_init(&zrouter.nhg_update_list);
 
 	/*Init V6 RA batching stuffs*/
 	zrouter.ra_wheel = wheel_init(zrouter.master, RTADV_TIMER_WHEEL_PERIOD_MS,
