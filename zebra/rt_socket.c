@@ -187,7 +187,7 @@ static int kernel_rtm(int cmd, const struct prefix *p,
 			} break;
 			}
 			break;
-			}
+		}
 
 			switch (p->family) {
 		case AF_INET:
@@ -306,6 +306,7 @@ enum zebra_dplane_result kernel_route_update(struct zebra_dplane_ctx *ctx)
 {
 	enum zebra_dplane_result res = ZEBRA_DPLANE_REQUEST_SUCCESS;
 	uint32_t type, old_type;
+	uint32_t flag, old_flag;
 
 	if (dplane_ctx_get_src(ctx) != NULL) {
 		zlog_err("route add: IPv6 sourcedest routes unsupported!");

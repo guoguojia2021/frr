@@ -51,6 +51,9 @@
 #include "zebra/zebra_evpn_mh.h"
 #include "zebra/zebra_script.h"
 #include "zebra/zebra_trace.h"
+#include "zebra/zebra_srte.h"
+#include "zebra/zebra_db.h"
+#include "lib/srv6.h"
 
 DEFINE_MGROUP(ZEBRA, "zebra");
 
@@ -207,6 +210,7 @@ struct wq_nhg_wrapper {
 	} u;
 	bool deletion;
 };
+
 
 #define WQ_NHG_WRAPPER_TYPE_CTX  0x01
 #define WQ_NHG_WRAPPER_TYPE_NHG  0x02
@@ -495,7 +499,10 @@ static void route_entry_attach_ref(struct route_entry *re,
 	else
 		re->pic_nhe_id = 0;
 
-	zebra_nhg_increment_ref(new);
+	if (CHECK_FLAG(new->flags, NEXTHOP_GROUP_SEGMENTLIST))
+		zebra_nhg_srv6_increment_ref(new);
+	else
+		zebra_nhg_increment_ref(new);
 }
 
 /* Replace (if 'new_nhghe') or clear (if that's NULL) an re's nhe. */
@@ -536,7 +543,10 @@ done:
 		if (old_nhg->refcnt == 1)
 			ret = 1;
 
-		zebra_nhg_decrement_ref(old_nhg);
+		if (CHECK_FLAG(old_nhg->flags, NEXTHOP_GROUP_SEGMENTLIST))
+			zebra_nhg_srv6_decrement_ref(old_nhg);
+		else
+			zebra_nhg_decrement_ref(old_nhg);
 	}
 
 	return ret;
@@ -679,7 +689,14 @@ void rib_install_kernel(struct route_node *rn, struct route_entry *re,
 	/*
 	 * Install the resolved nexthop object first.
 	 */
-	zebra_nhg_install_kernel(re->nhe, re->type);
+	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)) {
+		if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_BSID)) {
+			/* TODO: zebra_bsid_install(rn, re); */
+			return;
+		}
+		zebra_nhg_srv6_install_kernel(re->nhe);
+	} else
+		zebra_nhg_install_kernel(re->nhe, re->type);
 
 	/*
 	 * If this is a replace to a new RE let the originator of the RE
@@ -762,6 +779,11 @@ void rib_uninstall_kernel(struct route_node *rn, struct route_entry *re)
 	 */
 	hook_call(rib_update, rn, "uninstalling from kernel");
 
+	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_BSID)) {
+		/* TODO: zebra_bsid_uninstall(rn, re); */
+		return;
+	}
+
 	switch (dplane_route_delete(rn, re)) {
 	case ZEBRA_DPLANE_REQUEST_QUEUED:
 		if (zvrf)
@@ -813,6 +835,131 @@ static int rib_can_delete_dest(rib_dest_t *dest)
 	return 1;
 }
 
+/*
+ * Process segment-list NHEs that depend on the given PIC NHE, whose
+ * recursive nexthop prefix is being deleted.
+ *
+ * Walks picnhe->nhg_srv6_dependents instead of a full hash_walk of
+ * zrouter.nhgs, reducing O(all NHGs) to O(affected NHGs) per deletion.
+ */
+static void zebra_update_srv6_pic_nhe(struct nhg_hash_entry *picnhe, afi_t afi,
+				      struct nexthop *nexthop)
+{
+	struct nhg_connected *rb_node_dep, *rb_node_dep2;
+	struct nhg_hash_entry *seg_nhe;
+	struct nexthop *nh;
+	struct nhg_update_entry *nhg_entry;
+	int ret;
+	int dependent_count = 0;
+
+	if (!picnhe)
+		return;
+
+	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+		zlog_debug("%s: picnhe %p (%u), afi=%d, nexthop=%pNHv",
+			   __func__, picnhe, picnhe->id, afi, nexthop);
+
+	/* Count dependents for debug */
+	if (IS_ZEBRA_DEBUG_NHG_DETAIL) {
+		frr_each (nhg_connected_tree, &picnhe->nhg_srv6_dependents,
+			  rb_node_dep)
+			dependent_count++;
+		zlog_debug("%s: picnhe %u has %d srv6 dependents",
+			   __func__, picnhe->id, dependent_count);
+	}
+
+	frr_each_safe (nhg_connected_tree, &picnhe->nhg_srv6_dependents,
+		       rb_node_dep) {
+		seg_nhe = rb_node_dep->nhe;
+
+		if (!CHECK_FLAG(seg_nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)
+		    || !CHECK_FLAG(seg_nhe->flags, NEXTHOP_GROUP_PIC_NHT))
+			continue;
+
+		for (nh = seg_nhe->nhg.nexthop; nh; nh = nh->next) {
+			if (!CHECK_FLAG(nh->flags, NEXTHOP_FLAG_RECURSIVE))
+				continue;
+
+			switch (afi) {
+			case AFI_IP:
+				ret = IPV4_ADDR_CMP(&nh->gate.ipv4,
+						    &nexthop->gate.ipv4);
+				break;
+			case AFI_IP6:
+				ret = IPV6_ADDR_CMP(&nh->gate.ipv6,
+						    &nexthop->gate.ipv6);
+				break;
+			case AFI_UNSPEC:
+			case AFI_L2VPN:
+			case AFI_BGP_LS:
+			case AFI_MAX:
+				continue;
+			}
+
+			if (ret != 0)
+				continue;
+
+			if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+				zlog_debug("%s: matched seg_nhe %p (%u), "
+					   "nexthop gateway matches",
+					   __func__, seg_nhe, seg_nhe->id);
+
+			if (nh->next == NULL && nh->prev == NULL) {
+				if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+					zlog_debug("%s: seg_nhe %u has no backup, "
+						   "marking invalid",
+						   __func__, seg_nhe->id);
+
+				UNSET_FLAG(seg_nhe->flags, NEXTHOP_GROUP_VALID);
+
+				frr_each_safe (nhg_connected_tree,
+					       &seg_nhe->nhg_srv6_depends,
+					       rb_node_dep2) {
+					UNSET_FLAG(rb_node_dep2->nhe->flags,
+						   NEXTHOP_GROUP_VALID);
+				}
+				break;
+			}
+
+			if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+				zlog_debug("%s: seg_nhe %u has backup, "
+					   "queueing for reinstall",
+					   __func__, seg_nhe->id);
+
+			nhg_entry = nhg_update_entry_create();
+			nhg_entry->nhe = seg_nhe;
+			nhg_update_entry_list_add_head(
+				&zrouter.nhg_update_list, nhg_entry);
+			break;
+		}
+	}
+
+	if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+		zlog_debug("%s: processing queued reinstalls", __func__);
+
+	frr_each_safe (nhg_update_entry_list, &zrouter.nhg_update_list,
+		       nhg_entry) {
+		if (nhg_entry->nhe == NULL) {
+			nhg_update_entry_list_del(&zrouter.nhg_update_list,
+						  nhg_entry);
+			nhg_update_entry_free(nhg_entry);
+			continue;
+		}
+
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: reinstalling nhe %p (%u) flags=0x%x",
+				   __func__, nhg_entry->nhe, nhg_entry->nhe->id,
+				   nhg_entry->nhe->flags);
+
+		UNSET_FLAG(nhg_entry->nhe->flags, NEXTHOP_GROUP_INSTALLED);
+		zebra_nhg_srv6_install_kernel(nhg_entry->nhe);
+
+		nhg_update_entry_list_del(&zrouter.nhg_update_list, nhg_entry);
+		nhg_entry->nhe = NULL;
+		nhg_update_entry_free(nhg_entry);
+	}
+}
+
 static void zebra_update_pic_nhe(struct route_node *rn)
 {
 	afi_t afi;
@@ -855,11 +1002,16 @@ static void zebra_update_pic_nhe(struct route_node *rn)
 
 	picnhe = hash_lookup(zrouter.nhgs, &pic_nh_lookup);
 
+	if (!picnhe) {
+		if (pic_nh_lookup.nhg.nexthop)
+			nexthops_free(pic_nh_lookup.nhg.nexthop);
+		return;
+	}
+
+	zebra_update_srv6_pic_nhe(picnhe, afi, nh);
+
 	if (pic_nh_lookup.nhg.nexthop)
 		nexthops_free(pic_nh_lookup.nhg.nexthop);
-
-	if (!picnhe)
-		return;
 
 	UNSET_FLAG(picnhe->flags, NEXTHOP_GROUP_VALID);
 
@@ -3138,7 +3290,11 @@ static void process_subq_nhg(struct listnode *lnode)
 				zsend_nhg_notify(nhe->type, nhe->zapi_instance,
 						 nhe->zapi_session, nhe->id,
 						 ZAPI_NHG_REMOVED);
-				zebra_nhg_decrement_ref(oldnhe);
+				if (CHECK_FLAG(oldnhe->flags,
+					       NEXTHOP_GROUP_SEGMENTLIST))
+					zebra_nhg_srv6_decrement_ref(oldnhe);
+				else
+					zebra_nhg_decrement_ref(oldnhe);
 			} else
 				zsend_nhg_notify(nhe->type, nhe->zapi_instance,
 						 nhe->zapi_session, nhe->id,
@@ -4753,6 +4909,7 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 	char nhname[PREFIX_STRLEN];
 	char backup_str[50];
 	char wgt_str[50];
+	char color_str[50];
 	char temp_str[10];
 	char label_str[MPLS_LABEL_STRLEN];
 	int i;
@@ -4802,11 +4959,17 @@ void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 	if (nexthop->weight)
 		snprintf(wgt_str, sizeof(wgt_str), "wgt %d,", nexthop->weight);
 
-	zlog_debug("%s(%s): %s %s[%u] %svrf %s(%u) %s%s with flags %s%s%s%s%s%s%s%s%s",
+	color_str[0] = '\0';
+	if (nexthop->srte_color)
+		snprintf(color_str, sizeof(color_str), "color %d,",
+			 nexthop->srte_color);
+
+	zlog_debug("%s(%s): %s %s[%u] %svrf %s(%u) %s%s %s%swith flags %s%s%s%s%s%s%s%s%s",
 		   straddr, VRF_LOGNAME(re_vrf),
 		   (nexthop->rparent ? "  NH" : "NH"), nhname, nexthop->ifindex,
 		   label_str, vrf ? vrf->aliasName : "Unknown", nexthop->vrf_id,
-		   wgt_str, backup_str,
+		   wgt_str, backup_str, color_str,
+		   nexthop->sidlist_name[0] != '\0' ? nexthop->sidlist_name : "NULL",
 		   (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE) ? "ACTIVE "
 								    : ""),
 		   (CHECK_FLAG(re->status, ROUTE_ENTRY_INSTALLED) ? "FIB " : ""),

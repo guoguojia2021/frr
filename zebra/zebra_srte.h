@@ -103,6 +103,17 @@ extern void zebra_free_sr_table(struct route_table *table);
 extern struct zebra_sr_policy *
 zebra_find_sr_policy_by_flag(struct prefix *p, afi_t afi, uint32_t color,
 			     uint8_t color_flag);
+extern struct zebra_sr_policy *
+zebra_sr_policy_match_by_nexthop(struct nexthop *nexthop);
+
+extern void zebra_binding_sid_route_add(struct zebra_sr_policy *policy,
+					struct zapi_sr_policy *zp);
+extern void zebra_binding_sid_route_del(struct zebra_sr_policy *policy,
+					struct zapi_sr_policy *zp);
+
+extern void zebra_srte_evaluate_rn_nexthops(struct zebra_sr_policy *policy,
+					    uint32_t seq,
+					    bool rt_delete);
 
 #ifdef __cplusplus
 }

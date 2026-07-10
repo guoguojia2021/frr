@@ -1813,6 +1813,51 @@ static ssize_t fill_seg6ipt_encap(char *buffer, size_t buflen,
 	return sizeof(struct seg6_iptunnel_encap) + srhlen;
 }
 
+static ssize_t fill_seg6ipt_encap_private(char *buffer, size_t buflen,
+					  const struct in6_addr *seg,
+					  const struct in6_addr *src,
+					  const char *segment_name,
+					  uint32_t discriminator)
+{
+	struct seg6_iptunnel_encap_pri *ipt;
+	struct ipv6_sr_hdr *srh;
+	const size_t srhlen = 40 + 8 + 64;
+
+	/*
+	 * Caution: Support only SINGLE-SID, not MULTI-SID
+	 * This function only supports the case where segs represents
+	 * a single SID. If you want to extend the SRv6 functionality,
+	 * you should improve the Boundary Check.
+	 * Ex. In case of set a SID-List include multiple-SIDs as an
+	 * argument of the Transit Behavior, we must support variable
+	 * boundary check for buflen.
+	 */
+	if (buflen < (sizeof(struct seg6_iptunnel_encap_pri) +
+		      sizeof(struct ipv6_sr_hdr) + 16))
+		return -1;
+
+	memset(buffer, 0, buflen);
+
+	ipt = (struct seg6_iptunnel_encap_pri *)buffer;
+	ipt->mode = SEG6_IPTUN_MODE_ENCAP;
+	srh = (struct ipv6_sr_hdr *)&ipt->srh;
+	srh->hdrlen = (srhlen >> 3) - 1;
+	srh->type = 4;
+	srh->segments_left = 0;
+	srh->first_segment = 0;
+	memcpy(&srh->segments[0], seg, sizeof(struct in6_addr));
+
+	if (src != NULL)
+		memcpy(&ipt->src, src, sizeof(struct in6_addr));
+
+	if (segment_name != NULL)
+		memcpy(ipt->segment_name, segment_name, sizeof(ipt->segment_name));
+
+	ipt->discriminator = discriminator;
+
+	return srhlen + 4;
+}
+
 static bool
 _netlink_nexthop_encode_seg6local_flavor(const struct nexthop *nexthop,
 					 struct nlmsghdr *nlmsg, size_t buflen)
@@ -3059,7 +3104,8 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 	struct rtattr *nest;
 	uint16_t encap;
 	uint32_t flag;
-	
+	struct in6_addr ipv6;
+
 	struct nlsock *nl =
 		kernel_netlink_nlsock_lookup(dplane_ctx_get_ns_sock(ctx));
 	
@@ -3156,10 +3202,19 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 			switch (nh->type) {
 			case NEXTHOP_TYPE_IPV4:
 			case NEXTHOP_TYPE_IPV4_IFINDEX:
-				if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
-						 &nh->gate.ipv4,
-						 IPV4_MAX_BYTELEN))
-					return 0;
+				if (CHECK_FLAG(nh->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+					req->nhm.nh_family = AF_INET6;
+					ipv4_to_ipv4_mapped_ipv6(&ipv6, nh->gate.ipv4);
+					if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
+							 &ipv6,
+							 IPV6_MAX_BYTELEN))
+						return 0;
+				} else {
+					if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
+							 &nh->gate.ipv4,
+							 IPV4_MAX_BYTELEN))
+						return 0;
+				}
 				break;
 			case NEXTHOP_TYPE_IPV6:
 			case NEXTHOP_TYPE_IPV6_IFINDEX:
@@ -3248,7 +3303,7 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 				nl_attr_nest_end(&req->n, nest);
 			}
 
-			if (nh->nh_srv6) {
+			if (nh->nh_srv6 && !CHECK_FLAG(nh->flags, NEXTHOP_FLAG_SRV6_BSID)) {
 				if (nh->nh_srv6->seg6local_action !=
 				    ZEBRA_SEG6_LOCAL_ACTION_UNSPEC) {
 					uint32_t action;
@@ -3461,6 +3516,8 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 					char tun_buf[4096];
 					ssize_t tun_len;
 					struct rtattr *nest;
+					struct in6_addr segs = {0};
+					const struct in6_addr *srv6_src;
 
 					if (!nl_attr_put16(&req->n, buflen,
 					    NHA_ENCAP_TYPE,
@@ -3470,9 +3527,16 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 					    NHA_ENCAP | NLA_F_NESTED);
 					if (!nest)
 						return 0;
-					tun_len = fill_seg6ipt_encap(
-						tun_buf, sizeof(tun_buf),
-						nh->nh_srv6->seg6_segs);
+					srv6_src = dplane_ctx_get_srv6_encap_srcaddr(ctx);
+					if (CHECK_FLAG(nh->flags, NEXTHOP_FLAG_IS_HIDDEN)
+					    && strcmp(nh->sidlist_name, "hidden-segment") == 0)
+						tun_len = fill_seg6ipt_encap_private(tun_buf,
+							sizeof(tun_buf), &segs,
+							srv6_src, NULL, 0);
+					else
+						tun_len = fill_seg6ipt_encap_private(tun_buf,
+							sizeof(tun_buf), &segs,
+							srv6_src, nh->sidlist_name, nh->my_discriminator);
 					if (tun_len < 0)
 						return 0;
 					if (!nl_attr_put(&req->n, buflen,

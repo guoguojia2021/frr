@@ -188,9 +188,11 @@ static void zebra_rnh_remove_from_srte_table(struct rnh *rnh)
 		rnh_backup_srte_list_del(&rnh->backup_policy->backup_nht, rnh);
 }
 
-static void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi)
+void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi)
 {
-	struct rnh *top = dest->info;
+	struct rnh *top;
+
+	top = dest->info;
 
 	pi->next = top;
 	pi->prev = NULL;
@@ -201,7 +203,7 @@ static void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi)
 	route_lock_node(dest);
 }
 
-static void zebra_rnh_info_del(struct route_node *dest, struct rnh *pi)
+void zebra_rnh_info_del(struct route_node *dest, struct rnh *pi)
 {
 	if (pi->next)
 		pi->next->prev = pi->prev;
@@ -209,8 +211,6 @@ static void zebra_rnh_info_del(struct route_node *dest, struct rnh *pi)
 		pi->prev->next = pi->next;
 	else
 		dest->info = pi->next;
-
-	pi->next = pi->prev = NULL;
 }
 
 struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
@@ -248,17 +248,13 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 
 	/* Lookup (or add) route node.*/
 	rn = route_node_get(table, p);
-
-	/* Multiple rnh entries can share the same prefix (differing in color
-	 * / type flags). Walk the chain to see if a matching one already
-	 * exists before allocating.
-	 */
+	/* Check previously received route. */
 	for (rnh = rn->info; rnh; rnh = rnh->next)
 		if (rnh->srte_color == srte_color &&
 		    rnh->srte_color_flag == srte_color_flag &&
 		    rnh->srte_backup_color == srte_backup_color &&
 		    rnh->srte_backup_color_flag == srte_backup_color_flag &&
-		    rnh->rnh_type_flag == rnh_type_flag)
+		    rnh->type_flags == rnh_type_flag)
 			break;
 
 	if (!rnh) {
@@ -281,7 +277,7 @@ struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 		rnh->srte_color_flag = srte_color_flag;
 		rnh->srte_backup_color = srte_backup_color;
 		rnh->srte_backup_color_flag = srte_backup_color_flag;
-		rnh->rnh_type_flag = rnh_type_flag;
+		rnh->type_flags = rnh_type_flag;
 		rnh->srp_status = ZEBRA_SR_POLICY_DOWN;
 		rnh->backup_srp_status = ZEBRA_SR_POLICY_DOWN;
 		rnh->node = rn;
@@ -431,10 +427,6 @@ static int zebra_rnh_apply_nht_rmap(afi_t afi, struct zebra_vrf *zvrf,
 void zebra_add_rnh_client(struct rnh *rnh, struct zserv *client,
 			  vrf_id_t vrf_id)
 {
-	// hcjtodo
-	//struct zebra_sr_policy *policy = NULL;
-	//struct ipaddr ip = {0};
-
 	struct route_table *route_table;
 	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(vrf_id);
 	struct prefix *p = &rnh->node->p;
@@ -724,13 +716,12 @@ done:
  */
 static struct route_entry *
 zebra_rnh_resolve_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
-				const struct rnh *rnh,
+				struct route_node *nrn, const struct rnh *rnh,
 				struct route_node **prn)
 {
 	struct route_table *route_table;
 	struct route_node *rn;
 	struct route_entry *re;
-	struct route_node *nrn = rnh->node;
 
 	*prn = NULL;
 
@@ -838,7 +829,7 @@ static void zebra_rnh_process_pseudowires(vrf_id_t vrfid, struct rnh *rnh)
  * scheduling dependent static routes for processing.
  */
 static void zebra_rnh_eval_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
-					 int force,
+					 int force, struct route_node *nrn,
 					 struct rnh *rnh,
 					 struct route_node *prn,
 					 struct route_entry *re)
@@ -894,28 +885,31 @@ static void zebra_rnh_eval_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
 
 /* Evaluate one tracked entry */
 static void zebra_rnh_evaluate_entry(struct zebra_vrf *zvrf, afi_t afi,
-				     int force, struct rnh *rnh)
+				     int force, struct route_node *nrn)
 {
 	struct route_entry *re;
 	struct route_node *prn;
+	struct rnh *rnh;
 
 	if (IS_ZEBRA_DEBUG_NHT) {
-		zlog_debug("%s(%u):%pRN: Evaluate RNH, %s",
-			   VRF_LOGNAME(zvrf->vrf), zvrf->vrf->vrf_id, rnh->node,
+		zlog_debug("%pRN: Evaluate RNH, %s", nrn,
 			   force ? "(force)" : "");
 	}
 
-	/* Identify route entry (RE) resolving this tracked entry. */
-	re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, rnh, &prn);
+	rnh = nrn->info;
+	for (; rnh; rnh = rnh->next) {
+		/* Identify route entry (RE) resolving this tracked entry. */
+		re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, nrn, rnh, &prn);
 
-	/* If the entry cannot be resolved and that is also the existing state,
-	 * there is nothing further to do.
-	 */
-	if (!re && rnh->state == NULL && !force)
-		return;
+		/* If the entry cannot be resolved and that is also the existing state,
+		 * there is nothing further to do.
+		 */
+		if (!re && rnh->state == NULL && !force)
+			continue;
 
-	/* Process based on type of entry. */
-	zebra_rnh_eval_nexthop_entry(zvrf, afi, force, rnh, prn, re);
+		/* Process based on type of entry. */
+		zebra_rnh_eval_nexthop_entry(zvrf, afi, force, nrn, rnh, prn, re);
+	}
 }
 
 /*
@@ -928,16 +922,19 @@ static void zebra_rnh_evaluate_entry(struct zebra_vrf *zvrf, afi_t afi,
  * covers multiple nexthops we are interested in.
  */
 static void zebra_rnh_clear_nhc_flag(struct zebra_vrf *zvrf, afi_t afi,
-				     struct rnh *rnh)
+				     struct route_node *nrn)
 {
 	struct route_entry *re;
 	struct route_node *prn;
+	struct rnh *rnh;
 
-	/* Identify route entry (RIB) resolving this tracked entry. */
-	re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, rnh, &prn);
+	for (rnh = nrn->info; rnh; rnh = rnh->next) {
+		/* Identify route entry (RIB) resolving this tracked entry. */
+		re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, nrn, rnh, &prn);
 
-	if (re)
-		UNSET_FLAG(re->status, ROUTE_ENTRY_LABELS_CHANGED);
+		if (re)
+			UNSET_FLAG(re->status, ROUTE_ENTRY_LABELS_CHANGED);
+	}
 }
 
 /* Evaluate all tracked entries (nexthops or routes for import into BGP)
@@ -948,33 +945,26 @@ void zebra_evaluate_rnh(struct zebra_vrf *zvrf, afi_t afi, int force,
 {
 	struct route_table *rnh_table;
 	struct route_node *nrn;
-	struct rnh *rnh_tmp = NULL;
 
 	rnh_table = get_rnh_table(zvrf->vrf->vrf_id, afi, safi);
 	if (!rnh_table) // unexpected
 		return;
 
 	if (rnh) {
-		zebra_rnh_evaluate_entry(zvrf, afi, force, rnh);
+		zebra_rnh_evaluate_entry(zvrf, afi, force, rnh->node);
 	} else {
 		/* Evaluate entire table. */
 		nrn = route_top(rnh_table);
 		while (nrn) {
-			if (nrn->info) {
-				rnh_tmp = nrn->info;
-				for (; rnh_tmp; rnh_tmp = rnh_tmp->next)
-					zebra_rnh_evaluate_entry(zvrf, afi, force, rnh_tmp);
-			}
+			if (nrn->info)
+				zebra_rnh_evaluate_entry(zvrf, afi, force, nrn);
 
 			nrn = route_next(nrn); /* this will also unlock nrn */
 		}
 		nrn = route_top(rnh_table);
 		while (nrn) {
-			if (nrn->info) {
-				rnh_tmp = nrn->info;
-				for (; rnh_tmp; rnh_tmp = rnh_tmp->next)
-					zebra_rnh_clear_nhc_flag(zvrf, afi, rnh_tmp);
-			}
+			if (nrn->info)
+				zebra_rnh_clear_nhc_flag(zvrf, afi, nrn);
 			nrn = route_next(nrn); /* this will also unlock nrn */
 		}
 	}
@@ -987,6 +977,14 @@ static void zebra_rnh_eval_nexthop_entry_srte(afi_t afi,
 {
 	int state_changed = 0;
 	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(rnh->vrf_id);
+
+	if (IS_ZEBRA_DEBUG_SRV6)
+		zlog_debug("%s: rnh=%pFX color=%u policy=%s(status=%d) backup_policy=%s(status=%d)",
+			   __func__, &rnh->node->p, rnh->srte_color,
+			   policy ? "found" : "null",
+			   policy ? (int)policy->status : -1,
+			   backup_policy ? "found" : "null",
+			   backup_policy ? (int)backup_policy->status : -1);
 
 	if (rnh->policy != policy) {
 		rnh->srp_status = policy ? policy->status
@@ -1009,6 +1007,10 @@ static void zebra_rnh_eval_nexthop_entry_srte(afi_t afi,
 	}
 
 	if (state_changed) {
+		if (IS_ZEBRA_DEBUG_SRV6)
+			zlog_debug("%s: state_changed rnh=%pFX srp_status=%d backup_srp_status=%d",
+				   __func__, &rnh->node->p,
+				   rnh->srp_status, rnh->backup_srp_status);
 		if (rnh->policy || rnh->backup_policy)
 			zebra_rnh_remove_from_srte_table(rnh);
 		zebra_rnh_store_in_srte_table(rnh, policy, backup_policy);
@@ -1021,6 +1023,12 @@ void zebra_evaluate_rnh_by_srte(afi_t afi, struct rnh *rnh)
 {
 	struct zebra_sr_policy *policy = NULL;
 	struct zebra_sr_policy *backup_policy = NULL;
+
+	if (IS_ZEBRA_DEBUG_SRV6)
+		zlog_debug("%s: rnh=%pFX afi=%d color=%u color_flag=%u backup_color=%u backup_flag=%u",
+			   __func__, &rnh->node->p, afi,
+			   rnh->srte_color, rnh->srte_color_flag,
+			   rnh->srte_backup_color, rnh->srte_backup_color_flag);
 
 	policy = zebra_find_sr_policy_by_flag(&rnh->node->p, afi, rnh->srte_color,
 					      rnh->srte_color_flag);
@@ -1571,9 +1579,15 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-		vty_out(vty, " via %s",
-			inet_ntop(AF_INET6, &nexthop->gate.ipv6, buf,
-				  sizeof(buf)));
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL) &&
+		    IS_MAPPED_IPV6(&nexthop->gate.ipv6)) {
+			struct in_addr ipv4;
+			ipv4_mapped_ipv6_to_ipv4(&nexthop->gate.ipv6, &ipv4);
+			vty_out(vty, " via %pI4", &ipv4);
+		} else
+			vty_out(vty, " via %s",
+				inet_ntop(AF_INET6, &nexthop->gate.ipv6, buf,
+					  sizeof(buf)));
 		if (nexthop->ifindex)
 			vty_out(vty, ", %s",
 				ifindex2ifname(nexthop->ifindex,
@@ -1653,6 +1667,14 @@ void nexthop_vty_helper(struct vty *vty, const struct route_entry *re, const str
 	if (nexthop->srte_color)
 		vty_out(vty, ", SR-TE color %u", nexthop->srte_color);
 
+	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+		vty_out(vty, " segment-list %s", nexthop->sidlist_name);
+		vty_out(vty, " discriminator %u", nexthop->my_discriminator);
+		vty_out(vty, " color %d", nexthop->srte_color);
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP))
+			vty_out(vty, " (backup)");
+	}
+
 	/* Label information */
 	if (nexthop->nh_label && nexthop->nh_label->num_labels) {
 		vty_out(vty, ", label %s",
@@ -1717,125 +1739,214 @@ void show_route_nexthop_helper(struct vty *vty, const struct route_node *rn,
 	nexthop_vty_helper(vty, re, nexthop, display_vrfid, rn_family);
 }
 
+static const char *rnh_sr_policy_status_str(enum zebra_sr_policy_status status)
+{
+	switch (status) {
+	case ZEBRA_SR_POLICY_UP:
+		return "up";
+	case ZEBRA_SR_POLICY_DOWN:
+		return "down";
+	case ZEBRA_SR_POLICY_INIT:
+		return "init";
+	default:
+		return "unknown";
+	}
+}
+
 static void print_rnh(struct route_node *rn, struct vty *vty, json_object *json)
 {
 	struct rnh *rnh;
 	struct nexthop *nexthop;
 	struct listnode *node;
 	struct zserv *client;
-	char buf[BUFSIZ];
-	json_object *json_nht = NULL;
-	json_object *json_client_array = NULL;
-	json_object *json_client = NULL;
-	json_object *json_nexthop_array = NULL;
-	json_object *json_nexthop = NULL;
-
-	rnh = rn->info;
-
-	if (json) {
-		json_nht = json_object_new_object();
-		json_nexthop_array = json_object_new_array();
-		json_client_array = json_object_new_array();
-
-		json_object_object_add(
-			json,
-			inet_ntop(rn->p.family, &rn->p.u.prefix, buf, BUFSIZ),
-			json_nht);
-		json_object_boolean_add(
-			json_nht, "nhtConnected",
-			CHECK_FLAG(rnh->flags, ZEBRA_NHT_CONNECTED));
-		json_object_object_add(json_nht, "clientList",
-				       json_client_array);
-		json_object_object_add(json_nht, "nexthops",
-				       json_nexthop_array);
-	} else {
-		vty_out(vty, "%s%s\n",
-			inet_ntop(rn->p.family, &rn->p.u.prefix, buf, BUFSIZ),
-			CHECK_FLAG(rnh->flags, ZEBRA_NHT_CONNECTED)
-				? "(Connected)"
-				: "");
-	}
-
-	if (rnh->state) {
+	char key[BUFSIZ + 64];
+	char prefix_str[BUFSIZ];
+	inet_ntop(rn->p.family, &rn->p.u.prefix, prefix_str, sizeof(prefix_str));
+	for (rnh = rn->info; rnh; rnh = rnh->next) {
+		json_object *json_nht = NULL;
+		json_object *json_client_array = NULL;
+		json_object *json_client = NULL;
+		json_object *json_nexthop_array = NULL;
+		json_object *json_nexthop = NULL;
 		if (json) {
-			json_object_string_add(
-				json_nht, "resolvedProtocol",
-				zebra_route_string(rnh->state->type));
-			json_object_string_addf(json_nht, "prefix", "%pFX",
-						&rnh->resolved_route);
-		} else {
-			vty_out(vty, " resolved via %s, prefix %pFX\n",
-				zebra_route_string(rnh->state->type),
-				&rnh->resolved_route);
-		}
-
-		for (nexthop = rnh->state->nhe->nhg.nexthop; nexthop;
-		     nexthop = nexthop->next) {
-			if (json) {
-				json_nexthop = json_object_new_object();
-				json_object_array_add(json_nexthop_array,
-						      json_nexthop);
-				show_nexthop_json_helper(json_nexthop, nexthop,
-							 rn, NULL);
+			json_nht = json_object_new_object();
+			json_nexthop_array = json_object_new_array();
+			json_client_array = json_object_new_array();
+			if (rnh->srte_color || rnh->srte_backup_color ||
+			    rnh->srte_color_flag || rnh->srte_backup_color_flag ||
+			    rnh->type_flags) {
+				snprintf(key, sizeof(key),
+					 "%s type=%u color=%u flag=%u bcolor=%u bflag=%u",
+					 prefix_str, rnh->type_flags, rnh->srte_color,
+					 rnh->srte_color_flag,
+					 rnh->srte_backup_color,
+					 rnh->srte_backup_color_flag);
 			} else {
-				show_route_nexthop_helper(vty, rn, NULL,
-							  nexthop);
-				vty_out(vty, "\n");
+				strlcpy(key, prefix_str, sizeof(key));
 			}
-		}
-	} else if (rnh->srp_status == ZEBRA_SR_POLICY_UP) {
-		if (json)
-			json_object_string_add(json_nht, "resolvedViaSrTe",
-					       "true");
-		else
-			vty_out(vty, " resolved via sr-te\n");
-	} else {
-		if (json)
+			json_object_object_add(json, key, json_nht);
 			json_object_boolean_add(
-				json_nht, "unresolved",
+				json_nht, "nhtConnected",
 				CHECK_FLAG(rnh->flags, ZEBRA_NHT_CONNECTED));
-		else
-			vty_out(vty, " unresolved%s\n",
+			json_object_object_add(json_nht, "clientList",
+					       json_client_array);
+			json_object_object_add(json_nht, "nexthops",
+					       json_nexthop_array);
+			if (rnh->srte_color) {
+				json_object_int_add(json_nht, "srteColor",
+						    rnh->srte_color);
+				json_object_int_add(json_nht, "srteColorFlag",
+						    rnh->srte_color_flag);
+			}
+			if (rnh->srte_backup_color) {
+				json_object_int_add(json_nht, "srteBackupColor",
+						    rnh->srte_backup_color);
+				json_object_int_add(json_nht,
+						    "srteBackupColorFlag",
+						    rnh->srte_backup_color_flag);
+			}
+			if (rnh->srp_status != ZEBRA_SR_POLICY_INIT)
+				json_object_string_add(
+					json_nht, "srPolicyStatus",
+					rnh_sr_policy_status_str(rnh->srp_status));
+			if (rnh->backup_srp_status != ZEBRA_SR_POLICY_INIT)
+				json_object_string_add(
+					json_nht, "srBackupPolicyStatus",
+					rnh_sr_policy_status_str(
+						rnh->backup_srp_status));
+			if (rnh->policy) {
+				json_object_int_add(json_nht, "srPolicyColor",
+						    rnh->policy->color);
+				json_object_string_add(json_nht, "srPolicyName",
+						       rnh->policy->name);
+			}
+			if (rnh->backup_policy) {
+				json_object_int_add(json_nht,
+						    "srBackupPolicyColor",
+						    rnh->backup_policy->color);
+				json_object_string_add(json_nht,
+						       "srBackupPolicyName",
+						       rnh->backup_policy->name);
+			}
+		} else {
+			vty_out(vty,
+				"%s%s - type flag:%u, color %u:%u, backup color %u:%u\n",
+				prefix_str,
 				CHECK_FLAG(rnh->flags, ZEBRA_NHT_CONNECTED)
 					? "(Connected)"
-					: "");
-	}
-
-	if (!json)
-		vty_out(vty, " Client list:");
-
-	for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
-		if (json) {
-			json_client = json_object_new_object();
-			json_object_array_add(json_client_array, json_client);
-
-			json_object_string_add(
-				json_client, "protocol",
-				zebra_route_string(client->proto));
-			json_object_int_add(json_client, "socket",
-					    client->sock);
-			json_object_string_add(json_client, "protocolFiltered",
-					       (rnh->filtered[client->proto]
-							? "(filtered)"
-							: "none"));
-		} else {
-			vty_out(vty, " %s(fd %d)%s",
-				zebra_route_string(client->proto), client->sock,
-				rnh->filtered[client->proto] ? "(filtered)"
-							     : "");
+					: "",
+				rnh->type_flags, rnh->srte_color_flag,
+				rnh->srte_color, rnh->srte_backup_color_flag,
+				rnh->srte_backup_color);
 		}
-	}
-
-	if (!list_isempty(rnh->zebra_pseudowire_list)) {
-		if (json)
-			json_object_boolean_true_add(json_nht,
+		if (rnh->state || rnh->srp_status == ZEBRA_SR_POLICY_UP) {
+			if (rnh->state) {
+				if (json) {
+					json_object_string_add(
+						json_nht, "resolvedProtocol",
+						zebra_route_string(rnh->state->type));
+					json_object_string_addf(json_nht, "prefix",
+								"%pFX",
+								&rnh->resolved_route);
+				} else {
+					vty_out(vty, " resolved via %s, prefix %pFX\n",
+						zebra_route_string(rnh->state->type),
+						&rnh->resolved_route);
+				}
+				for (nexthop = rnh->state->nhe->nhg.nexthop;
+				     nexthop; nexthop = nexthop->next) {
+					if (json) {
+						json_nexthop =
+							json_object_new_object();
+						json_object_array_add(
+							json_nexthop_array,
+							json_nexthop);
+						show_nexthop_json_helper(
+							json_nexthop, nexthop,
+							rn, NULL);
+					} else {
+						show_route_nexthop_helper(
+							vty, rn, NULL, nexthop);
+						vty_out(vty, "\n");
+					}
+				}
+			}
+			if (rnh->srp_status == ZEBRA_SR_POLICY_UP && rnh->policy) {
+				if (json) {
+					json_object_string_addf(
+						json_nht, "srPolicyPrefix",
+						"%pFX", &rnh->policy->node->p);
+				} else {
+					vty_out(vty,
+						" resolved via sr-te:color:%u, endpoint:%pFX\n",
+						rnh->policy->color,
+						&rnh->policy->node->p);
+				}
+			}
+			if (rnh->backup_srp_status == ZEBRA_SR_POLICY_UP &&
+			    rnh->backup_policy) {
+				if (json) {
+					json_object_string_addf(
+						json_nht,
+						"srBackupPolicyPrefix",
+						"%pFX",
+						&rnh->backup_policy->node->p);
+				} else {
+					vty_out(vty,
+						" (backup)resolved via sr-te:color:%u, endpoint:%pFX\n",
+						rnh->backup_policy->color,
+						&rnh->backup_policy->node->p);
+				}
+			}
+		} else {
+			if (json)
+				json_object_boolean_add(
+					json_nht, "unresolved",
+					CHECK_FLAG(rnh->flags,
+						   ZEBRA_NHT_CONNECTED));
+			else
+				vty_out(vty, " unresolved%s\n",
+					CHECK_FLAG(rnh->flags,
+						   ZEBRA_NHT_CONNECTED)
+						? "(Connected)"
+						: "");
+		}
+		if (!json)
+			vty_out(vty, " Client list:");
+		for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
+			if (json) {
+				json_client = json_object_new_object();
+				json_object_array_add(json_client_array,
+						      json_client);
+				json_object_string_add(
+					json_client, "protocol",
+					zebra_route_string(client->proto));
+				json_object_int_add(json_client, "socket",
+						    client->sock);
+				json_object_string_add(
+					json_client, "protocolFiltered",
+					(rnh->filtered[client->proto]
+						 ? "(filtered)"
+						 : "none"));
+			} else {
+				vty_out(vty, " %s(fd %d)%s",
+					zebra_route_string(client->proto),
+					client->sock,
+					rnh->filtered[client->proto]
+						? "(filtered)"
+						: "");
+			}
+		}
+		if (!list_isempty(rnh->zebra_pseudowire_list)) {
+			if (json)
+				json_object_boolean_true_add(json_nht,
 						     "zebraPseudowires");
-		else
-			vty_out(vty, " zebra[pseudowires]");
+			else
+				vty_out(vty, " zebra[pseudowires]");
+		}
+		if (!json)
+			vty_out(vty, "\n");
 	}
-
-	if (!json)
-		vty_out(vty, "\n");
 }
 
 static int zebra_cleanup_rnh_client(vrf_id_t vrf_id, afi_t afi, safi_t safi,

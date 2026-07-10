@@ -1322,7 +1322,7 @@ static void zread_rnh_register(ZAPI_HANDLER_ARGS)
 				STREAM_GETC(s, srte_color_flag);
 				STREAM_GETL(s, srte_backup_color);
 				STREAM_GETC(s, srte_backup_color_flag);
-				l += 18;
+				l += 14;
 				break;
 			default:
 				zlog_err("recv error type with userdata:%u",
@@ -1388,6 +1388,10 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 	safi_t safi;
 	uint32_t userdata_type = 0;
 	uint8_t rnh_type_flag = 0;
+	uint32_t srte_color = 0;
+	uint8_t srte_color_flag = 0;
+	uint32_t srte_backup_color = 0;
+	uint8_t srte_backup_color_flag = 0;
 
 	if (IS_ZEBRA_DEBUG_NHT)
 		zlog_debug(
@@ -1398,6 +1402,11 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 	s = msg;
 
 	while (l < hdr->length) {
+		srte_color = 0;
+		srte_color_flag = 0;
+		srte_backup_color = 0;
+		srte_backup_color_flag = 0;
+		rnh_type_flag = 0;
 		uint8_t ignore;
 		uint8_t flags = 0;
 
@@ -1441,8 +1450,10 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 			STREAM_GETL(s, userdata_type);
 			switch (userdata_type) {
 			case NEXTHOP_REGISTER_TYPE_COLOR:
-				/* skip color fields: 4+1+4+1 = 10 bytes */
-				stream_forward_getp(s, 10);
+				STREAM_GETL(s, srte_color);
+				STREAM_GETC(s, srte_color_flag);
+				STREAM_GETL(s, srte_backup_color);
+				STREAM_GETC(s, srte_backup_color_flag);
 				l += 14;
 				break;
 			default:
@@ -1455,6 +1466,14 @@ static void zread_rnh_unregister(ZAPI_HANDLER_ARGS)
 		if (CHECK_FLAG(flags, NEXTHOP_REGISTER_FLAG_TRACKROUTE))
 			SET_FLAG(rnh_type_flag, ZEBRA_NHT_TYPE_TRACK_MATCH);
 		rnh = zebra_lookup_rnh(&p, zvrf_id(zvrf), safi);
+		for (; rnh; rnh = rnh->next)
+			if (rnh->srte_color == srte_color &&
+			    rnh->srte_color_flag == srte_color_flag &&
+			    rnh->srte_backup_color == srte_backup_color &&
+			    rnh->srte_backup_color_flag ==
+				    srte_backup_color_flag &&
+			    rnh->type_flags == rnh_type_flag)
+				break;
 		if (rnh) {
 			client->nh_dereg_time = monotime(NULL);
 			zebra_remove_rnh_client(rnh, client);
@@ -1825,6 +1844,15 @@ static struct nexthop *nexthop_from_zapi(const struct zapi_nexthop *api_nh,
 		}
 	}
 
+	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE)) {
+		SET_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL);
+		nexthop->srte_color = api_nh->srte_color;
+		nexthop->srte_color_flag = api_nh->srte_color_flag;
+	}
+	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SEG6)) {
+		SET_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_SRV6_RVIP);
+	}
+
 	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_VRF_DEFAULT))
 	{
 		SET_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT);
@@ -1934,11 +1962,6 @@ static bool zapi_read_nexthops(struct zserv *client, struct prefix *p,
 			nexthop->backup_num = 0;
 		}
 
-		if (CHECK_FLAG(message, ZAPI_MESSAGE_SRTE)) {
-			SET_FLAG(nexthop->flags, NEXTHOP_FLAG_SRTE);
-			nexthop->srte_color = api_nh->srte_color;
-		}
-
 		/* Labels for MPLS BGP-LU or Segment Routing or EVPN */
 		if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_LABEL)
 		    && api_nh->type != NEXTHOP_TYPE_IFINDEX
@@ -1993,8 +2016,8 @@ static bool zapi_read_nexthops(struct zserv *client, struct prefix *p,
 					       nexthop->nh_label_type, false);
 			}
 
-			zlog_debug("%s: nh=%s, vrf_id=%d %s",
-				   __func__, nhbuf, api_nh->vrf_id, labelbuf);
+			zlog_debug("%s: nh=%s, vrf_id=%d %s srte_color=%u srte_color_flag=%u",
+				   __func__, nhbuf, api_nh->vrf_id, labelbuf, nexthop->srte_color, nexthop->srte_color_flag);
 		}
 
 		if (ng) {
@@ -2225,9 +2248,13 @@ static void zread_route_add(ZAPI_HANDLER_ARGS)
 	vrf_id = zvrf_id(zvrf);
 
 	if (IS_ZEBRA_DEBUG_RECV)
-		zlog_debug("%s: p=(%s:%u)%pFX, msg flags=0x%x, flags=0x%x",
+		zlog_debug("%s: p=(%s:%u)%pFX, msg flags=0x%x (SRTE=%d SRTE_PRI=%d SRTE_BAK=%d), flags=0x%x",
 			   __func__, zvrf_name(zvrf), api.tableid, &api.prefix,
-			   (int)api.message, api.flags);
+			   (int)api.message,
+			   !!CHECK_FLAG(api.message, ZAPI_MESSAGE_SRTE),
+			   !!CHECK_FLAG(api.message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID),
+			   !!CHECK_FLAG(api.message, ZAPI_MESSAGE_SRTE_BACKUP_VALID),
+			   api.flags);
 
 	{
 		char pfx_buf[PREFIX_STRLEN];
@@ -2821,14 +2848,25 @@ static void zread_sr_policy_delete(ZAPI_HANDLER_ARGS)
 	zebra_sr_policy_del(policy);
 }
 
+/*
+ * ZAPI handler for ZEBRA_SRV6_POLICY_SET.
+ *
+ * Decode the SRv6 policy from the client (pathd/bgpd), validate endpoint and
+ * tunnel parameters, then either create a new policy or update an existing
+ * one. The existing policy is looked up by (endpoint, color) using the
+ * hash+route_table LPM infrastructure that also supports color-only policies.
+ */
 static void zread_srv6_policy_set(ZAPI_HANDLER_ARGS)
 {
 	struct stream *s;
 	struct zapi_sr_policy zp;
 	struct zapi_srv6te_tunnel *zt;
-	struct zebra_sr_policy *policy;
+	struct zebra_sr_policy *policy = NULL;
+	struct zebra_sr_policy *old_policy = NULL;
 	bool new_flag = false;
+	char endpoint[PREFIX2STR_BUFFER];
 
+	/* Get input stream.  */
 	s = msg;
 	if (zapi_srv6_policy_decode(s, &zp) < 0) {
 		if (IS_ZEBRA_DEBUG_RECV)
@@ -2846,21 +2884,33 @@ static void zread_srv6_policy_set(ZAPI_HANDLER_ARGS)
 		return;
 	}
 
-	/* SRv6 policies use hash+route_table for LPM (color-only) support */
-	policy = zebra_sr_policy_lookup_by_prefix(&zp.endpoint, zp.color);
-	if (!policy) {
+	if (zp.endpoint.family != AF_INET && zp.endpoint.family != AF_INET6)
+		return;
+
+	if ((zp.endpoint.family == AF_INET &&
+	     zp.endpoint.prefixlen > IPV4_MAX_BITLEN) ||
+	    (zp.endpoint.family == AF_INET6 &&
+	     zp.endpoint.prefixlen > IPV6_MAX_BITLEN))
+		return;
+
+	old_policy = zebra_sr_policy_lookup_by_prefix(&zp.endpoint, zp.color);
+	if (!old_policy) {
 		policy = zebra_sr_policy_add_by_prefix(&zp.endpoint, zp.color,
 						       zp.name);
-		if (!policy) {
-			zlog_err("%s: failed to add SRv6 policy color %u",
-				 __func__, zp.color);
-			return;
-		}
-		policy->sock = client->sock;
 		new_flag = true;
+	} else {
+		policy = old_policy;
+		if (old_policy->status == ZEBRA_SR_POLICY_INIT)
+			new_flag = true;
+		policy->status = ZEBRA_SR_POLICY_UP;
 	}
+
 	policy->zvrf = zvrf;
-	policy->status = ZEBRA_SR_POLICY_UP;
+	if (IS_ZEBRA_DEBUG_RECV) {
+		prefix2str(&zp.endpoint, endpoint, sizeof(endpoint));
+		zlog_debug("%s: endpoint %s, color %u %s", __func__, endpoint,
+			   policy->color, new_flag ? "create" : "update");
+	}
 
 	zebra_srv6_policy_validate(policy, &zp, new_flag);
 }
@@ -2883,6 +2933,10 @@ static void zread_srv6_policy_delete(ZAPI_HANDLER_ARGS)
 	policy = zebra_sr_policy_lookup_by_prefix(&zp.endpoint, zp.color);
 	if (!policy)
 		return;
+
+	/* Clean up binding SID route before deleting the policy */
+	if (!IN6_IS_ADDR_UNSPECIFIED(&zp.bsid.sid_v6.ipaddr_v6))
+		zebra_binding_sid_route_del(policy, &zp);
 
 	zebra_sr_policy_delete_by_prefix(policy);
 }

@@ -257,13 +257,6 @@ struct fpm_nl_ctx {
 	} counters;
 } *gfnc;
 
-struct seg6_iptunnel_encap_pri {
-	int mode;
-	char segment_name[SEG6_SEGMENT_NAME_LEN];
-	struct in6_addr src;
-	struct ipv6_sr_hdr srh[0];
-};
-
 enum fpm_nl_events {
 	/* Ask for FPM to reconnect the external server. */
 	FNE_RECONNECT,

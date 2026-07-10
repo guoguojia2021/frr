@@ -89,6 +89,21 @@ struct nhg_hash_entry {
 	 */
 	struct nhg_connected_tree_head nhg_depends, nhg_dependents;
 
+	/* Segment dependency trees for SRv6 TE policy sidlists.
+	 * Reuses nhg_connected_tree type (same as nhg_depends/dependents).
+	 *
+	 * nhg_srv6_depends: the segment NHEs this entry depends on
+	 *   (one per sidlist in the policy).
+	 * nhg_srv6_dependents: the segment NHEs that depend on this entry.
+	 *
+	 * Distinguished from nhg_depends/dependents by NEXTHOP_GROUP_SEGMENTLIST.
+	 * Has an independent ref count (srv6_ref) because a segment NHE
+	 * can be referenced by both regular routes and SRv6 policies
+	 * simultaneously.
+	 */
+	struct nhg_connected_tree_head nhg_srv6_depends, nhg_srv6_dependents;
+	uint32_t srv6_ref;
+
 	struct nhg_hash_entry *pic_nhe;
 
 	struct event *timer;
@@ -184,6 +199,7 @@ struct nhg_hash_entry {
 #define NEXTHOP_GROUP_NOTIFY_FPM        (1 << 17)
 #define NEXTHOP_GROUP_BSID              (1 << 18)
 #define NEXTHOP_GROUP_RECEIVED_FROM_EXTERNAL (1 << 19)
+#define NEXTHOP_GROUP_COLOR_ONLY        (1 << 20)
 };
 
 /* Upper 4 bits of the NHG are reserved for indicating the NHG type */
@@ -288,7 +304,7 @@ void zebra_nhg_hash_free_zero_id(struct hash_bucket *b, void *arg);
  * variant also.
  */
 void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
-		    const struct nexthop *nh);
+		    struct nexthop *nh);
 
 /*
  * Shallow copy of 'orig', into new/allocated nhe.
@@ -310,6 +326,33 @@ extern bool zebra_nhg_depends_is_empty(const struct nhg_hash_entry *nhe);
 extern unsigned int
 zebra_nhg_dependents_count(const struct nhg_hash_entry *nhe);
 extern bool zebra_nhg_dependents_is_empty(const struct nhg_hash_entry *nhe);
+
+/* Segment dependency tree functions (for SRv6 TE policy) */
+extern struct nhg_hash_entry *zebra_nhg_srv6_resolve(struct nhg_hash_entry *nhe);
+
+extern bool zebra_nhg_srv6_depends_is_empty(const struct nhg_hash_entry *nhe);
+extern bool zebra_nhg_srv6_dependents_is_empty(const struct nhg_hash_entry *nhe);
+extern unsigned int zebra_nhg_srv6_depends_count(const struct nhg_hash_entry *nhe);
+
+extern void zebra_nhg_srv6_depends_assign(struct nhg_hash_entry *nhe,
+				      struct nhg_connected_tree_head *nhg_srv6_depends);
+
+extern void zebra_nhg_srv6_increment_ref(struct nhg_hash_entry *nhe);
+extern void zebra_nhg_srv6_decrement_ref(struct nhg_hash_entry *nhe);
+extern void zebra_nhg_srv6_release(struct nhg_hash_entry *nhe);
+extern void zebra_nhg_srv6_install_kernel(struct nhg_hash_entry *nhe);
+
+extern void handle_recursive_srv6_depend(struct nhg_connected_tree_head *nhg_srv6_depends,
+				       struct nexthop *nh, afi_t afi, int type,
+				       bool pic, bool color_only);
+
+extern uint16_t zebra_nhg_srv6_nhe2grp(struct nh_grp *grp, struct nhg_hash_entry *nhe,
+				      int size);
+
+extern struct nhg_hash_entry *zebra_nhe_copy_no_recurse(const struct nhg_hash_entry *orig);
+extern void zebra_nhg_srv6_check_valid(struct nhg_hash_entry *nhe);
+extern void zebra_nhg_srv6_free(struct nhg_hash_entry *nhe);
+extern void zebra_nhg_srv6_uninstall_kernel(struct nhg_hash_entry *nhe);
 
 /* Lookup ID, doesn't create */
 extern struct nhg_hash_entry *zebra_nhg_lookup_id(uint32_t id);
@@ -347,7 +390,9 @@ struct nhg_hash_entry *
 zebra_nhg_rib_find_nhe(struct nhg_hash_entry *rt_nhe, afi_t rt_afi);
 
 /* Find or create a PIC NHE (stripped of SRv6 context) for an SRv6 NHE */
-extern struct nhg_hash_entry *zebra_pic_nhe_find(struct nhg_hash_entry *nhe);
+extern bool zebra_pic_nhe_find(struct nhg_hash_entry **pic_nhe,
+			       struct nhg_hash_entry *nhe, afi_t afi,
+			       bool from_dplane);
 
 
 /**

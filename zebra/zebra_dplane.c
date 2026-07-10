@@ -3848,6 +3848,10 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 	    && !CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_RECURSIVE))
 		ctx->u.rinfo.nhe.nh_grp_count = zebra_nhg_nhe2grp(
 			ctx->u.rinfo.nhe.nh_grp, nhe, MULTIPATH_NUM);
+	else if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)
+		 && !zebra_nhg_srv6_depends_is_empty(nhe))
+		ctx->u.rinfo.nhe.nh_grp_count = zebra_nhg_srv6_nhe2grp(
+			ctx->u.rinfo.nhe.nh_grp, nhe, MULTIPATH_NUM);
 
 	zvrf = vrf_info_lookup(nhe->vrf_id);
 

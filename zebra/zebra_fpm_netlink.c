@@ -106,6 +106,7 @@ struct srv6_servicesid_encap_info_t {
 	struct in6_addr seg6;
 	struct in6_addr endpoint;
 	uint32_t color;
+	char sidlist_name[SRTE_SEGMENTLIST_NAME_MAX_LENGTH];
 };
 
 struct fpm_nh_encap_info_t {
@@ -255,6 +256,8 @@ static int netlink_route_info_add_nh(struct netlink_route_info *ri,
 			nhi.encap_info.srv6_service_encap.color =
 				nexthop->srte_color;
 		}
+		memcpy(nhi.encap_info.srv6_service_encap.sidlist_name,
+		       nexthop->sidlist_name, SRTE_SEGMENTLIST_NAME_MAX_LENGTH);
 	}
 
 	/*
@@ -494,6 +497,10 @@ static int netlink_route_info_encode(struct netlink_route_info *ri,
 				nl_attr_put32(&req->n, in_buf_len, SEG6_COLOR,
 					      srv6->color);
 			}
+			if (srv6->sidlist_name[0] != '\0')
+				nl_attr_put(&req->n, in_buf_len, SEG6_SIDLISTNAME,
+					    srv6->sidlist_name,
+					    sizeof(srv6->sidlist_name));
 			nl_attr_nest_end(&req->n, nest);
 			break;
 		}
@@ -550,6 +557,10 @@ static int netlink_route_info_encode(struct netlink_route_info *ri,
 				nl_attr_put32(&req->n, in_buf_len, SEG6_COLOR,
 					      srv6->color);
 			}
+			if (srv6->sidlist_name[0] != '\0')
+				nl_attr_put(&req->n, in_buf_len, SEG6_SIDLISTNAME,
+					    srv6->sidlist_name,
+					    sizeof(srv6->sidlist_name));
 			nl_attr_nest_end(&req->n, inner_nest);
 			break;
 		}

@@ -51,11 +51,15 @@ struct rnh {
 #define ZEBRA_NHT_CONNECTED 0x1
 #define ZEBRA_NHT_DELETED 0x2
 #define ZEBRA_NHT_RESOLVE_VIA_DEFAULT 0x4
+#define ZEBRA_NHT_TRACK_MATCH    0x8
 
 /* BGP Track route */
 #define ZEBRA_NHT_TYPE_TRACK_MATCH               0x1
 /* BGP Import Check */
 #define ZEBRA_NHT_TYPE_IMPORT_CHECK              0x2
+
+	uint8_t type_flags;
+
 	/* VRF identifier. */
 	vrf_id_t vrf_id;
 

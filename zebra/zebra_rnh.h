@@ -25,6 +25,8 @@ extern struct rnh *zebra_add_rnh(struct prefix *p, vrf_id_t vrfid, safi_t safi,
 extern struct rnh *zebra_lookup_rnh(struct prefix *p, vrf_id_t vrfid,
 				    safi_t safi);
 extern void zebra_free_rnh(struct rnh *rnh);
+extern void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi);
+extern void zebra_rnh_info_del(struct route_node *dest, struct rnh *pi);
 extern void zebra_add_rnh_client(struct rnh *rnh, struct zserv *client,
 				 vrf_id_t vrfid);
 extern int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
