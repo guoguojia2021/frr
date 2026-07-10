@@ -350,6 +350,10 @@ static void show_nexthop_detail_helper(struct vty *vty,
 {
 	char buf[MPLS_LABEL_STRLEN];
 	int i = 0;
+	struct in_addr local_ipv4;
+	const struct in_addr *ipv4 = NULL;
+	const struct in6_addr *ipv6 = NULL;
+	afi_t afi = AFI_UNSPEC;
 
 	if (is_backup)
 		vty_out(vty, "    b%s",
@@ -369,6 +373,12 @@ static void show_nexthop_detail_helper(struct vty *vty,
 				ifindex2ifname(
 					nexthop->ifindex,
 					nexthop->vrf_id));
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+			vty_out(vty, " segment-list %s", nexthop->sidlist_name);
+			vty_out(vty, " discriminator %u", nexthop->my_discriminator);
+			if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP))
+				vty_out(vty, " (backup)");
+		}
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
@@ -380,6 +390,12 @@ static void show_nexthop_detail_helper(struct vty *vty,
 				ifindex2ifname(
 					nexthop->ifindex,
 					nexthop->vrf_id));
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+			vty_out(vty, " segment-list %s", nexthop->sidlist_name);
+			vty_out(vty, " discriminator %u", nexthop->my_discriminator);
+			if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP))
+				vty_out(vty, " (backup)");
+		}
 		break;
 
 	case NEXTHOP_TYPE_IFINDEX:
@@ -489,6 +505,35 @@ static void show_nexthop_detail_helper(struct vty *vty,
 
 		for (i = 1; i < nexthop->backup_num; i++)
 			vty_out(vty, ",%d", nexthop->backup_idx[i]);
+	}
+
+	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+		if (nexthop->type == NEXTHOP_TYPE_IPV6 ||
+		    nexthop->type == NEXTHOP_TYPE_IPV6_IFINDEX) {
+			if (IS_MAPPED_IPV6(&nexthop->gate.ipv6)) {
+				afi = AFI_IP;
+				ipv4_mapped_ipv6_to_ipv4(&nexthop->gate.ipv6, &local_ipv4);
+				ipv4 = &local_ipv4;
+			} else {
+				afi = AFI_IP6;
+				ipv6 = &nexthop->gate.ipv6;
+			}
+		} else if (nexthop->type == NEXTHOP_TYPE_IPV4 ||
+			   nexthop->type == NEXTHOP_TYPE_IPV4_IFINDEX) {
+			afi = AFI_IP;
+			ipv4 = &nexthop->gate.ipv4;
+		}
+
+		if (nexthop->srte_color) {
+			if (afi == AFI_IP)
+				vty_out(vty, ", srv6tunnel(endpoint|color):%pI4|%u",
+					ipv4, nexthop->srte_color);
+			else if (afi == AFI_IP6)
+				vty_out(vty, ", srv6tunnel(endpoint|color):%pI6|%u",
+					ipv6, nexthop->srte_color);
+			else
+				vty_out(vty, ", srv6tunnel(endpoint|color):unknown tunnel");
+		}
 	}
 
 	/* Print the supplementary debug info for inactive routes
@@ -661,6 +706,8 @@ static void vty_show_ip_route_detail(struct vty *vty, struct route_node *rn,
 		}
 
 		for (ALL_NEXTHOPS(re->nhe->nhg, nexthop)) {
+			if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_HIDDEN))
+				continue;
 			/* Use helper to format each nexthop */
 			show_nexthop_detail_helper(vty, rn, re, nexthop,
 						   false /*not backup*/);
@@ -854,6 +901,8 @@ static void vty_show_ip_route(struct vty *vty, struct route_node *rn,
 
 	/* Nexthop information. */
 	for (ALL_NEXTHOPS_PTR(nhg, nexthop)) {
+		if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_HIDDEN))
+			continue;
 		if (first_p) {
 			first_p = false;
 		} else if (nhg_from_backup) {
@@ -1250,11 +1299,14 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 {
 	struct nexthop *nexthop = NULL;
 	struct nhg_connected *rb_node_dep = NULL;
+	struct nhg_connected *rb_node_srv6_dep = NULL;
 	struct nexthop_group *backup_nhg;
 	char up_str[MONOTIME_STRLEN];
 	char time_left[MONOTIME_STRLEN];
 	json_object *json_dependants = NULL;
 	json_object *json_depends = NULL;
+	json_object *json_srv6_depends = NULL;
+	json_object *json_srv6_dependants = NULL;
 	json_object *json_nexthop_array = NULL;
 	json_object *json_nexthops = NULL;
 	json_object *json = NULL;
@@ -1267,10 +1319,17 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 	if (json_nhe_hdr)
 		json = json_object_new_object();
 
+	bool is_srv6 = (nhe->srv6_ref > 0
+			|| !zebra_nhg_srv6_depends_is_empty(nhe)
+			|| !zebra_nhg_srv6_dependents_is_empty(nhe));
+
 	if (json) {
 		json_object_string_add(json, "type",
 				       zebra_route_string(nhe->type));
+		json_object_int_add(json, "flags", nhe->flags);
 		json_object_int_add(json, "refCount", nhe->refcnt);
+		if (is_srv6)
+			json_object_int_add(json, "srv6Ref", nhe->srv6_ref);
 		if (event_is_scheduled(nhe->timer))
 			json_object_string_add(
 				json, "timeToDeletion",
@@ -1285,13 +1344,16 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 	} else {
 		vty_out(vty, "ID: %u (%s)\n", nhe->id,
 			zebra_route_string(nhe->type));
-		vty_out(vty, "     RefCnt: %u", nhe->refcnt);
+		vty_out(vty, "     Flags: 0x%x\n", nhe->flags);
+		if (is_srv6)
+			vty_out(vty, "     Srv6Ref: %u\n", nhe->srv6_ref);
+		else
+			vty_out(vty, "     RefCnt: %u\n", nhe->refcnt);
 		if (event_is_scheduled(nhe->timer))
 			vty_out(vty, " Time to Deletion: %s",
 				event_timer_to_hhmmss(time_left,
 						      sizeof(time_left),
 						      nhe->timer));
-		vty_out(vty, "\n");
 
 		vty_out(vty, "     Uptime: %s\n", up_str);
 		vty_out(vty, "     VRF: %s(%s)\n", vrf_id_to_name(nhe->vrf_id),
@@ -1314,6 +1376,12 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 				json_object_boolean_true_add(json, "installed");
 			else
 				vty_out(vty, ", Installed");
+		}
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_COLOR_ONLY)) {
+			if (json)
+				json_object_boolean_true_add(json, "colorOnly");
+			else
+				vty_out(vty, ", Color-Only");
 		}
 		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INITIAL_DELAY_INSTALL)) {
 			if (json)
@@ -1349,24 +1417,49 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 				nhe->pic_nhe->id);
 	}
 
-	if (!zebra_nhg_depends_is_empty(nhe)) {
-		if (json)
-			json_depends = json_object_new_array();
-		else
-			vty_out(vty, "     Depends:");
-		frr_each(nhg_connected_tree, &nhe->nhg_depends, rb_node_dep) {
-			if (json_depends)
-				json_object_array_add(
-					json_depends,
-					json_object_new_int(
-						rb_node_dep->nhe->id));
+	if (is_srv6) {
+		if (!zebra_nhg_srv6_depends_is_empty(nhe)) {
+			if (json)
+				json_srv6_depends = json_object_new_array();
 			else
-				vty_out(vty, " (%u)", rb_node_dep->nhe->id);
+				vty_out(vty, "     Srv6Depends:");
+			frr_each(nhg_connected_tree, &nhe->nhg_srv6_depends,
+				  rb_node_srv6_dep) {
+				if (json_srv6_depends)
+					json_object_array_add(
+						json_srv6_depends,
+						json_object_new_int(
+							rb_node_srv6_dep->nhe->id));
+				else
+					vty_out(vty, " (%u)",
+						rb_node_srv6_dep->nhe->id);
+			}
+			if (!json_srv6_depends)
+				vty_out(vty, "\n");
+			else
+				json_object_object_add(json, "srv6Depends",
+						       json_srv6_depends);
 		}
-		if (!json_depends)
-			vty_out(vty, "\n");
-		else
-			json_object_object_add(json, "depends", json_depends);
+	} else {
+		if (!zebra_nhg_depends_is_empty(nhe)) {
+			if (json)
+				json_depends = json_object_new_array();
+			else
+				vty_out(vty, "     Depends:");
+			frr_each(nhg_connected_tree, &nhe->nhg_depends, rb_node_dep) {
+				if (json_depends)
+					json_object_array_add(
+						json_depends,
+						json_object_new_int(
+							rb_node_dep->nhe->id));
+				else
+					vty_out(vty, " (%u)", rb_node_dep->nhe->id);
+			}
+			if (!json_depends)
+				vty_out(vty, "\n");
+			else
+				json_object_object_add(json, "depends", json_depends);
+		}
 	}
 
 	/* Output nexthops */
@@ -1380,10 +1473,20 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 			show_nexthop_json_helper(json_nexthops, nexthop, NULL,
 						 NULL);
 		} else {
-			if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_RECURSIVE) ||
-			    CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_DUPLICATE))
-				/* Make recursive nexthops a bit more clear */
-				vty_out(vty, "       ");
+			int depth = 0;
+			int spaces, i;
+			struct nexthop *par;
+
+			for (par = nexthop->rparent; par; par = par->rparent)
+				depth++;
+
+			if (depth > 0 ||
+			    CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_RECURSIVE) ||
+			    CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_DUPLICATE)) {
+				spaces = (depth + 1) * 7;
+				for (i = 0; i < spaces; i++)
+					vty_out(vty, " ");
+			}
 			vty_out(vty, "type:%d, flags:%d ", nexthop->type, nexthop->flags);
 			show_route_nexthop_helper(vty, NULL, NULL, nexthop);
 		}
@@ -1461,26 +1564,51 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 					       json_backup_nexthop_array);
 	}
 
-	if (!zebra_nhg_dependents_is_empty(nhe)) {
-		if (json)
-			json_dependants = json_object_new_array();
-		else
-			vty_out(vty, "     Dependents:");
-		frr_each(nhg_connected_tree, &nhe->nhg_dependents,
-			  rb_node_dep) {
+	if (is_srv6) {
+		if (!zebra_nhg_srv6_dependents_is_empty(nhe)) {
 			if (json)
-				json_object_array_add(
-					json_dependants,
-					json_object_new_int(
-						rb_node_dep->nhe->id));
+				json_srv6_dependants = json_object_new_array();
 			else
-				vty_out(vty, " (%u)", rb_node_dep->nhe->id);
+				vty_out(vty, "     Srv6Dependents:");
+			frr_each(nhg_connected_tree, &nhe->nhg_srv6_dependents,
+				  rb_node_srv6_dep) {
+				if (json_srv6_dependants)
+					json_object_array_add(
+						json_srv6_dependants,
+						json_object_new_int(
+							rb_node_srv6_dep->nhe->id));
+				else
+					vty_out(vty, " (%u)",
+						rb_node_srv6_dep->nhe->id);
+			}
+			if (json)
+				json_object_object_add(json, "srv6Dependents",
+						       json_srv6_dependants);
+			else
+				vty_out(vty, "\n");
 		}
-		if (json)
-			json_object_object_add(json, "dependents",
-					       json_dependants);
-		else
-			vty_out(vty, "\n");
+	} else {
+		if (!zebra_nhg_dependents_is_empty(nhe)) {
+			if (json)
+				json_dependants = json_object_new_array();
+			else
+				vty_out(vty, "     Dependents:");
+			frr_each(nhg_connected_tree, &nhe->nhg_dependents,
+				  rb_node_dep) {
+				if (json)
+					json_object_array_add(
+						json_dependants,
+						json_object_new_int(
+							rb_node_dep->nhe->id));
+				else
+					vty_out(vty, " (%u)", rb_node_dep->nhe->id);
+			}
+			if (json)
+				json_object_object_add(json, "dependents",
+						       json_dependants);
+			else
+				vty_out(vty, "\n");
+		}
 	}
 
 	if (nhe->nhg.nhgr.buckets) {
@@ -4781,7 +4909,10 @@ static void vty_show_ip_route_nexthop_type_summary(struct vty *vty,
 				if (!NEXTHOP_IS_ACTIVE(nexthop->flags))
 					continue;
 				next_cnt[ZEBRA_ROUTE_ENTRY]++;
-				if (nexthop->nh_srv6) {
+				if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL)) {
+					next_cnt[ZEBRA_ROUTE_TE]++;
+				}
+				else if (nexthop->nh_srv6) {
 					next_cnt[ZEBRA_ROUTE_VPN]++;
 				}
 				else {
@@ -4952,8 +5083,10 @@ void zebra_vty_init(void)
 
 	install_element(VIEW_NODE, &zebra_show_routing_tables_summary_cmd);
 	install_element(VIEW_NODE, &show_pending_list_cmd);
+#ifdef HAVE_NETLINK
 	install_element(CONFIG_NODE, &set_fib_count_cmd);
 	install_element(VIEW_NODE, &show_fib_route_statistics_cmd);
+#endif /* HAVE_NETLINK */
 	install_element(VIEW_NODE, &zebra_vrfdevname_cmd);
 	install_element(CONFIG_NODE, &zebra_track_route_cmd);
 	install_element(CONFIG_NODE, &no_zebra_track_route_cmd);

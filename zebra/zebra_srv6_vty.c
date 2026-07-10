@@ -16,6 +16,7 @@
 #include "vrf.h"
 #include "srv6.h"
 #include "lib/json.h"
+#include "lib/termtable.h"
 
 #include "zebra/zserv.h"
 #include "zebra/zebra_router.h"
@@ -23,6 +24,7 @@
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_srv6_vty.h"
+#include "zebra/zebra_srte.h"
 #include "zebra/zebra_rnh.h"
 #include "zebra/redistribute.h"
 #include "zebra/zebra_routemap.h"
@@ -125,6 +127,218 @@ DEFPY (show_srv6_manager,
 		vty_out(vty, "    Source Address:\n");
 		vty_out(vty, "      Configured: %pI6\n", &srv6->encap_src_addr);
 	}
+
+	return CMD_SUCCESS;
+}
+
+const char *policystatus2str(enum zebra_sr_policy_status status,
+			     struct zebra_sr_policy_show_para *para)
+{
+	switch (status) {
+	case ZEBRA_SR_POLICY_UP:
+		para->active_count++;
+		return "Active";
+	case ZEBRA_SR_POLICY_DOWN:
+		para->inactive_count++;
+		return "Inactive";
+	case ZEBRA_SR_POLICY_INIT:
+		para->init_count++;
+		return "Init";
+	default:
+		break;
+	}
+	return NULL;
+}
+
+static int zebra_show_sr_policy_walk(struct hash_bucket *hb, void *arg)
+{
+	struct zebra_sr_policy *policy;
+	struct route_node *rn;
+	struct ttable *tt;
+	struct zebra_sr_policy_show_para *para = arg;
+	struct srte_table_key *srte_key_table = hb->data;
+
+	if (!srte_key_table || !srte_key_table->table)
+		return 0;
+
+	tt = para->tt;
+
+	for (rn = route_top(srte_key_table->table); rn; rn = route_next(rn)) {
+		char endpoint[60];
+		char binding_sid[INET6_ADDRSTRLEN] = "-";
+		char segmentlist_old[4096];
+		char segmentlist[4096];
+		int off;
+
+		policy = rn->info;
+		if (!policy)
+			continue;
+
+		if (!ipaddr_is_zero(&policy->binding_v6_sid.sid_v6))
+			ipaddr2str(&policy->binding_v6_sid.sid_v6, binding_sid,
+				   sizeof(binding_sid));
+
+		off = snprintf(segmentlist_old, sizeof(segmentlist_old), "[");
+		for (uint32_t i = 0;
+		     i < policy->srv6_segment_list.path_num_old
+		     && off < (int)sizeof(segmentlist_old) - 2;
+		     i++) {
+			const char *type =
+				CHECK_FLAG(policy->srv6_segment_list.sidlists_old[i].flags,
+					   SRV6_SID_LIST_BACKUP) ? "B" : "M";
+			off += snprintf(segmentlist_old + off,
+					sizeof(segmentlist_old) - off,
+					"(%s-%u-%s)",
+					policy->srv6_segment_list.sidlists_old[i].sidlist_name,
+					policy->srv6_segment_list.sidlists_old[i].my_discriminator,
+					type);
+		}
+		snprintf(segmentlist_old + off, sizeof(segmentlist_old) - off, "]");
+
+		off = snprintf(segmentlist, sizeof(segmentlist), "[");
+		for (uint32_t i = 0;
+		     i < policy->srv6_segment_list.path_num
+		     && off < (int)sizeof(segmentlist) - 2;
+		     i++) {
+			const char *type =
+				CHECK_FLAG(policy->srv6_segment_list.sidlists[i].flags,
+					   SRV6_SID_LIST_BACKUP) ? "B" : "M";
+			off += snprintf(segmentlist + off,
+					sizeof(segmentlist) - off,
+					"(%s-%u-%s)",
+					policy->srv6_segment_list.sidlists[i].sidlist_name,
+					policy->srv6_segment_list.sidlists[i].my_discriminator,
+					type);
+		}
+		snprintf(segmentlist + off, sizeof(segmentlist) - off, "]");
+		inet_ntop(rn->p.family, &rn->p.u.prefix, endpoint, 60);
+
+		ttable_add_row(tt, "%s|%u|%s|%s|%s|%s|%s", endpoint,
+			       policy->color, policy->name, binding_sid,
+			       policystatus2str(policy->status, para),
+			       segmentlist_old, segmentlist);
+	}
+
+	return 0;
+}
+
+DEFUN (show_srv6_tunnel,
+       show_srv6_tunnel_cmd,
+       "show sr-te tunnel",
+       SHOW_STR
+       "SR-TE info\n"
+       "Tunnel info\n")
+{
+	struct ttable *tt;
+	char *table;
+	struct zebra_sr_policy_show_para para = {0};
+
+	/* Prepare table. */
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "Endpoint|Color|Name|BSID|Status|SegmentList_old|SegmentList");
+	tt->style.cell.rpad = 2;
+	tt->style.corner = '+';
+	ttable_restyle(tt);
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+	para.vty = vty;
+	para.tt = tt;
+
+	hash_walk(srte_table_hash, zebra_show_sr_policy_walk, &para);
+
+	/* Dump the generated table. */
+	table = ttable_dump(tt, "\n");
+	vty_out(vty, "%s\n", table);
+
+	vty_out(vty,
+		"Init count :%d    Active count :%d    Inactive count :%d\n",
+		para.init_count, para.active_count, para.inactive_count);
+
+	XFREE(MTYPE_TMP_TTABLE, table);
+
+	ttable_del(tt);
+
+	return CMD_SUCCESS;
+}
+
+static const char *sr_policy_status_short(enum zebra_sr_policy_status status)
+{
+	switch (status) {
+	case ZEBRA_SR_POLICY_UP:
+		return "up";
+	case ZEBRA_SR_POLICY_DOWN:
+		return "down";
+	case ZEBRA_SR_POLICY_INIT:
+		return "init";
+	default:
+		return "unknown";
+	}
+}
+
+static void show_sr_policy_rnh(struct vty *vty,
+			       struct zebra_sr_policy *policy,
+			       struct rnh *rnh, bool backup)
+{
+	char rnh_prefix[PREFIX_STRLEN];
+	char endpoint[PREFIX_STRLEN];
+	uint32_t color = backup ? rnh->srte_backup_color : rnh->srte_color;
+	uint8_t color_flag = backup ? rnh->srte_backup_color_flag
+				    : rnh->srte_color_flag;
+	enum zebra_sr_policy_status status =
+		backup ? rnh->backup_srp_status : rnh->srp_status;
+
+	prefix2str(&policy->node->p, endpoint, sizeof(endpoint));
+	prefix2str(&rnh->node->p, rnh_prefix, sizeof(rnh_prefix));
+
+	vty_out(vty, "%-40s|%-8u|%-8s|%-40s|%-8u|%-4u|%-8s\n",
+		endpoint, policy->color,
+		backup ? "backup" : "primary",
+		rnh_prefix, color, color_flag,
+		sr_policy_status_short(status));
+}
+
+static int zebra_show_sr_policy_nht_walk(struct hash_bucket *hb, void *arg)
+{
+	struct zebra_sr_policy_show_para *para = arg;
+	struct srte_table_key *srte_key_table = hb->data;
+	struct route_node *rn;
+	struct rnh *rnh;
+
+	if (!srte_key_table || !srte_key_table->table)
+		return 0;
+
+	for (rn = route_top(srte_key_table->table); rn; rn = route_next(rn)) {
+		struct zebra_sr_policy *policy = rn->info;
+
+		if (!policy)
+			continue;
+
+		frr_each(rnh_srte_list, &policy->nht, rnh)
+			show_sr_policy_rnh(para->vty, policy, rnh, false);
+
+		frr_each(rnh_backup_srte_list, &policy->backup_nht, rnh)
+			show_sr_policy_rnh(para->vty, policy, rnh, true);
+	}
+
+	return 0;
+}
+
+DEFUN (show_srv6_tunnel_nht,
+       show_srv6_tunnel_nht_cmd,
+       "show sr-te tunnel nexthop-tracking",
+       SHOW_STR
+       "SR-TE info\n"
+       "Tunnel info\n"
+       "Nexthop tracking entries\n")
+{
+	struct zebra_sr_policy_show_para para = {0};
+
+	para.vty = vty;
+	vty_out(vty,
+		"%-40s|%-8s|%-8s|%-40s|%-8s|%-4s|%-8s\n",
+		"Endpoint", "Color", "Type", "RNH-Prefix", "Color",
+		"Flag", "Status");
+
+	hash_walk(srte_table_hash, zebra_show_sr_policy_nht_walk, &para);
 
 	return CMD_SUCCESS;
 }
@@ -1694,4 +1908,6 @@ void zebra_srv6_vty_init(void)
 	install_element(VIEW_NODE, &show_srv6_locator_cmd);
 	install_element(VIEW_NODE, &show_srv6_locator_detail_cmd);
 	install_element(VIEW_NODE, &show_srv6_manager_cmd);
+	install_element(VIEW_NODE, &show_srv6_tunnel_cmd);
+	install_element(VIEW_NODE, &show_srv6_tunnel_nht_cmd);
 }
