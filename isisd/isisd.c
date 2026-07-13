@@ -3310,14 +3310,25 @@ static void isis_circuit_metric_config_get_and_set(struct isis_circuit *circuit,
 
     dnode = yang_dnode_get(running_config->dnode, xpath);
     if (!dnode) {
-        /* If no configuration found, use default value 0 */
-        configured_metric_l1 = 0;
-        configured_metric_l2 = 0;
+        /* If no configuration found, use default value */
+        configured_metric_l1 = yang_get_default_uint32(
+            "/frr-interface:lib/interface/frr-isisd:isis/metric/level-1");
+        configured_metric_l2 = yang_get_default_uint32(
+            "/frr-interface:lib/interface/frr-isisd:isis/metric/level-2");
     } else {
-        configured_metric_l1 = yang_dnode_get_uint32(
-            dnode, "./frr-isisd:isis/metric/level-1");
-        configured_metric_l2 = yang_dnode_get_uint32(
-            dnode, "./frr-isisd:isis/metric/level-2");
+        if (yang_dnode_exists(dnode, "./frr-isisd:isis/metric/level-1"))
+            configured_metric_l1 = yang_dnode_get_uint32(
+                dnode, "./frr-isisd:isis/metric/level-1");
+        else
+            configured_metric_l1 = yang_get_default_uint32(
+                "/frr-interface:lib/interface/frr-isisd:isis/metric/level-1");
+
+        if (yang_dnode_exists(dnode, "./frr-isisd:isis/metric/level-2"))
+            configured_metric_l2 = yang_dnode_get_uint32(
+                dnode, "./frr-isisd:isis/metric/level-2");
+        else
+            configured_metric_l2 = yang_get_default_uint32(
+                "/frr-interface:lib/interface/frr-isisd:isis/metric/level-2");
     }
 
     /* Set circuit metric values */
