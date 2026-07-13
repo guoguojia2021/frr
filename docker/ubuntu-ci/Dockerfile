@@ -7,6 +7,8 @@ ARG HTTP_PROXY
 ARG HTTPS_PROXY
 ENV HTTP_PROXY=${HTTP_PROXY}
 ENV HTTPS_PROXY=${HTTPS_PROXY}
+ENV http_proxy=${HTTP_PROXY}
+ENV https_proxy=${HTTPS_PROXY}
 
 # Update and install build requirements.
 RUN apt update && apt upgrade -y && \
@@ -89,9 +91,10 @@ RUN apt update && apt upgrade -y && \
     python3 -m pip install pytest-html && \
     python3 -m pip install 'scapy>=2.4.5' && \
     python3 -m pip install xmltodict && \
-    python3 -m pip install git+https://github.com/mininet/mininet.git && \
-    python3 -m pip install 'jinja2<3.1' && \
-    python3 -m pip install git+https://github.com/Exa-Networks/exabgp@0659057837cd6c6351579e9f0fa47e9fb7de7311
+    python3 -m pip install 'jinja2<3.1'
+
+RUN apt-get install -y mininet && \
+    python3 -m pip install 'exabgp==4.2.21'
 
 ARG UID=1010
 RUN groupadd -r -g 92 frr && \
