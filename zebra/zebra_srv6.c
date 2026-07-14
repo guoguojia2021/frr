@@ -1570,15 +1570,37 @@ static int get_srv6_sid_explicit(struct zebra_srv6_sid **sid,
 	}
 
 	if (ctx->behavior == ZEBRA_SEG6_LOCAL_ACTION_END) {
-		zctx = zebra_srv6_sid_ctx_alloc();
-		zctx->ctx = *ctx;
+		if (!zctx) {
+			/* If we don't have a zebra SID context for this context, allocate a new one */
+			zctx = zebra_srv6_sid_ctx_alloc();
+			zctx->ctx = *ctx;
+		} else {
+			/*
+			 * If we already have a SID associated with this context, we need to
+			 * deallocate the current SID function before allocating the new one
+			 */
+			if (zctx->sid) {
+				if (IS_ZEBRA_DEBUG_SRV6)
+					zlog_debug("%s: ctx %s already associated with a dynamic SID %pI6, releasing dynamic SID",
+						   __func__,
+						   srv6_sid_ctx2str(buf, sizeof(buf),
+								    ctx),
+						   &zctx->sid->value);
 
+				release_srv6_sid_func_dynamic(block, zctx->sid->func);
+				zebra_srv6_sid_free(zctx->sid);
+				zctx->sid = NULL;
+			}
+		}
+
+		/* Allocate the SID to store SID information */
 		*sid = zebra_srv6_sid_alloc(zctx, sid_value, locator, block, sid_func,
 					    SRV6_SID_ALLOC_MODE_EXPLICIT);
 		if (!(*sid)) {
 			flog_err(EC_ZEBRA_SM_CANNOT_ASSIGN_SID,
 				 "%s: failed to create SRv6 SID %s (%pI6)", __func__,
 				 srv6_sid_ctx2str(buf, sizeof(buf), ctx), sid_value);
+			zebra_srv6_sid_ctx_free(zctx);
 			return -1;
 		}
 		(*sid)->ctx = zctx;
@@ -2276,12 +2298,7 @@ int release_srv6_sid_internal(struct zebra_srv6_sid_ctx *zctx)
 			   __func__, &zctx->sid->value,
 			   srv6_sid_ctx2str(buf, sizeof(buf), &zctx->ctx));
 
-	if (!(zctx->sid->block->sid_format &&
-	      zctx->sid->block->sid_format->type ==
-		      SRV6_SID_FORMAT_TYPE_USID &&
-	      zctx->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END) &&
-	    !(!zctx->sid->block->sid_format &&
-	      zctx->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)) {
+	if (zctx->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END) {
 		if (zctx->sid->alloc_mode ==
 		    SRV6_SID_ALLOC_MODE_EXPLICIT)
 			release_srv6_sid_func_explicit(zctx->sid->block,
@@ -2582,6 +2599,8 @@ void zebra_srv6_terminate(void)
 			sid_ctx = listnode_head(srv6.sids);
 
 			listnode_delete(srv6.sids, sid_ctx);
+			if (sid_ctx->sid)
+				zebra_srv6_sid_free(sid_ctx->sid);
 			zebra_srv6_sid_ctx_free(sid_ctx);
 		}
 

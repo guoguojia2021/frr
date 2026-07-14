@@ -415,8 +415,17 @@ void zebra_srv6_opcode_init(void)
 
 void zebra_srv6_opcode_finish(void)
 {
+	struct listnode *node, *nnode;
+	struct zebra_srv6_opcode_sid *osid;
+
 	if (!g_opcode_sids)
 		return;
+
+	for (ALL_LIST_ELEMENTS(g_opcode_sids, node, nnode, osid)) {
+		opcode_sid_release_sm(osid);
+		listnode_delete(g_opcode_sids, osid);
+		opcode_sid_free(osid);
+	}
 
 	list_delete(&g_opcode_sids);
 }
