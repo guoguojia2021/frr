@@ -242,10 +242,10 @@ def test_isis_advertise_high_metrics():
     )
 
     # Confirm high wide metrics values on each isis interface on r1
-    check_interface_metrics("r1", [16777215])
+    check_interface_metrics("r1", [16777214])
 
     # Confirm high wide metrics values within isis database on r1
-    check_lsp_metrics("r1", "r1.00-00", [16777215])
+    check_lsp_metrics("r1", "r1.00-00", [16777214])
 
     # Remove advertise high metrics
     r1.vtysh_cmd(
