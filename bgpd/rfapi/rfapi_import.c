@@ -4115,6 +4115,14 @@ void rfapiProcessPeerDown(struct peer *peer)
 	if (!bgp)
 		return;
 
+	/*
+	 * During BGP instance deletion, skip withdraw timer setup:
+	 * timers would never fire and their wcb allocations would leak.
+	 * Import tables are flushed by rfapi_delete() instead.
+	 */
+	if (CHECK_FLAG(bgp->flags, BGP_FLAG_DELETE_IN_PROGRESS))
+		return;
+
 	h = bgp->rfapi;
 	assert(h);
 
@@ -4269,6 +4277,17 @@ void bgp_rfapi_destroy(struct bgp *bgp, struct rfapi *h)
 		}
 		skiplist_free(h->import_mac);
 		h->import_mac = NULL;
+	}
+
+	if (h->imports) {
+		struct rfapi_import_table *it, *next;
+
+		for (it = h->imports; it; it = next) {
+			next = it->next;
+			rfapiImportTableFlush(it);
+			XFREE(MTYPE_RFAPI_IMPORTTABLE, it);
+		}
+		h->imports = NULL;
 	}
 
 	work_queue_free_and_null(&h->deferred_close_q);
