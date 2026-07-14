@@ -241,7 +241,7 @@ def test_isis_summary_json():
         assertmsg = "Test isis summary json failed in '{}' data '{}'".format(
             rname, json_output
         )
-        assert json_output["vrfs"][0]["vrf"] == "default", assertmsg
+        assert json_output["vrfs"][0]["vrf"] == "Default", assertmsg
         assert json_output["vrfs"][0]["areas"][0]["area"] == "1", assertmsg
         assert json_output["vrfs"][0]["areas"][0]["levels"][0]["id"] != "3", assertmsg
 
