@@ -4776,6 +4776,11 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 {
 	int ret = 0;
 
+	if (zebra_router_in_shutdown()) {
+		zebra_nhg_handle_uninstall(nhe);
+		return;
+	}
+
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) || CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_QUEUED)
 		|| CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM)) {
 		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM))
