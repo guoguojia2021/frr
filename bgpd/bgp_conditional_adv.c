@@ -121,6 +121,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 			 * be advertised as expected.
 			 */
 			if (update_type == UPDATE_TYPE_ADVERTISE) {
+				bgp_attr_intern(&advmap_attr);
 				if (addpath_capable &&
 				    bgp_addpath_tx_path(
 					    peer->addpath_type[afi][safi],
@@ -140,6 +141,7 @@ void bgp_conditional_adv_routes(struct peer *peer, afi_t afi,
 							&pi->tx_addpath),
 						&advmap_attr);
 				}
+				bgp_attr_flush(&advmap_attr);
 			} else {
 				if (CHECK_FLAG(peer->af_flags[afi][safi],
 					       PEER_FLAG_DEFAULT_ORIGINATE) &&
