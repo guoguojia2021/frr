@@ -849,7 +849,7 @@ static void zebra_update_srv6_pic_nhe(struct nhg_hash_entry *picnhe, afi_t afi,
 	struct nhg_hash_entry *seg_nhe;
 	struct nexthop *nh;
 	struct nhg_update_entry *nhg_entry;
-	int ret;
+	int ret = 0;
 	int dependent_count = 0;
 
 	if (!picnhe)
