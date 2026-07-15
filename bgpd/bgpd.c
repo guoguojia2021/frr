@@ -2785,6 +2785,8 @@ void peer_quick_delete(struct peer *peer)
 {
 	struct bgp *bgp = peer->bgp;
 	struct listnode *pn;
+	afi_t afi;
+	safi_t safi;
 
 	bgp_keepalives_off(peer->connection);
 	bgp_reads_off(peer->connection);
@@ -2823,6 +2825,9 @@ void peer_quick_delete(struct peer *peer)
 		sockunion_free(peer->connection->su_remote);
 		peer->connection->su_remote = NULL;
 	}
+
+	FOREACH_AFI_SAFI (afi, safi)
+		peer_af_delete(peer, afi, safi);
 
 	peer_unlock(peer);
 }
