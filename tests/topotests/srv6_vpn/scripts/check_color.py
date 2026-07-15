@@ -108,41 +108,36 @@ luCommand(
 time.sleep(10)
 
 # check the remote dev and if the policy iteration is right
-# NOTE: Disabled for now. The fork's pathd SR-TE policy code is not yet
-# merged, so configuring a policy crashes pathd ("pathd is not running"),
-# same limitation as the skipped bgp_srv6_te test. Re-enable once pathd
-# SR-TE support lands.
-#
-# # set the policy configuration on pe3
-# luCommand(
-#     "pe3",
-#     'vtysh -c "conf t" -c "segment-routing" -c "traffic-eng" -c "segment-list a" -c "index 1 ipv6-address abcd:100:181:251::2"',
-#     ".",
-#     "fail",
-#     "Op: set segment-list on pe3"
-# )
-# luCommand(
-#     "pe3",
-#     'vtysh -c "conf t" -c "segment-routing" -c "traffic-eng" -c "policy color 2 endpoint fd00:0:200:171::" -c "candidate-path preference 1 name a explicit segment-list a weight 1"',
-#     ".",
-#     "fail",
-#     "Op: set policy on pe3",
-# )
-# time.sleep(10)
-# # install route from ce1
-# luCommand(
-#     "ce1",
-#     'vtysh -c "sharp install routes 33.0.0.0 nexthop 192.168.1.2 2"',
-#     ".",
-#     "fail",
-#     "Op: install route from ce1",
-# )
-# time.sleep(10)
-# # check results on pe3
-# luCommand(
-#     "pe3",
-#     'vtysh -c "show bgp ipv4 vpn 33.0.0.0/32"',
-#     "fd00:0:200:171::|2",
-#     "pass",
-#     "Check: policy iteration on remote dev pe3",
-# )
+# set the policy configuration on pe3
+luCommand(
+    "pe3",
+    'vtysh -c "conf t" -c "segment-routing" -c "traffic-eng" -c "segment-list a" -c "index 1 ipv6-address abcd:100:181:251::2"',
+    ".",
+    "fail",
+    "Op: set segment-list on pe3"
+)
+luCommand(
+    "pe3",
+    'vtysh -c "conf t" -c "segment-routing" -c "traffic-eng" -c "policy color 2 endpoint fd00:0:200:171::" -c "candidate-path preference 1 name a explicit segment-list a weight 1"',
+    ".",
+    "fail",
+    "Op: set policy on pe3",
+)
+time.sleep(10)
+# install route from ce1
+luCommand(
+    "ce1",
+    'vtysh -c "sharp install routes 33.0.0.0 nexthop 192.168.1.2 2"',
+    ".",
+    "fail",
+    "Op: install route from ce1",
+)
+time.sleep(10)
+# check results on pe3
+luCommand(
+    "pe3",
+    'vtysh -c "show bgp ipv4 vpn 33.0.0.0/32"',
+    "fd00:0:200:171::|2",
+    "pass",
+    "Check: policy iteration on remote dev pe3",
+)

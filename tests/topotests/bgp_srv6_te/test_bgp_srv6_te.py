@@ -138,7 +138,6 @@ def teardown_module(mod):
     tgen.stop_topology()
 
 
-@pytest.mark.skip(reason="pathd SR-TE code not yet merged; pathd crashes on policy config")
 def test_bgp_srv6_te():
     tgen = get_topogen()
 

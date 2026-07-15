@@ -83,7 +83,6 @@ def test_check_vpn_func():
     # CheckFunc = 'ltemplateVersionCheck(\'4.1\', cli=True, iproute2=\'4.9\')'
     ltemplateTest("scripts/check_vpn_func.py", False, CliOnFail, CheckFunc)
 
-@pytest.mark.skip(reason="pathd SR-TE policy code not yet merged; pathd crashes on policy config")
 def test_check_policy_sid():
     CliOnFail = None
     # For debugging, uncomment the next line
@@ -93,7 +92,6 @@ def test_check_policy_sid():
     # CheckFunc = 'ltemplateVersionCheck(\'4.1\', cli=True, iproute2=\'4.9\')'
     ltemplateTest("scripts/check_policy_config.py", False, CliOnFail, CheckFunc)
 
-@pytest.mark.skip(reason="pathd SR-TE policy code not yet merged; pathd crashes on policy config")
 def test_check_policy_func():
     CliOnFail = None
     # For debugging, uncomment the next line
