@@ -1435,17 +1435,31 @@ static void update_subgroup_merge(struct update_subgroup *subgrp,
 				  const char *reason)
 {
 	struct peer_af *paf;
-	int result;
+	struct peer_af *paf_next;
 	int peer_count;
 
 	assert(subgrp->adj_count == target->adj_count);
 
-	peer_count = subgrp->peer_count;
+	peer_count = 0;
 
-	while (1) {
-		paf = LIST_FIRST(&subgrp->peers);
-		if (!paf)
-			break;
+	/*
+	 * Only migrate peers that are still established. A down peer must
+	 * not be pulled into a shared subgroup: its frozen packet-queue
+	 * reference would stall the shared queue for the healthy peers.
+	 * Leave any non-established peer behind so it stays isolated in
+	 * the source subgroup.
+	 */
+	paf = LIST_FIRST(&subgrp->peers);
+	while (paf) {
+		paf_next = LIST_NEXT(paf, subgrp_train);
+
+		if (!peer_established(PAF_PEER(paf)->connection)) {
+				zlog_notice("peer %s skipped from merge s%" PRIu64 " -> s%" PRIu64 " (not established)",
+					   PAF_PEER(paf)->host, subgrp->id,
+					   target->id);
+			paf = paf_next;
+			continue;
+		}
 
 		update_subgroup_remove_peer_internal(subgrp, paf);
 
@@ -1456,18 +1470,25 @@ static void update_subgroup_merge(struct update_subgroup *subgrp,
 		 * followed by an advertise.
 		 */
 		update_subgroup_add_peer(target, paf, 0);
+		peer_count++;
+
+		paf = paf_next;
 	}
 
 	SUBGRP_INCR_STAT(target, merge_events);
 
 	if (BGP_DEBUG(update_groups, UPDATE_GROUPS))
 		zlog_debug("u%" PRIu64 ":s%" PRIu64" (%d peers) merged into u%" PRIu64 ":s%" PRIu64", trigger: %s",
-			   subgrp->update_group->id, subgrp->id, peer_count,
-			   target->update_group->id, target->id,
-			   reason ? reason : "unknown");
+			subgrp->update_group->id, subgrp->id, peer_count,
+			target->update_group->id, target->id,
+			reason ? reason : "unknown");
 
-	result = update_subgroup_check_delete(subgrp);
-	assert(result);
+	/*
+	 * Delete the source subgroup only if all its peers were migrated.
+	 * If a non-established peer was intentionally left behind, keep the
+	 * subgroup alive so that peer remains isolated.
+	 */
+	update_subgroup_check_delete(subgrp);
 }
 
 /*
