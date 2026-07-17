@@ -12,6 +12,23 @@
 #include "pathd/path_zebra.h"
 #include "pathd/path_nb.h"
 
+static void
+srte_segment_list_mark_policies_modified(struct srte_segment_list *segment_list)
+{
+	struct srte_policy *policy;
+	struct srte_candidate *candidate;
+
+	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
+		RB_FOREACH (candidate, srte_candidate_head,
+			    &policy->candidate_paths) {
+			if (candidate->lsp->segment_list == segment_list) {
+				SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+				break;
+			}
+		}
+	}
+}
+
 /*
  * XPath: /frr-pathd:pathd
  */
@@ -108,6 +125,7 @@ int pathd_srte_segment_list_segment_create(struct nb_cb_create_args *args)
 	segment = srte_segment_entry_add(segment_list, index);
 	nb_running_set_entry(args->dnode, segment);
 	SET_FLAG(segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment_list);
 
 	return NB_OK;
 }
@@ -121,6 +139,7 @@ int pathd_srte_segment_list_segment_destroy(struct nb_cb_destroy_args *args)
 
 	segment = nb_running_unset_entry(args->dnode);
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment->segment_list);
 
 	srte_segment_entry_del(segment);
 
@@ -142,7 +161,9 @@ int pathd_srte_segment_list_segment_sid_value_modify(
 	segment = nb_running_get_entry(args->dnode, NULL, true);
 	sid_value = yang_dnode_get_uint32(args->dnode, NULL);
 	segment->sid_value = sid_value;
+	segment->sid_type = SRTE_SEGMENT_SID_TYPE_MPLS;
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment->segment_list);
 
 	return NB_OK;
 }
@@ -157,8 +178,8 @@ int pathd_srte_segment_list_segment_sid_value_destroy(
 
 	segment = nb_running_get_entry(args->dnode, NULL, true);
 	segment->sid_value = MPLS_LABEL_NONE;
-	segment->sid_type = SRTE_SEGMENT_SID_TYPE_MPLS;
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment->segment_list);
 
 	return NB_OK;
 }
@@ -178,6 +199,7 @@ int pathd_srte_segment_list_segment_v6_sid_value_modify(
 	segment->sid_type = SRTE_SEGMENT_SID_TYPE_V6;
 	segment->srv6_sid_value = sid_value;
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment->segment_list);
 
 	return NB_OK;
 }
@@ -194,6 +216,7 @@ int pathd_srte_segment_list_segment_v6_sid_value_destroy(
 	segment->sid_type = SRTE_SEGMENT_SID_TYPE_UNDEFINED;
 	memset(&segment->srv6_sid_value, 0, sizeof(struct ipaddr));
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
+	srte_segment_list_mark_policies_modified(segment->segment_list);
 
 	return NB_OK;
 }
