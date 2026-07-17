@@ -2649,13 +2649,27 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 #endif
 
 	/* Table corresponding to this route. */
-	table_id = dplane_ctx_get_table(ctx);
-	if (table_id < 256)
+	if (fpm) {
+		/*
+		 * Re-apply SONiC patch 0008 (Use-vrf_id-for-vrf-not-tabled_id):
+		 * on the FPM path, fpmsyncd interprets rtm_table as the vrf-id,
+		 * not the kernel table-id. Encoding the kernel table-id
+		 * (RT_TABLE_MAIN=254 for the default VRF) makes fpmsyncd mistake
+		 * 254 for a master-device ifindex, fail getIfName() and drop every
+		 * default-VRF route ("Invalid VRF name (ifindex 254)"). Send the
+		 * vrf-id instead so default-VRF routes carry rtm_table=0.
+		 */
+		table_id = dplane_ctx_get_vrf(ctx);
 		req->r.rtm_table = table_id;
-	else {
-		req->r.rtm_table = RT_TABLE_UNSPEC;
-		if (!nl_attr_put32(&req->n, datalen, RTA_TABLE, table_id))
-			return 0;
+	} else {
+		table_id = dplane_ctx_get_table(ctx);
+		if (table_id < 256)
+			req->r.rtm_table = table_id;
+		else {
+			req->r.rtm_table = RT_TABLE_UNSPEC;
+			if (!nl_attr_put32(&req->n, datalen, RTA_TABLE, table_id))
+				return 0;
+		}
 	}
 
 	if (IS_ZEBRA_DEBUG_KERNEL)
