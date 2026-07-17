@@ -277,7 +277,7 @@ def add_candidate_path(rname, endpoint, pref, name, segment_list="default", colo
     )
 
 
-def delete_candidate_path(rname, endpoint, pref, color=1):
+def delete_candidate_path(rname, endpoint, pref, name, color=1):
     get_topogen().net[rname].cmd(
         """ \
         vtysh -c "conf t" \
@@ -290,6 +290,8 @@ def delete_candidate_path(rname, endpoint, pref, color=1):
         + """" \
               -c "no candidate-path preference """
         + str(pref)
+        + """ name """
+        + name
         + '''"'''
     )
 
@@ -443,7 +445,7 @@ def test_srte_add_candidate_check_mpls_table_step1():
         cmp_json_output(
             rname, "show mpls table json", "step1/show_mpls_table_with_candidate.ref"
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 def test_srte_reinstall_sr_policy_check_mpls_table_step1():
@@ -462,7 +464,7 @@ def test_srte_reinstall_sr_policy_check_mpls_table_step1():
         cmp_json_output(
             rname, "show mpls table json", "step1/show_mpls_table_with_candidate.ref"
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 #
@@ -501,7 +503,7 @@ def test_srte_config_remove_candidate_check_operational_data_step2():
     )
 
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
         cmp_json_output_exact(
             rname,
             "show yang operational-data /frr-pathd:pathd pathd",
@@ -528,8 +530,8 @@ def test_srte_add_two_candidates_step3():
 
     # cleanup
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        for pref in ["100", "200"]:
-            delete_candidate_path(rname, endpoint, pref)
+        for pref, cand_name in [("100", "first"), ("200", "second")]:
+            delete_candidate_path(rname, endpoint, pref, cand_name)
 
 
 def test_srte_add_two_candidates_with_reverse_priority_step3():
@@ -547,8 +549,8 @@ def test_srte_add_two_candidates_with_reverse_priority_step3():
 
     # cleanup
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        for pref in ["100", "200"]:
-            delete_candidate_path(rname, endpoint, pref)
+        for pref, cand_name in [("200", "first"), ("100", "second")]:
+            delete_candidate_path(rname, endpoint, pref, cand_name)
 
 
 def test_srte_remove_best_candidate_step3():
@@ -560,7 +562,7 @@ def test_srte_remove_best_candidate_step3():
 
     # Delete candidate with higher priority
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        delete_candidate_path(rname, endpoint, 200)
+        delete_candidate_path(rname, endpoint, 200, "second")
 
     # Candidate with lower priority should get active now
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
@@ -570,7 +572,7 @@ def test_srte_remove_best_candidate_step3():
             "step3/show_operational_data_with_single_candidate.ref",
         )
         # cleanup
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "first")
 
 
 #
@@ -586,7 +588,7 @@ def test_srte_change_segment_list_check_mpls_table_step4():
         # now change the segment list name
         add_candidate_path(rname, endpoint, 100, "default", "test")
         cmp_json_output(rname, "show mpls table json", "step4/show_mpls_table.ref")
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 def test_srte_segment_list_add_segment_check_mpls_table_step4():
@@ -611,7 +613,7 @@ def test_srte_segment_list_add_segment_check_mpls_table_step4():
     # ... and finally delete it
     delete_segment("rt1", "test", 25)
     cmp_json_output("rt1", "show mpls table json", "step4/show_mpls_table.ref")
-    delete_candidate_path("rt1", "6.6.6.6", 100)
+    delete_candidate_path("rt1", "6.6.6.6", 100, "default")
 
 
 def save_rt(routername, filename):
@@ -661,7 +663,7 @@ def test_srte_route_map_with_sr_policy_check_nextop_step5():
             "rt1", "show ip route bgp json", "step5/show_ip_route_bgp_active_srte.ref"
         )
 
-        delete_candidate_path("rt1", "6.6.6.6", 100)
+        delete_candidate_path("rt1", "6.6.6.6", 100, "default")
 
 
 def test_srte_route_map_sr_policy_vs_route_order_step5():
@@ -711,7 +713,7 @@ def test_srte_route_map_sr_policy_vs_route_order_step5():
     #
     # delete and re-add policy/path
     #
-    delete_candidate_path("rt1", "6.6.6.6", 100, 1)
+    delete_candidate_path("rt1", "6.6.6.6", 100, "default")
     add_candidate_path("rt1", "6.6.6.6", 100, "default", "default", 1)
 
     #
@@ -727,7 +729,7 @@ def test_srte_route_map_sr_policy_vs_route_order_step5():
     # tgen.mininet_cli()
 
     # clean up
-    delete_candidate_path("rt1", "6.6.6.6", 100, 2)
+    delete_candidate_path("rt1", "6.6.6.6", 100, "default")
 
 
 def test_srte_route_map_sr_policy_vs_routemap_order_step5():
@@ -786,7 +788,7 @@ def test_srte_route_map_sr_policy_vs_routemap_order_step5():
     #
     # delete and re-add policy/path
     #
-    delete_candidate_path("rt1", "6.6.6.6", 100, 1)
+    delete_candidate_path("rt1", "6.6.6.6", 100, "default")
     add_candidate_path("rt1", "6.6.6.6", 100, "default", "default", 1)
 
     #
@@ -802,7 +804,7 @@ def test_srte_route_map_sr_policy_vs_routemap_order_step5():
     # tgen.mininet_cli()
 
     # clean up
-    delete_candidate_path("rt1", "6.6.6.6", 100, 2)
+    delete_candidate_path("rt1", "6.6.6.6", 100, "default")
 
 
 def test_srte_route_map_with_sr_policy_reinstall_prefix_sid_check_nextop_step5():

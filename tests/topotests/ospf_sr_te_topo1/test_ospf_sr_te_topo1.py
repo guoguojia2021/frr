@@ -238,17 +238,21 @@ def add_candidate_path(rname, endpoint, pref, name, segment_list="default"):
     )
 
 
-def delete_candidate_path(rname, endpoint, pref):
+def delete_candidate_path(rname, endpoint, pref, name, color=1):
     get_topogen().net[rname].cmd(
         """ \
         vtysh -c "conf t" \
               -c "segment-routing" \
               -c "traffic-eng" \
-              -c "policy color 1 endpoint """
+              -c "policy color """
+        + str(color)
+        + " endpoint "
         + endpoint
         + """" \
               -c "no candidate-path preference """
         + str(pref)
+        + """ name """
+        + name
         + '''"'''
     )
 
@@ -425,7 +429,7 @@ def test_srte_add_candidate_check_mpls_table_step1():
             test_srte_init_step1.__name__,
             True,
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 def test_srte_reinstall_sr_policy_check_mpls_table_step1():
@@ -445,7 +449,7 @@ def test_srte_reinstall_sr_policy_check_mpls_table_step1():
             test_srte_init_step1.__name__,
             True,
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 #
@@ -485,7 +489,7 @@ def test_srte_config_remove_candidate_check_operational_data_step2():
     )
 
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
         cmp_json_output_exact(
             rname,
             "show yang operational-data /frr-pathd:pathd pathd",
@@ -513,8 +517,8 @@ def test_srte_add_two_candidates_step3():
 
     # cleanup
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        for pref in ["100", "200"]:
-            delete_candidate_path(rname, endpoint, pref)
+        for pref, cand_name in [("100", "first"), ("200", "second")]:
+            delete_candidate_path(rname, endpoint, pref, cand_name)
 
 
 def test_srte_add_two_candidates_with_reverse_priority_step3():
@@ -532,8 +536,8 @@ def test_srte_add_two_candidates_with_reverse_priority_step3():
 
     # cleanup
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        for pref in ["100", "200"]:
-            delete_candidate_path(rname, endpoint, pref)
+        for pref, cand_name in [("200", "first"), ("100", "second")]:
+            delete_candidate_path(rname, endpoint, pref, cand_name)
 
 
 def test_srte_remove_best_candidate_step3():
@@ -545,7 +549,7 @@ def test_srte_remove_best_candidate_step3():
 
     # Delete candidate with higher priority
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
-        delete_candidate_path(rname, endpoint, 200)
+        delete_candidate_path(rname, endpoint, 200, "second")
 
     # Candidate with lower priority should get active now
     for rname, endpoint in [("rt1", "6.6.6.6"), ("rt6", "1.1.1.1")]:
@@ -555,7 +559,7 @@ def test_srte_remove_best_candidate_step3():
             "step3/show_operational_data_with_single_candidate.ref",
         )
         # cleanup
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "first")
 
 
 #
@@ -597,7 +601,7 @@ def test_srte_change_segment_list_check_mpls_table_step4():
             test_srte_init_step1.__name__,
             True,
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 def test_srte_change_sl_priority_error_ted_check_mpls_table_step4():
@@ -635,7 +639,7 @@ def test_srte_change_sl_priority_error_ted_check_mpls_table_step4():
             test_srte_init_step1.__name__,
             True,
         )
-        delete_candidate_path(rname, endpoint, 100)
+        delete_candidate_path(rname, endpoint, 100, "default")
 
 
 # Memory leak test template
