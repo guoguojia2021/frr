@@ -2968,6 +2968,7 @@ int zsend_sr_policy_notify_status(uint32_t color, struct prefix *endpoint,
 
 	zclient_create_header(s, ZEBRA_SR_POLICY_NOTIFY_STATUS, VRF_DEFAULT);
 	stream_putl(s, color);
+	stream_putc(s, endpoint->family);
 	stream_put_prefix(s, endpoint);
 	stream_write(s, name, SRTE_POLICY_NAME_MAX_LENGTH);
 	stream_putl(s, status);

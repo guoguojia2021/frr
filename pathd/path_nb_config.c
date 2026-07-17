@@ -157,6 +157,7 @@ int pathd_srte_segment_list_segment_sid_value_destroy(
 
 	segment = nb_running_get_entry(args->dnode, NULL, true);
 	segment->sid_value = MPLS_LABEL_NONE;
+	segment->sid_type = SRTE_SEGMENT_SID_TYPE_MPLS;
 	SET_FLAG(segment->segment_list->flags, F_SEGMENT_LIST_MODIFIED);
 
 	return NB_OK;

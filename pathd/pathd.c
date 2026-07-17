@@ -681,7 +681,10 @@ void srte_apply_changes(void)
 		}
 
 		if (policy->flags) {
-			srv6_policy_apply_changes(policy);
+			if (srte_policy_get_type(policy) == SRTE_POLICY_TYPE_SRV6)
+				srv6_policy_apply_changes(policy);
+			else
+				srte_policy_apply_changes(policy);
 			redis_Db_Policy_SetEntry(policy);
 			policy->flags = 0;
 		}
