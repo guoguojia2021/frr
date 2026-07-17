@@ -170,6 +170,35 @@ def test_bgp_srv6_te():
     test_func = functools.partial(_bgp_converge, pe3)
     success, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
 
+    if result is not None:
+        # Dump diagnostic info from all routers for troubleshooting
+        diag_cmds = [
+            "show bgp ipv4 vpn summary",
+            "show bgp ipv4 vpn",
+            "show bgp ipv4 vpn 1.1.1.1/32",
+            "show bgp ipv4 vpn 2.2.2.2/32",
+        ]
+        vrf_cmds = [
+            "show bgp vrf vrf1 ipv4 unicast",
+            "show bgp vrf vrf1 ipv4 unicast 1.1.1.1/32",
+            "show bgp vrf vrf1 ipv4 unicast 2.2.2.2/32",
+        ]
+        for rname, router in [("pe1", pe1), ("pe2", pe2), ("pe3", pe3)]:
+            print("\n===== {} BGP VPN Summary =====".format(rname))
+            for cmd in diag_cmds:
+                print("--- {} ---".format(cmd))
+                print(router.vtysh_cmd(cmd))
+            print("\n===== {} VRF vrf1 Routes =====".format(rname))
+            for cmd in vrf_cmds:
+                print("--- {} ---".format(cmd))
+                print(router.vtysh_cmd(cmd))
+            # Also show adj-rib-out to see what's being advertised
+            print("\n===== {} adj-rib-out to peers =====".format(rname))
+            print(router.vtysh_cmd("show bgp ipv4 vpn neighbors 2001:db8:12::2 advertised-routes"))
+            print(router.vtysh_cmd("show bgp ipv4 vpn neighbors 2001:db8:12::1 advertised-routes"))
+            print(router.vtysh_cmd("show bgp ipv4 vpn neighbors 2001:db8:13::2 advertised-routes"))
+            print(router.vtysh_cmd("show bgp ipv4 vpn neighbors 2001:db8:13::1 advertised-routes"))
+
     assert result is None, 'Failed check basic BGP setup in "{}"'.format(pe3)
 
     step("Check bgp route status.")
@@ -270,7 +299,7 @@ def test_bgp_srv6_te():
         """
           configure terminal
             route-map setcolor permit 10
-              set extcommunity color 1:2
+              set extcommunity color 01:2
         """
     )
 
@@ -306,7 +335,7 @@ def test_bgp_srv6_te():
         """
           configure terminal
             route-map setcolor permit 10
-              set extcommunity color 1:1 1:2
+              set extcommunity color 01:1 01:2
         """
     )
 
@@ -353,7 +382,7 @@ def test_bgp_srv6_te():
         """
           configure terminal
             route-map setcolor permit 10
-              set extcommunity color 1:1 1:2
+              set extcommunity color 01:1 01:2
         """
     )
     def _bgp_checkout_route_4(router):
@@ -391,7 +420,7 @@ def test_bgp_srv6_te():
             """
               configure terminal
                 route-map setcolor permit 10
-                  no set extcommunity color 1:1 1:2
+                  no set extcommunity color 01:1 01:2
             """
         )
         
