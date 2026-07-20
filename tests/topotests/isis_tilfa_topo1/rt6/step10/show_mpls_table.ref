@@ -99,26 +99,26 @@
       }
     ]
   },
-  "16500":{
-    "inLabel":16500,
+  "16050":{
+    "inLabel":16050,
     "installed":true,
     "nexthops":[
       {
         "type":"SR (IS-IS)",
-        "outLabel":16500,
+        "outLabel":16050,
         "installed":true,
         "nexthop":"10.0.7.4",
         "interface":"eth-rt4"
       }
     ]
   },
-  "16501":{
-    "inLabel":16501,
+  "16051":{
+    "inLabel":16051,
     "installed":true,
     "nexthops":[
       {
         "type":"SR (IS-IS)",
-        "outLabel":16501,
+        "outLabel":16051,
         "installed":true,
         "interface":"eth-rt4"
       }

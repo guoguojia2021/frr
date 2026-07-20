@@ -12,15 +12,6 @@
         {
           "fib":true,
           "afi":"ipv6",
-          "interfaceName":"eth-rt5",
-          "active":true,
-          "labels":[
-            30011
-          ]
-        },
-        {
-          "fib":true,
-          "afi":"ipv6",
           "interfaceName":"eth-rt4",
           "active":true,
           "labels":[
@@ -45,21 +36,8 @@
           "afi":"ipv6",
           "interfaceName":"eth-rt4",
           "active":true,
-          "backupIndex":[
-            0
-          ],
           "labels":[
             16021
-          ]
-        }
-      ],
-      "backupNexthops":[
-        {
-          "afi":"ipv6",
-          "interfaceName":"eth-rt5",
-          "active":true,
-          "labels":[
-            30021
           ]
         }
       ]
@@ -102,21 +80,8 @@
           "afi":"ipv6",
           "interfaceName":"eth-rt4",
           "active":true,
-          "backupIndex":[
-            0
-          ],
           "labels":[
             3
-          ]
-        }
-      ],
-      "backupNexthops":[
-        {
-          "afi":"ipv6",
-          "interfaceName":"eth-rt5",
-          "active":true,
-          "labels":[
-            30041
           ]
         }
       ]
@@ -138,7 +103,7 @@
           "interfaceName":"eth-rt4",
           "active":true,
           "labels":[
-            16501
+            16051
           ]
         }
       ]
