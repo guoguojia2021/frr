@@ -57,6 +57,7 @@
 struct route_show_ctx {
 	bool multi;       /* dump multiple tables or vrf */
 	bool header_done; /* common header already displayed */
+	bool show_nhg_summary; /* show nexthop-group summary */
 };
 
 extern struct list *zebra_track_routes;
@@ -725,7 +726,7 @@ static void vty_show_ip_route_detail(struct vty *vty, struct route_node *rn,
 
 static void vty_show_ip_route(struct vty *vty, struct route_node *rn,
 			      struct route_entry *re, json_object *json,
-			      bool is_fib, bool show_ng)
+			      bool is_fib, bool show_ng, bool show_nhg_summary)
 {
 	const struct nexthop *nexthop;
 	int len = 0;
@@ -814,6 +815,10 @@ static void vty_show_ip_route(struct vty *vty, struct route_node *rn,
 			json_object_boolean_true_add(json_route, "kernelRemoved");
 
 		json_object_int_add(json_route, "nexthopGroupId", re->nhe_id);
+
+		if (show_nhg_summary)
+			json_object_int_add(json_route, "receivedNexthopGroupId",
+					    re->nhe_id);
 
 		if (re->nhe_installed_id != 0)
 			json_object_int_add(json_route,
@@ -976,7 +981,8 @@ static void vty_show_ip_route_detail_json(struct vty *vty,
 		 */
 		if (use_fib && re != dest->selected_fib)
 			continue;
-		vty_show_ip_route(vty, rn, re, json_prefix, use_fib, false);
+		vty_show_ip_route(vty, rn, re, json_prefix, use_fib, false,
+				  false);
 	}
 
 	prefix2str(&rn->p, buf, sizeof(buf));
@@ -1091,7 +1097,7 @@ static void do_show_route_helper(struct vty *vty, struct zebra_vrf *zvrf, struct
 			}
 
 			vty_show_ip_route(vty, rn, re, json_prefix, use_fib,
-					  show_ng);
+					  show_ng, ctx->show_nhg_summary);
 		}
 
 		if (json_prefix) {
@@ -1939,7 +1945,7 @@ DEFPY (show_route,
           }]\
           [" FRR_IP6_REDIST_STR_ZEBRA "$type_str]\
         >\
-       [<json$json|nexthop-group$ng>]",
+       [nexthop-group$ng [summary$ng_summary]] [json$json]",
        SHOW_STR
        IP_STR
        "IP forwarding table\n"
@@ -1970,8 +1976,9 @@ DEFPY (show_route,
        "IPv6 prefix\n"
        "Show route matching the specified Network/Mask pair only\n"
        FRR_IP6_REDIST_HELP_STR_ZEBRA
-       JSON_STR
-       "Nexthop Group Information\n")
+       "Nexthop Group Information\n"
+       "Show Nexthop Group Summary\n"
+       JSON_STR)
 {
 	afi_t afi = ipv4 ? AFI_IP : AFI_IP6;
 	safi_t safi = mrib ? SAFI_MULTICAST : SAFI_UNICAST;
@@ -1981,6 +1988,7 @@ DEFPY (show_route,
 	struct zebra_vrf *zvrf;
 	struct route_show_ctx ctx = {
 		.multi = vrf_all || table_all,
+		.show_nhg_summary = !!ng_summary,
 	};
 
 	if (!vrf_is_backend_netns()) {
