@@ -4571,7 +4571,8 @@ backups_done:
 		remove = new_nhe;
 
 		if (old_re && old_re->type == re->type && old_re->instance == re->instance &&
-		    new_nhe != old_re->nhe) {
+		    new_nhe != old_re->nhe &&
+		    !CHECK_FLAG(old_re->status, ROUTE_ENTRY_REMOVED)) {
 			/*
 			 * Only enter the old NHE compare/reuse logic when
 			 * neither the curr nor the old NHE carries the
