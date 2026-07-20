@@ -161,17 +161,16 @@ def test_bgp_network_without_connected_is_not_advertised():
 
 def test_bgp_network_withdrawn_on_interface_down():
     """
-    Removing the IP address from r1-eth1 via vtysh deletes the covering
-    connected prefix in zebra, so r1 must withdraw 192.168.100.0/24
-    and r2 must no longer have it.
+    Removing the IP address from r1-eth1 deletes the covering connected
+    prefix in zebra, so r1 must withdraw 192.168.100.0/24 and r2 must
+    no longer have it.
 
-    Note: we use vtysh "no ip address" rather than "ip link set down"
-    because the topotest framework sets ignore_routes_with_linkdown=1
-    which suppresses the kernel connected-route deletion notification
-    that zebra would normally relay to bgpd.  Removing the address
-    through FRR's management plane guarantees the full notification
-    path (mgmtd -> zebra ZEBRA_INTERFACE_ADDRESS_DELETE -> bgpd
-    bgp_connected_delete) is exercised.
+    We use `ip addr del` directly in the router network namespace rather
+    than vtysh because runtime interface address changes through the
+    mgmtd management plane are not reliably forwarded to zebra.  Removing
+    the address in the kernel lets zebra pick up the deletion via netlink
+    and notify bgpd through bgp_connected_delete, which is the path that
+    triggers the connected-route check re-evaluation.
     """
     tgen = get_topogen()
     if tgen.routers_have_failure():
@@ -180,12 +179,7 @@ def test_bgp_network_withdrawn_on_interface_down():
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
 
-    # Remove the IP address from r1-eth1 via FRR management plane so that
-    # zebra sends ZEBRA_INTERFACE_ADDRESS_DELETE to bgpd, which triggers
-    # bgp_connected_delete and ultimately withdraws 192.168.100.0/24.
-    r1.vtysh_cmd(
-        "configure terminal\ninterface r1-eth1\nno ip address 192.168.100.1/24"
-    )
+    r1.run("ip addr del 192.168.100.1/24 dev r1-eth1")
 
     test_func = functools.partial(_r2_missing_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
@@ -208,12 +202,7 @@ def test_bgp_network_readvertised_on_interface_up():
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
 
-    # Re-add the IP address via FRR management plane so that zebra sends
-    # ZEBRA_INTERFACE_ADDRESS_ADD to bgpd, which triggers bgp_connected_add
-    # and re-processes the network 192.168.100.0/24 announcement.
-    r1.vtysh_cmd(
-        "configure terminal\ninterface r1-eth1\nip address 192.168.100.1/24"
-    )
+    r1.run("ip addr add 192.168.100.1/24 dev r1-eth1")
 
     test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
