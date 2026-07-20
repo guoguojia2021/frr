@@ -1332,17 +1332,23 @@ static void bgp_zebra_announce_parse_nexthop(
 		memset(api_nh, 0, sizeof(*api_nh));
 
 		api_nh->srte_color = bgp_attr_get_color(info->attr);
+		if (api_nh->srte_color)
+			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE);
 		if (mpinfo->nexthop) {
 			if (CHECK_FLAG(mpinfo->nexthop->flags,
 				       BGP_NEXTHOP_SRV6TE_VALID)) {
-				SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE);
+				SET_FLAG(api_nh->flags,
+					 ZAPI_NEXTHOP_FLAG_SRTE |
+						 ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL);
 				api_nh->srte_color =
 					mpinfo->nexthop->srte_color;
 				api_nh->srte_color_flag =
 					mpinfo->nexthop->srte_color_flag;
 			} else if (CHECK_FLAG(mpinfo->nexthop->flags,
 					      BGP_NEXTHOP_SRV6_BACKUPTE_VALID)) {
-				SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE);
+				SET_FLAG(api_nh->flags,
+					 ZAPI_NEXTHOP_FLAG_SRTE |
+						 ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL);
 				api_nh->srte_color =
 					mpinfo->nexthop->srte_backup_color;
 				api_nh->srte_color_flag =

@@ -496,8 +496,9 @@ struct zapi_nexthop {
 #define ZAPI_NEXTHOP_FLAG_SEG6LOCAL	0x20
 #define ZAPI_NEXTHOP_FLAG_EVPN		0x40
 #define ZAPI_NEXTHOP_FLAG_SRTE		0x80
+#define ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL	0x100 /* SRv6 TE tunnel nexthop */
 
-#define ZAPI_NEXTHOP_FLAG_VRF_DEFAULT  0x100 /* VRF redirect to Default VRF */
+#define ZAPI_NEXTHOP_FLAG_VRF_DEFAULT  0x200 /* VRF redirect to Default VRF */
 
 struct zapi_color_para {
 	uint32_t srte_color;

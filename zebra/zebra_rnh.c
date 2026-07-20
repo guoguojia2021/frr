@@ -345,6 +345,44 @@ void zebra_free_rnh(struct rnh *rnh)
 	XFREE(MTYPE_RNH, rnh);
 }
 
+/*
+ * Iterate every RNH registered at exact prefix `p` (ignoring srte_color and
+ * type_flags) in the given (vrf, safi) table and invoke cb() for each one.
+ * Returns the number of RNHs visited before iteration completed (or stopped
+ * by a non-zero callback return).
+ *
+ * This mirrors the reference-repo helper of the same name and is the
+ * mechanism the SR-MPLS policy-notify path relies on: BGP registers an RNH
+ * for a colored nexthop with srte_color=0, so walking policy->nht (which
+ * only holds srte_color != 0 entries) would miss it.
+ */
+int zebra_rnh_iterate_prefix(struct prefix *p, vrf_id_t vrfid, safi_t safi,
+			     rnh_iter_cb cb, void *ctx)
+{
+	struct route_table *table;
+	struct route_node *rn;
+	struct rnh *rnh;
+	int count = 0;
+
+	table = get_rnh_table(vrfid, family2afi(PREFIX_FAMILY(p)), safi);
+	if (!table)
+		return 0;
+
+	apply_mask(p);
+	rn = route_node_lookup(table, p);
+	if (!rn)
+		return 0;
+
+	for (rnh = rn->info; rnh; rnh = rnh->next) {
+		count++;
+		if (cb(rnh, ctx) != 0)
+			break;
+	}
+
+	route_unlock_node(rn);
+	return count;
+}
+
 static void zebra_delete_rnh(struct rnh *rnh)
 {
 	struct route_node *rn;

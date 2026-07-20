@@ -82,11 +82,13 @@ struct zebra_sr_policy *zebra_sr_policy_find(uint32_t color,
 					     struct prefix *endpoint)
 {
 	struct zebra_sr_policy policy = {};
+	struct zebra_sr_policy *found;
 
 	policy.color = color;
 	prefix_copy(&policy.endpoint, endpoint);
-	return RB_FIND(zebra_sr_policy_instance_head,
-		       &zebra_sr_policy_instances, &policy);
+	found = RB_FIND(zebra_sr_policy_instance_head,
+			&zebra_sr_policy_instances, &policy);
+	return found;
 }
 
 struct zebra_sr_policy *zebra_sr_policy_find_by_name(char *name)
@@ -985,7 +987,8 @@ zebra_srv6_policy_down_update_pic_nhe(struct zebra_sr_policy *policy)
 }
 
 static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
-						struct zserv *client)
+						struct zserv *client,
+						uint32_t color)
 {
 	const struct zebra_nhlfe *nhlfe;
 	struct stream *s;
@@ -1002,7 +1005,8 @@ static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 	zclient_create_header(s, ZEBRA_NEXTHOP_UPDATE, zvrf_id(policy->zvrf));
 
 	/* Message flags. */
-	SET_FLAG(message, ZAPI_MESSAGE_SRTE);
+	if (color)
+		SET_FLAG(message, ZAPI_MESSAGE_SRTE);
 	stream_putl(s, message);
 
 	stream_putw(s, SAFI_UNICAST);
@@ -1030,7 +1034,12 @@ static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 			  __func__, policy->endpoint.family);
 		goto failure;
 	}
-	stream_putl(s, policy->color);
+	if (color) {
+		stream_putl(s, color);
+		stream_putc(s, 0);		/* srte_color_flag */
+		stream_putl(s, 0);		/* srte_backup_color */
+		stream_putc(s, 0);		/* srte_backup_color_flag */
+	}
 
 	if (policy->type == ZEBRA_SR_POLICY_TYPE_SRV6) {
 		stream_putc(s, ZEBRA_ROUTE_SRTE);
@@ -1107,16 +1116,64 @@ failure:
 	return -1;
 }
 
+/*
+ * SR-MPLS policy-notify callback used by zebra_rnh_iterate_prefix().
+ * Called for each RNH registered at the policy's endpoint prefix.
+ */
+struct sr_mpls_notify_ctx {
+	struct zebra_sr_policy *policy;
+	vrf_id_t vrf_id;
+};
+
+static int zebra_sr_policy_notify_rnh_cb(struct rnh *rnh, void *arg)
+{
+	struct sr_mpls_notify_ctx *ctx = arg;
+	struct zebra_sr_policy *policy = ctx->policy;
+	struct listnode *node;
+	struct zserv *client;
+
+	for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
+		if (policy->status == ZEBRA_SR_POLICY_UP)
+			zebra_sr_policy_notify_update_client(policy, client,
+							     rnh->srte_color);
+		else
+			zebra_send_rnh_update(rnh, client, ctx->vrf_id);
+	}
+
+	return 0;
+}
+
 static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 {
 	struct rnh *rnh;
 	struct listnode *node;
 	struct zserv *client;
 
+	/*
+	 * MPLS SR-TE: notify every client tracking the policy endpoint prefix,
+	 * regardless of srte_color on the registered RNH.  This matches the
+	 * original (pre-SRv6) logic.  BGP registers RNHs with srte_color=0 for
+	 * colored nexthops, so walking policy->nht (which only holds
+	 * srte_color != 0 entries) would miss them.
+	 */
+	if (policy->type != ZEBRA_SR_POLICY_TYPE_SRV6) {
+		struct sr_mpls_notify_ctx ctx = {
+			.policy = policy,
+			.vrf_id = zvrf_id(policy->zvrf),
+		};
+
+		zebra_rnh_iterate_prefix(&policy->endpoint,
+					 zvrf_id(policy->zvrf), SAFI_UNICAST,
+					 zebra_sr_policy_notify_rnh_cb, &ctx);
+		return;
+	}
+
+	/* SRv6: keep the per-policy nht/backup_nht iteration. */
 	frr_each (rnh_srte_list, &policy->nht, rnh) {
 		for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
 			if (policy->status == ZEBRA_SR_POLICY_UP)
-				zebra_sr_policy_notify_update_client(policy, client);
+				zebra_sr_policy_notify_update_client(policy,
+					client, policy->color);
 			else
 				/* Fallback to the IGP shortest path. */
 				zebra_send_rnh_update(rnh, client,
@@ -1127,7 +1184,8 @@ static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 	frr_each (rnh_backup_srte_list, &policy->backup_nht, rnh) {
 		for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
 			if (policy->status == ZEBRA_SR_POLICY_UP)
-				zebra_sr_policy_notify_update_client(policy, client);
+				zebra_sr_policy_notify_update_client(policy,
+					client, policy->color);
 			else
 				/* Fallback to the IGP shortest path. */
 				zebra_send_rnh_update(rnh, client,
@@ -1206,6 +1264,7 @@ static void zebra_sr_policy_deactivate(struct zebra_sr_policy *policy)
 	zebra_srte_evaluate_rn_nexthops(policy,
 					zebra_router_get_next_sequence(),
 					true);
+	zebra_sr_policy_notify_update(policy);
 }
 
 int zebra_sr_policy_validate(struct zebra_sr_policy *policy,
@@ -1728,7 +1787,7 @@ void zebra_srte_evaluate_rn_nexthops(struct zebra_sr_policy *policy,
 	struct rnh *backup_rnh = NULL;
 	struct zebra_sr_policy *policyNext = policy;
 
-	if (IS_ZEBRA_DEBUG_SRV6)
+	if (IS_ZEBRA_DEBUG_NHG)
 		zlog_debug("%s: color=%u endpoint=%pFX seq=%u rt_delete=%d nht_count=%zu backup_nht_count=%zu",
 			   __func__, policy->color, &policy->endpoint, seq,
 			   rt_delete,
@@ -2207,7 +2266,7 @@ zebra_sr_policy_match_by_nexthop(struct nexthop *nexthop)
 	if (nexthop == NULL)
 		return NULL;
 
-	if (!CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
+	if (!nexthop->srte_color)
 		return NULL;
 
 	switch (nexthop->type) {
@@ -2229,6 +2288,14 @@ zebra_sr_policy_match_by_nexthop(struct nexthop *nexthop)
 	case NEXTHOP_TYPE_BLACKHOLE:
 		return NULL;
 	}
+
+	/*
+	 * MPLS SR-TE policies are stored in the RB-tree only; use exact
+	 * (color, endpoint) lookup for them.  SRv6 policies may be color-only
+	 * and need the hash-table LPM lookup.
+	 */
+	if (!CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
+		return zebra_sr_policy_find(nexthop->srte_color, &endpoint);
 
 	return zebra_find_sr_policy_by_flag(&endpoint, afi, nexthop->srte_color,
 					     nexthop->srte_color_flag);

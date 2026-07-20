@@ -1171,8 +1171,8 @@ int zapi_nexthop_encode(struct stream *s, const struct zapi_nexthop *api_nh,
 	if (api_nh->weight)
 		SET_FLAG(nh_flags, ZAPI_NEXTHOP_FLAG_WEIGHT);
 
-	/* Note that we're only encoding a single octet */
-	stream_putc(s, nh_flags);
+	/* Encode the full uint32 flags value */
+	stream_putl(s, nh_flags);
 
 	switch (api_nh->type) {
 	case NEXTHOP_TYPE_BLACKHOLE:
@@ -1551,8 +1551,8 @@ int zapi_nexthop_decode(struct stream *s, struct zapi_nexthop *api_nh,
 	STREAM_GETL(s, api_nh->vrf_id);
 	STREAM_GETC(s, api_nh->type);
 
-	/* Note that we're only using a single octet of flags */
-	STREAM_GETC(s, api_nh->flags);
+	/* Decode the full uint32 flags value */
+	STREAM_GETL(s, api_nh->flags);
 
 	switch (api_nh->type) {
 	case NEXTHOP_TYPE_BLACKHOLE:

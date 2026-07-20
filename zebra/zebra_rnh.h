@@ -37,6 +37,23 @@ extern void zebra_deregister_rnh_pseudowire(vrf_id_t, struct zebra_pw *);
 extern void zebra_remove_rnh_client(struct rnh *rnh, struct zserv *client);
 extern void zebra_evaluate_rnh(struct zebra_vrf *zvrf, afi_t afi, int force,
 			       struct rnh *rnh, safi_t safi);
+
+/*
+ * Callback for zebra_rnh_iterate_prefix().
+ * Return non-zero to stop iteration early.
+ */
+typedef int (*rnh_iter_cb)(struct rnh *rnh, void *ctx);
+
+/*
+ * Iterate all RNHs registered at the exact prefix (regardless of srte_color)
+ * and invoke cb() for each.  Returns the number of RNHs visited.
+ *
+ * Used by the SR-MPLS policy notify path: SR-MPLS policies must notify every
+ * client tracking the policy endpoint, matching the original (pre-SRv6) logic.
+ */
+extern int zebra_rnh_iterate_prefix(struct prefix *p, vrf_id_t vrfid,
+				    safi_t safi, rnh_iter_cb cb, void *ctx);
+
 extern void zebra_print_rnh_table(vrf_id_t vrfid, afi_t afi, safi_t safi,
 				  struct vty *vty, const struct prefix *p,
 				  json_object *json);

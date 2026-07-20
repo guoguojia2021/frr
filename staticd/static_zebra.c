@@ -485,7 +485,9 @@ extern void static_zebra_route_add(struct static_path *pn, bool install)
 		if (nh->onlink)
 			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_ONLINK);
 		if (nh->color != 0) {
-			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRTE);
+			SET_FLAG(api_nh->flags,
+				 ZAPI_NEXTHOP_FLAG_SRTE |
+					 ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL);
 			api_nh->srte_color = nh->color;
 		}
 
