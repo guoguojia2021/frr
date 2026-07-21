@@ -27,7 +27,6 @@ sys.path.append(os.path.join(CWD, "../"))
 from lib import topotest
 from lib.topogen import Topogen, TopoRouter, get_topogen
 from lib.topolog import logger
-from lib.common_config import required_linux_kernel_version
 
 pytestmark = [pytest.mark.staticd, pytest.mark.srv6]
 
@@ -41,10 +40,6 @@ def open_json_file(filename):
 
 
 def setup_module(mod):
-    kernel_check = required_linux_kernel_version("5.14")
-    if kernel_check is not True:
-        pytest.skip(kernel_check)
-
     tgen = Topogen({None: "r1"}, mod.__name__)
     tgen.start_topology()
     for rname, router in tgen.routers().items():

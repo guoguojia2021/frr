@@ -13,7 +13,7 @@
 			"installed": true,
 			"table": 254,
 			"internalStatus": 16,
-			"internalFlags": 9,
+			"internalFlags": 34825,
 			"internalNextHopNum": 1,
 			"internalNextHopActiveNum": 1,
 			"nexthops": [
@@ -54,7 +54,7 @@
 			"installed": true,
 			"table": 254,
 			"internalStatus": 16,
-			"internalFlags": 9,
+			"internalFlags": 34825,
 			"internalNextHopNum": 1,
 			"internalNextHopActiveNum": 1,
 			"nexthops": [
@@ -95,7 +95,7 @@
 			"installed": true,
 			"table": 254,
 			"internalStatus": 16,
-			"internalFlags": 9,
+			"internalFlags": 34825,
 			"internalNextHopNum": 1,
 			"internalNextHopActiveNum": 1,
 			"nexthops": [
@@ -136,7 +136,7 @@
 			"installed": true,
 			"table": 254,
 			"internalStatus": 16,
-			"internalFlags": 9,
+			"internalFlags": 34825,
 			"internalNextHopNum": 1,
 			"internalNextHopActiveNum": 1,
 			"nexthops": [

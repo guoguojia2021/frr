@@ -635,10 +635,13 @@ static void static_zebra_send_localsid(int cmd, const struct in6_addr *sid, uint
 	api.safi = SAFI_UNICAST;
 	memcpy(&api.prefix, &p, sizeof(p));
 
+	SET_FLAG(api.flags, ZEBRA_FLAG_ALLOW_RECURSION);
+	SET_FLAG(api.flags, ZEBRA_FLAG_LOCAL_SID_ROUTE);
+	SET_FLAG(api.flags, ZEBRA_FLAG_FIB_BYPASS);
+
 	if (cmd == ZEBRA_ROUTE_DELETE)
 		return (void)zclient_route_send(ZEBRA_ROUTE_DELETE, zclient, &api);
 
-	SET_FLAG(api.flags, ZEBRA_FLAG_ALLOW_RECURSION);
 	SET_FLAG(api.message, ZAPI_MESSAGE_NEXTHOP);
 
 	znh = &api.nexthops[0];
