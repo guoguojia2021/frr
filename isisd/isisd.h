@@ -309,6 +309,11 @@ void isis_area_switchover_routes(struct isis_area *area, int family,
 				 int level);
 
 void isis_area_overload_bit_set(struct isis_area *area, bool overload_bit);
+void isis_area_overload_on_startup_set(struct isis_area *area,
+				       uint32_t startup_time);
+void isis_area_circuit_max_metric_set(struct isis_area *area);
+void isis_circuit_metric_config_get_and_set(struct isis_circuit *circuit,
+					    struct isis_area *area);
 void isis_area_advertise_high_metrics_set(struct isis_area *area,
 					  bool advertise_high_metrics);
 void isis_area_ipv6_topology_overload_set(struct isis_area *area, bool overload_bit);

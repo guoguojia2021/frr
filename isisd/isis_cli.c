@@ -571,6 +571,7 @@ DEFPY_YANG(set_overload_bit_on_startup, set_overload_bit_on_startup_cmd,
 	   "Set overload bit on startup\n"
 	   "Set overload time in seconds\n")
 {
+	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY, "true");
 	nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY,
 			      val_str);
 

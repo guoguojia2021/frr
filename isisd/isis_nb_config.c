@@ -341,6 +341,7 @@ void isis_instance_overload_enabled_apply_finish(struct nb_cb_apply_finish_args 
 {
 	struct isis_area *area;
 	bool overload;
+	bool prev_advertise_high_metrics;
 	uint32_t overload_time;
 	uint32_t advertise_high_metrics;
 
@@ -348,9 +349,37 @@ void isis_instance_overload_enabled_apply_finish(struct nb_cb_apply_finish_args 
 	overload = yang_dnode_get_bool(args->dnode, "enabled");
 	overload_time = yang_dnode_get_uint32(args->dnode, "on-startup");
 	advertise_high_metrics = yang_dnode_get_bool(args->dnode, "advertise-high-metrics");
+
+	prev_advertise_high_metrics = area->overload_advertise_high_metrics;
 	area->overload_configured = overload;
-	area->overload_on_startup_time = overload_time;
 	area->overload_advertise_high_metrics = advertise_high_metrics;
+	isis_area_overload_on_startup_set(area, overload_time);
+
+	/* If disabling overload while startup timer is still running, let the
+	 * timer expire naturally rather than clearing the bit immediately. */
+	if (!overload && area->t_overload_on_startup_timer)
+		return;
+
+	/* When overload is already active and advertise_high_metrics changes,
+	 * isis_area_overload_bit_set skips metric update (no bit delta).
+	 * Update metrics directly and reschedule LSP. */
+	if (overload && area->overload_bit &&
+	    prev_advertise_high_metrics != advertise_high_metrics) {
+		struct listnode *node;
+		struct isis_circuit *circuit;
+
+		if (advertise_high_metrics && !area->advertise_high_metrics) {
+			isis_area_circuit_max_metric_set(area);
+		} else if (!advertise_high_metrics &&
+			   !area->advertise_high_metrics) {
+			for (ALL_LIST_ELEMENTS_RO(area->circuit_list, node,
+						  circuit))
+				isis_circuit_metric_config_get_and_set(circuit,
+								       area);
+		}
+		lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);
+		return;
+	}
 
 	isis_area_overload_bit_set(area, overload);
 }
