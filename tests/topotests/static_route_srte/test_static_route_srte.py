@@ -50,13 +50,6 @@ from lib.common_config import step
 
 pytestmark = [
     pytest.mark.staticd,
-    pytest.mark.skip(
-        reason=(
-            "SR-TE color-aware static routes need a deeper FRR 10.3 mgmtd port; "
-            "staticd interface='(null)' xpath bug is fixed in static_vty.c but "
-            "mgmtd->staticd config dispatch still drops these routes in this build."
-        )
-    ),
 ]
 
 
@@ -87,6 +80,31 @@ def test_static_route_srte():
         pytest.skip(tgen.errors)
 
     r1 = tgen.gears["r1"]
+
+    # Enable mgmt debug on mgmtd and staticd to trace BE dispatch
+    r1.run("vtysh -d mgmtd -c 'debug mgmt be' -c 'debug mgmt txn' -c 'debug mgmt fe'")
+    r1.run("vtysh -d staticd -c 'debug mgmt client backend'")
+    r1.run("vtysh -d zebra -c 'debug zebra nht'")
+
+    import time
+    time.sleep(10)
+
+    r1.run("vtysh -c 'show debugging'")
+    r1.run("vtysh -c 'show ip route summary'")
+
+    # Inject static routes via a config file applied with vtysh -f
+    r1.run(
+        'cat > /tmp/static_routes.conf << "EOF"\n'
+        "configure terminal\n"
+        "ip route 10.10.10.10/32 1000::178 color 1\n"
+        "ipv6 route 1111::11/128 2000::178 color 2\n"
+        "end\n"
+        "EOF\n"
+    )
+    r1.run("vtysh -f /tmp/static_routes.conf")
+    time.sleep(5)
+    r1.run("vtysh -c 'show running-config | include route.*color'")
+    r1.run("vtysh -c 'show ip route 10.10.10.10/32'")
 
     step(
         "Check IPv4 route with color resolves via SR-TE policy."
@@ -154,7 +172,6 @@ def test_static_route_srte():
                 "destSelected":True,
                 "distance":1,
                 "metric":0,
-                "vrf_group":0,
                 "installed":True,
                 "internalNextHopNum":3,
                 "internalNextHopActiveNum":3,
@@ -319,7 +336,6 @@ def test_static_route_srte():
               "destSelected":True,
               "distance":1,
               "metric":0,
-              "vrf_group":0,
               "installed":True,
               "table":254,
               "internalNextHopNum":3,

@@ -1452,9 +1452,12 @@ void nexthop_json_helper(json_object *json_nexthop,
 	if (nexthop->weight)
 		json_object_int_add(json_nexthop, "weight", nexthop->weight);
 
-	if (nexthop->srte_color)
+	if (nexthop->srte_color) {
 		json_object_int_add(json_nexthop, "srteColor",
 				    nexthop->srte_color);
+		json_object_string_add(json_nexthop, "segment-list",
+				       nexthop->sidlist_name);
+	}
 
 	if (nexthop->nh_srv6) {
 		json_seg6local = json_object_new_object();

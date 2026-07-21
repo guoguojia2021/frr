@@ -653,7 +653,7 @@ int lib_vrf_zebra_ribs_rib_route_route_entry_nexthop_group_nexthop_get_keys(
 {
 	struct nexthop *nexthop = (struct nexthop *)args->list_entry;
 
-	args->keys->num = 4;
+	args->keys->num = 5;
 
 	strlcpy(args->keys->key[0], yang_nexthop_type2str(nexthop->type),
 		sizeof(args->keys->key[0]));
@@ -709,6 +709,9 @@ int lib_vrf_zebra_ribs_rib_route_route_entry_nexthop_group_nexthop_get_keys(
 		break;
 	}
 
+	snprintfrr(args->keys->key[4], sizeof(args->keys->key[4]), "%" PRIu32,
+		   nexthop->srte_color);
+
 	return NB_OK;
 }
 
@@ -749,11 +752,11 @@ lib_vrf_zebra_ribs_rib_route_route_entry_nexthop_group_nexthop_lookup_entry(
 	switch (nexthop_lookup.type) {
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV4_IFINDEX:
-		yang_str2ipv4(args->keys->key[1], &nexthop_lookup.gate.ipv4);
+		yang_str2ipv4(args->keys->key[2], &nexthop_lookup.gate.ipv4);
 		break;
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
-		yang_str2ipv6(args->keys->key[1], &nexthop_lookup.gate.ipv6);
+		yang_str2ipv6(args->keys->key[2], &nexthop_lookup.gate.ipv6);
 		break;
 	case NEXTHOP_TYPE_IFINDEX:
 	case NEXTHOP_TYPE_BLACKHOLE:
@@ -766,13 +769,18 @@ lib_vrf_zebra_ribs_rib_route_route_entry_nexthop_group_nexthop_lookup_entry(
 	case NEXTHOP_TYPE_IPV6_IFINDEX:
 	case NEXTHOP_TYPE_IFINDEX:
 		nexthop_lookup.ifindex =
-			ifname2ifindex(args->keys->key[2], nhe->vrf_id);
+			ifname2ifindex(args->keys->key[3], nhe->vrf_id);
 		break;
 	case NEXTHOP_TYPE_IPV4:
 	case NEXTHOP_TYPE_IPV6:
 	case NEXTHOP_TYPE_BLACKHOLE:
 		break;
 	}
+
+	/* Get SR-TE color. */
+	nexthop_lookup.srte_color = strtoul(args->keys->key[4], NULL, 10);
+	if (nexthop_lookup.srte_color)
+		SET_FLAG(nexthop_lookup.flags, NEXTHOP_FLAG_SRTE);
 
 	/* Lookup requested nexthop (ignore weight and metric). */
 	for (ALL_NEXTHOPS(nhe->nhg, nexthop)) {
@@ -945,10 +953,7 @@ lib_vrf_zebra_ribs_rib_route_route_entry_nexthop_group_nexthop_color_get_elem(
 {
 	struct nexthop *nexthop = (struct nexthop *)args->list_entry;
 
-	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRTE))
-		return yang_data_new_uint32(args->xpath, nexthop->srte_color);
-
-	return NULL;
+	return yang_data_new_uint32(args->xpath, nexthop->srte_color);
 }
 
 /*

@@ -90,6 +90,7 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 	uint8_t distance = ZEBRA_STATIC_DISTANCE_DEFAULT;
 	route_tag_t tag = 0;
 	uint32_t table_id = 0;
+	uint32_t color = 0;
 	const struct lyd_node *dnode;
 	const struct lyd_node *vrf_dnode;
 
@@ -222,13 +223,16 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 	if (args->table)
 		table_id = strtol(args->table, NULL, 10);
 
+	if (args->color)
+		color = strtoul(args->color, NULL, 10);
+
 	static_get_nh_type(type, buf_nh_type, sizeof(buf_nh_type));
 	if (!args->delete) {
 		snprintf(ab_xpath, sizeof(ab_xpath), FRR_DEL_S_ROUTE_NH_KEY_NO_DISTANCE_XPATH,
 			 "frr-staticd:staticd", "staticd", args->vrf, buf_prefix, buf_src_prefix,
 			 yang_afi_safi_value2identity(args->afi, args->safi), table_id, buf_nh_type,
 			 args->nexthop_vrf, buf_gate_str,
-			 args->interface_name ? args->interface_name : "");
+			 args->interface_name ? args->interface_name : "", color);
 
 		/*
 		 * If there's already the same nexthop but with a different
@@ -263,7 +267,7 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 		snprintf(ab_xpath, sizeof(ab_xpath),
 			 FRR_STATIC_ROUTE_NH_KEY_XPATH, buf_nh_type,
 			 args->nexthop_vrf, buf_gate_str,
-			 args->interface_name ? args->interface_name : "");
+			 args->interface_name ? args->interface_name : "", color);
 		strlcpy(xpath_nexthop, xpath_prefix, sizeof(xpath_nexthop));
 		strlcat(xpath_nexthop, ab_xpath, sizeof(xpath_nexthop));
 		nb_cli_enqueue_change(vty, xpath_nexthop, NB_OP_CREATE, NULL);
@@ -308,18 +312,6 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 			else
 				nb_cli_enqueue_change(vty, ab_xpath,
 						      NB_OP_MODIFY, "false");
-		}
-		if (type == STATIC_IPV4_GATEWAY ||
-		    type == STATIC_IPV6_GATEWAY ||
-		    type == STATIC_IPV4_GATEWAY_IFNAME ||
-		    type == STATIC_IPV6_GATEWAY_IFNAME) {
-			strlcpy(ab_xpath, xpath_nexthop, sizeof(ab_xpath));
-			strlcat(ab_xpath, FRR_STATIC_ROUTE_NH_COLOR_XPATH,
-				sizeof(ab_xpath));
-			if (args->color)
-				nb_cli_enqueue_change(vty, ab_xpath,
-						      NB_OP_MODIFY,
-						      args->color);
 		}
 		if (args->label) {
 			/* copy of label string (start) */
@@ -445,14 +437,14 @@ static int static_route_nb_run(struct vty *vty, struct static_route_args *args)
 				 "frr-staticd:staticd", "staticd", args->vrf, buf_prefix,
 				 buf_src_prefix, yang_afi_safi_value2identity(args->afi, args->safi),
 				 table_id, distance, buf_nh_type, args->nexthop_vrf, buf_gate_str,
-				 args->interface_name ? args->interface_name : "");
+				 args->interface_name ? args->interface_name : "", color);
 		else
 			snprintf(ab_xpath, sizeof(ab_xpath),
 				 FRR_DEL_S_ROUTE_NH_KEY_NO_DISTANCE_XPATH, "frr-staticd:staticd",
 				 "staticd", args->vrf, buf_prefix, buf_src_prefix,
 				 yang_afi_safi_value2identity(args->afi, args->safi), table_id,
 				 buf_nh_type, args->nexthop_vrf, buf_gate_str,
-				 args->interface_name ? args->interface_name : "");
+				 args->interface_name ? args->interface_name : "", color);
 
 		dnode = yang_dnode_get(vty->candidate_config->dnode, ab_xpath);
 		if (!dnode) {
@@ -844,6 +836,71 @@ DEFPY_YANG(ip_route,
 	return static_route_nb_run(vty, &args);
 }
 
+DEFPY_YANG(ip_route_v6gate,
+      ip_route_v6gate_cmd,
+      "[no] ip route\
+	<A.B.C.D/M$prefix|A.B.C.D$prefix A.B.C.D$mask> \
+	X:X::X:X$gate        \
+	[{                                             \
+	  tag (1-4294967295)                           \
+	  |(1-255)$distance                            \
+	  |vrf NAME                                    \
+	  |label WORD                                  \
+	  |table (1-4294967295)                        \
+	  |nexthop-vrf NAME                            \
+	  |color (1-4294967295)                        \
+	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
+          }]",
+      NO_STR IP_STR
+      "Establish static routes\n"
+      "IP destination prefix (e.g. 10.0.0.0/8)\n"
+      "IP destination prefix\n"
+      "IP destination prefix mask\n"
+      "IPv6 gateway address\n"
+      "Set tag for this route\n"
+      "Tag value\n"
+      "Distance value for this route\n"
+      VRF_CMD_HELP_STR
+      MPLS_LABEL_HELPSTR
+      "Table to configure\n"
+      "The table number to configure\n"
+      VRF_CMD_HELP_STR
+      "SR-TE color\n"
+      "The SR-TE color to configure\n"
+      BFD_INTEGRATION_STR
+      BFD_INTEGRATION_MULTI_HOP_STR
+      BFD_INTEGRATION_SOURCE_STR
+      BFD_INTEGRATION_SOURCEV4_STR
+      BFD_PROFILE_STR
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
+{
+	struct static_route_args args = {
+		.delete = !!no,
+		.afi = AFI_IP,
+		.safi = SAFI_UNICAST,
+		.prefix = prefix,
+		.prefix_mask = mask_str,
+		.gateway = gate_str,
+		.tag = tag_str,
+		.distance = distance_str,
+		.label = label,
+		.table = table_str,
+		.color = color_str,
+		.vrf = vrf,
+		.nexthop_vrf = nexthop_vrf,
+		.bfd = !!bfd,
+		.bfd_multi_hop = !!bfd_multi_hop,
+		.bfd_source = bfd_source_str,
+		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
+	};
+
+	return static_route_nb_run(vty, &args);
+}
+
 DEFPY_YANG(ip_route_vrf,
       ip_route_vrf_cmd,
       "[no] ip route\
@@ -893,6 +950,69 @@ DEFPY_YANG(ip_route_vrf,
 		.prefix_mask = mask_str,
 		.gateway = gate_str,
 		.interface_name = ifname,
+		.tag = tag_str,
+		.distance = distance_str,
+		.label = label,
+		.table = table_str,
+		.color = color_str,
+		.xpath_vrf = true,
+		.nexthop_vrf = nexthop_vrf,
+		.bfd = !!bfd,
+		.bfd_multi_hop = !!bfd_multi_hop,
+		.bfd_source = bfd_source_str,
+		.bfd_profile = bfd_profile,
+		.bfd_name = bfd_name,
+	};
+
+	return static_route_nb_run(vty, &args);
+}
+
+DEFPY_YANG(ip_route_v6gate_vrf,
+      ip_route_v6gate_vrf_cmd,
+      "[no] ip route\
+	<A.B.C.D/M$prefix|A.B.C.D$prefix A.B.C.D$mask> \
+	X:X::X:X$gate                                  \
+	[{                                             \
+	  tag (1-4294967295)                           \
+	  |(1-255)$distance                            \
+	  |label WORD                                  \
+	  |table (1-4294967295)                        \
+	  |nexthop-vrf NAME                            \
+	  |color (1-4294967295)                        \
+	  |bfd$bfd [{multi-hop$bfd_multi_hop|source A.B.C.D$bfd_source|profile BFDPROF$bfd_profile}] \
+	  |bfd-name BFDNAME$bfd_name \
+          }]",
+      NO_STR IP_STR
+      "Establish static routes\n"
+      "IP destination prefix (e.g. 10.0.0.0/8)\n"
+      "IP destination prefix\n"
+      "IP destination prefix mask\n"
+      "IPv6 gateway address\n"
+      "Set tag for this route\n"
+      "Tag value\n"
+      "Distance value for this route\n"
+      MPLS_LABEL_HELPSTR
+      "Table to configure\n"
+      "The table number to configure\n"
+      VRF_CMD_HELP_STR
+      "SR-TE color\n"
+      "The SR-TE color to configure\n"
+      BFD_INTEGRATION_STR
+      BFD_INTEGRATION_MULTI_HOP_STR
+      BFD_INTEGRATION_SOURCE_STR
+      BFD_INTEGRATION_SOURCEV4_STR
+      BFD_PROFILE_STR
+      BFD_PROFILE_NAME_STR
+	       "Specify bfd session name\n"
+	       "bfd session name\n")
+{
+	struct static_route_args args = {
+		.delete = !!no,
+		.afi = AFI_IP,
+		.safi = SAFI_UNICAST,
+		.prefix = prefix,
+		.prefix_mask = mask_str,
+		.gateway = gate_str,
 		.tag = tag_str,
 		.distance = distance_str,
 		.label = label,
@@ -1622,7 +1742,8 @@ static void nexthop_cli_show(struct vty *vty, const struct lyd_node *route,
 			vty_out(vty, " onlink");
 	}
 
-	if (yang_dnode_exists(nexthop, "srte-color"))
+	if (yang_dnode_exists(nexthop, "srte-color") &&
+	    yang_dnode_get_uint32(nexthop, "srte-color") > 0)
 		vty_out(vty, " color %s",
 			yang_dnode_get_string(nexthop, "srte-color"));
 
@@ -1715,7 +1836,18 @@ static int static_nexthop_cli_cmp(const struct lyd_node *dnode1,
 	if (strmatch(vrf2, "default"))
 		vrf2 = "";
 
-	return if_cmp_name_func(vrf1, vrf2);
+	ret = if_cmp_name_func(vrf1, vrf2);
+	if (ret)
+		return ret;
+
+	uint32_t color1 = yang_dnode_get_uint32(dnode1, "srte-color");
+	uint32_t color2 = yang_dnode_get_uint32(dnode2, "srte-color");
+
+	if (color1 < color2)
+		return -1;
+	if (color1 > color2)
+		return 1;
+	return 0;
 }
 
 static int static_route_list_cli_cmp(const struct lyd_node *dnode1,
@@ -2022,7 +2154,9 @@ void static_vty_init(void)
 	install_element(CONFIG_NODE, &ip_route_address_interface_cmd);
 	install_element(VRF_NODE, &ip_route_address_interface_vrf_cmd);
 	install_element(CONFIG_NODE, &ip_route_cmd);
+	install_element(CONFIG_NODE, &ip_route_v6gate_cmd);
 	install_element(VRF_NODE, &ip_route_vrf_cmd);
+	install_element(VRF_NODE, &ip_route_v6gate_vrf_cmd);
 
 	install_element(CONFIG_NODE, &ipv6_route_blackhole_cmd);
 	install_element(VRF_NODE, &ipv6_route_blackhole_vrf_cmd);

@@ -17,8 +17,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -30,9 +34,14 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
-                              "weight":1
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
+                              "weight": 1
                             }
                           ]
                         }
@@ -48,4 +57,3 @@
     ]
   }
 }
-

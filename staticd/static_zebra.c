@@ -371,7 +371,7 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 	if (reg) {
 		if (nhtd->nh_num) {
 			/* refresh with existing data */
-			afi_t afi = prefix_afi(&lookup.nh);
+			afi_t afi = prefix_afi(p);
 
 			if (nh->state == STATIC_NOT_INSTALLED ||
 			    nh->state == STATIC_SENT_TO_ZEBRA)
@@ -407,7 +407,9 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 
 	if (nh->color) {
 		struct zapi_color_para color_para = {};
+
 		color_para.srte_color = nh->color;
+		color_para.srte_color_flag = 0;
 		if (zclient_send_rnh_color(zclient, cmd, &lookup.nh, false,
 					   false, nh->nh_vrf_id,
 					   NEXTHOP_REGISTER_TYPE_COLOR,
@@ -489,6 +491,7 @@ extern void static_zebra_route_add(struct static_path *pn, bool install)
 				 ZAPI_NEXTHOP_FLAG_SRTE |
 					 ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL);
 			api_nh->srte_color = nh->color;
+			api_nh->srte_color_flag = 0;
 		}
 
 		nh->state = STATIC_SENT_TO_ZEBRA;

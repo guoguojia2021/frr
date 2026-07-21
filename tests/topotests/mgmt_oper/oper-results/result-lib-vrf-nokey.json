@@ -24,8 +24,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -37,8 +41,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -53,8 +62,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -66,8 +79,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -82,8 +100,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -95,8 +117,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -111,8 +138,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -124,8 +155,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -140,8 +176,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -154,8 +194,13 @@
                               "gateway": "",
                               "interface": " ",
                               "bh-type": "null",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -170,8 +215,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -183,8 +232,13 @@
                               "vrf": "rubout",
                               "gateway": "1.1.1.2",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -199,8 +253,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -212,8 +270,13 @@
                               "vrf": "rubout",
                               "gateway": "2.2.2.2",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -237,8 +300,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -250,8 +317,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -266,8 +338,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -279,8 +355,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -295,8 +376,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -308,8 +393,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -324,8 +414,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -337,8 +431,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -362,8 +461,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -375,8 +478,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -391,8 +499,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -404,8 +516,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -420,8 +537,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -433,8 +554,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -449,8 +575,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -462,8 +592,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -487,8 +622,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -500,8 +639,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -516,8 +660,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -529,8 +677,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth0",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -545,8 +698,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -558,8 +715,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -574,8 +736,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -587,8 +753,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth1",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -625,8 +796,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -638,8 +813,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -654,8 +834,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -667,8 +851,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -683,8 +872,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -696,8 +889,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -712,8 +910,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -725,8 +927,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -741,8 +948,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -755,8 +966,13 @@
                               "gateway": "",
                               "interface": " ",
                               "bh-type": "null",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -771,8 +987,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -784,8 +1004,13 @@
                               "vrf": "rubout",
                               "gateway": "3.3.3.2",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -800,8 +1025,12 @@
                         "protocol": "static",
                         "distance": 1,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 73,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -813,8 +1042,13 @@
                               "vrf": "rubout",
                               "gateway": "4.4.4.2",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -838,8 +1072,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -851,8 +1089,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -867,8 +1110,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -880,8 +1127,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -896,8 +1148,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -909,8 +1165,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -925,8 +1186,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -938,8 +1203,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -963,8 +1233,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -976,8 +1250,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -992,8 +1271,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1005,8 +1288,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1021,8 +1309,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1034,8 +1326,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1050,8 +1347,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1063,8 +1364,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1088,8 +1394,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1101,8 +1411,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1117,8 +1432,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1130,8 +1449,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth2",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1146,8 +1470,12 @@
                         "protocol": "connected",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1159,8 +1487,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1175,8 +1508,12 @@
                         "protocol": "local",
                         "distance": 0,
                         "metric": 0,
-                        "selected": [null],
-                        "installed": [null],
+                        "selected": [
+                          null
+                        ],
+                        "installed": [
+                          null
+                        ],
                         "internal-flags": 8,
                         "internal-status": 16,
                         "uptime": "rubout",
@@ -1188,8 +1525,13 @@
                               "vrf": "rubout",
                               "gateway": "",
                               "interface": "r1-eth3",
-                              "active": [null],
-                              "fib": [null],
+                              "srte-color": 0,
+                              "active": [
+                                null
+                              ],
+                              "fib": [
+                                null
+                              ],
                               "weight": 1
                             }
                           ]
@@ -1206,4 +1548,3 @@
     ]
   }
 }
-

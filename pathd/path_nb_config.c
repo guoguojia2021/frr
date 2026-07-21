@@ -603,6 +603,7 @@ int pathd_srte_policy_candidate_path_create(struct nb_cb_create_args *args)
 	policy = nb_running_get_entry(args->dnode, NULL, true);
 	preference = yang_dnode_get_uint32(args->dnode, "preference");
 	name = yang_dnode_get_string(args->dnode, "name");
+	segment_list_name = yang_dnode_get_string(args->dnode, "segment-list-name");
 
 	candidate = srte_candidate_add(policy, preference, SRTE_ORIGIN_LOCAL,
 				       NULL, name);

@@ -449,7 +449,7 @@ struct zapi_nexthop {
 	enum nexthop_types_t type;
 	vrf_id_t vrf_id;
 	ifindex_t ifindex;
-	uint8_t flags;
+	uint16_t flags;
 	union {
 		union g_addr gate;
 		enum blackhole_type bh_type;

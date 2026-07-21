@@ -189,7 +189,8 @@ static bool static_nexthop_create(struct nb_cb_create_args *args)
 				yang_dnode_get_string(args->dnode,
 						      "./gateway"));
 		nh = static_add_nexthop(pn, nh_type, &ipaddr, ifname, nh_vrf,
-					0);
+					yang_dnode_get_uint32(args->dnode,
+							      "srte-color"));
 		nb_running_set_entry(args->dnode, nh);
 		break;
 	}

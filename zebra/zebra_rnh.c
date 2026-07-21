@@ -485,7 +485,7 @@ void zebra_add_rnh_client(struct rnh *rnh, struct zserv *client,
 	if (route_table)
 		rn = route_node_match(route_table, p);
 
-	if(rn && rnh->state) {
+	if (rn && rnh->state) {
 		zebra_rnh_clear_nexthop_rnh_filters(rnh->state);
 		num_resolving_nh = zebra_rnh_apply_nht_rmap(
 				family2afi(p->family), zvrf, rn, rnh, client->proto);
@@ -503,6 +503,14 @@ void zebra_add_rnh_client(struct rnh *rnh, struct zserv *client,
 				num_resolving_nh
 					? ""
 					: "(filtered by route-map)");
+	} else if (rnh->srp_status == ZEBRA_SR_POLICY_UP) {
+		rnh->filtered[client->proto] = 0;
+		if (IS_ZEBRA_DEBUG_NHT)
+			zlog_debug(
+				"%s:%s(%u):%pRN: Notifying client %s about NH (srte-up)",
+				__func__, VRF_LOGNAME(zvrf->vrf),
+				zvrf->vrf->vrf_id, rn,
+				zebra_route_string(client->proto));
 	} else {
 		rnh->filtered[client->proto] = 0;
 		if (IS_ZEBRA_DEBUG_NHT)
