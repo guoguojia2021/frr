@@ -69,7 +69,7 @@ from lib.topolog import logger
 
 # Required to instantiate the topology builder class.
 
-pytestmark = [pytest.mark.isisd]
+pytestmark = [pytest.mark.bfdd, pytest.mark.isisd]
 
 # Global multi-dimensional dictionary containing all expected outputs
 outputs = {}
@@ -166,7 +166,7 @@ def regen_data(rname, command, step, file, wait):
     if rname == "rt1":
         sleep(wait)
     if step == 10:
-        sleep(60)
+        sleep(10)
 
     # Get and parse JSON output
     tgen = get_topogen()
@@ -299,14 +299,7 @@ def regen_data(rname, command, step, file, wait):
 
     elif file.startswith("show_bfd_peer"):
         keys_to_keep = ["multihop", "peer", "interface", "status"]
-        if isinstance(output, list):
-            output = [
-                filter_json(peer, keys_to_keep)
-                for peer in output
-                if not peer.get("peer", "").startswith("fe80")
-            ]
-        else:
-            output = filter_json(output, keys_to_keep)
+        output = filter_json(output, keys_to_keep)
 
     # Save the processed output to a file
     filename = "{}/{}/step{}/{}".format(CWD, rname, step, file)
@@ -317,11 +310,6 @@ def regen_data(rname, command, step, file, wait):
 
 def router_compare_json_output(rname, command, step, file, count=120, wait=0.5):
     "Compare router JSON output"
-
-    # Step 10 uses a 60s SPF delay; allow more time for convergence.
-    if step == 10:
-        count = 180
-        wait = 0.5
 
     # Regenerate reference data when the REGEN_DATA environment variable is set
     if os.environ.get("REGEN_DATA") is not None:
@@ -895,9 +883,9 @@ def test_rib_ipv4_step10():
     tgen.net["rt6"].cmd('vtysh -c "conf t" -c "int eth-rt5" -c "isis bfd"')
 
     logger.info("Checking if the BFD session is up")
-    expect = '{"peer":"10.0.8.5","interface":"eth-rt5","status":"up"}'
+    expect = '{"multihop":false,"peer":"10.0.8.5","interface":"eth-rt5","status":"up"}'
     router_compare_json_output(
-        "rt6", "show bfd peers json", 10, "show_bfd_peer_up.ref"
+        "rt6", "show bfd peer 10.0.8.5 json", 10, "show_bfd_peer_up.ref"
     )
 
     logger.info("Setting SPF delay-ietf initial delay to 60 seconds")
@@ -912,9 +900,11 @@ def test_rib_ipv4_step10():
     tgen.net.cmd_raises("ip link set %s down" % tgen.net["s8"].intfs[0])
 
     logger.info("Verifying if the BFD session is down")
-    expect = '{"peer":"10.0.8.5","interface":"eth-rt5","status":"down"}'
+    expect = (
+        '{"multihop":false,"peer":"10.0.8.5","interface":"eth-rt5","status":"down"}'
+    )
     router_compare_json_output(
-        "rt6", "show bfd peers json", 10, "show_bfd_peer_down.ref"
+        "rt6", "show bfd peer 10.0.8.5 json", 10, "show_bfd_peer_down.ref"
     )
 
     for rname in ["rt5", "rt6"]:

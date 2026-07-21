@@ -18,6 +18,16 @@
           "labels":[
             16010
           ]
+        },
+        {
+          "fib":true,
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true,
+          "labels":[
+            30010
+          ]
         }
       ]
     }
@@ -38,8 +48,22 @@
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
           "active":true,
+          "backupIndex":[
+            0
+          ],
           "labels":[
             16020
+          ]
+        }
+      ],
+      "backupNexthops":[
+        {
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true,
+          "labels":[
+            30020
           ]
         }
       ]
@@ -84,8 +108,22 @@
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
           "active":true,
+          "backupIndex":[
+            0
+          ],
           "labels":[
             3
+          ]
+        }
+      ],
+      "backupNexthops":[
+        {
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true,
+          "labels":[
+            30040
           ]
         }
       ]
@@ -108,7 +146,7 @@
           "interfaceName":"eth-rt4",
           "active":true,
           "labels":[
-            16050
+            16500
           ]
         }
       ]
@@ -130,6 +168,13 @@
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
           "active":true
+        },
+        {
+          "fib":true,
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true
         }
       ]
     }
@@ -149,6 +194,17 @@
           "ip":"10.0.7.4",
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
+          "active":true,
+          "backupIndex":[
+            0
+          ]
+        }
+      ],
+      "backupNexthops":[
+        {
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
           "active":true
         }
       ]
@@ -169,6 +225,17 @@
           "ip":"10.0.7.4",
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
+          "active":true,
+          "backupIndex":[
+            0
+          ]
+        }
+      ],
+      "backupNexthops":[
+        {
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
           "active":true
         }
       ]
@@ -230,6 +297,13 @@
           "afi":"ipv4",
           "interfaceName":"eth-rt4",
           "active":true
+        },
+        {
+          "fib":true,
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true
         }
       ]
     }
@@ -244,7 +318,18 @@
         {
           "ip":"10.0.7.4",
           "afi":"ipv4",
-          "interfaceName":"eth-rt4"
+          "interfaceName":"eth-rt4",
+          "backupIndex":[
+            0
+          ]
+        }
+      ],
+      "backupNexthops":[
+        {
+          "ip":"10.0.8.5",
+          "afi":"ipv4",
+          "interfaceName":"eth-rt5",
+          "active":true
         }
       ]
     }
