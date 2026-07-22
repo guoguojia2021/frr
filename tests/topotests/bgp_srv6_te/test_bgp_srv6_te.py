@@ -111,17 +111,17 @@ def setup_module(mod):
             TopoRouter.RD_PATH, os.path.join(CWD, "{}/pathd.conf".format(rname))
         )
 
-    tgen.gears["pe1"].run("ip link add vrf1 type vrf table 10")
-    tgen.gears["pe1"].run("ip link set vrf1 up")    
-    tgen.gears["pe1"].run("ip link set pe1-eth0 master vrf1")
+    tgen.gears["pe1"].run("sudo ip link add vrf1 type vrf table 10")
+    tgen.gears["pe1"].run("sudo ip link set vrf1 up")
+    tgen.gears["pe1"].run("sudo ip link set pe1-eth0 master vrf1")
 
-    tgen.gears["pe2"].run("ip link add vrf1 type vrf table 10")
-    tgen.gears["pe2"].run("ip link set vrf1 up")    
-    tgen.gears["pe2"].run("ip link set pe2-eth0 master vrf1")
+    tgen.gears["pe2"].run("sudo ip link add vrf1 type vrf table 10")
+    tgen.gears["pe2"].run("sudo ip link set vrf1 up")
+    tgen.gears["pe2"].run("sudo ip link set pe2-eth0 master vrf1")
 
-    tgen.gears["pe3"].run("ip link add vrf1 type vrf table 10")
-    tgen.gears["pe3"].run("ip link set vrf1 up")    
-    tgen.gears["pe3"].run("ip link set pe3-eth2 master vrf1")
+    tgen.gears["pe3"].run("sudo ip link add vrf1 type vrf table 10")
+    tgen.gears["pe3"].run("sudo ip link set vrf1 up")
+    tgen.gears["pe3"].run("sudo ip link set pe3-eth2 master vrf1")
 
     tgen.start_router()
 
@@ -225,7 +225,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(backup-tunnel)": "srv6-tunnel:2001:db8:12::1|1(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2022:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
@@ -254,7 +254,7 @@ def test_bgp_srv6_te():
                             "string": "RT:2:2 Color:00:1 Color:00:2"
                         },
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2023:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
@@ -288,7 +288,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(tunnel)": "srv6-tunnel:2001:db8:12::1|2(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2022:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
@@ -324,7 +324,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(tunnel)": "srv6-tunnel:2001:db8:12::1|2(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2022:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
@@ -359,7 +359,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(ip)": "if pe3-eth1",
                         "extendedCommunity": {"string": "RT:2:2 Color:00:1 Color:00:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2023:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
@@ -401,7 +401,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(backup-tunnel)":"srv6-tunnel:2001:db8:13::1|1(endpoint|color)",
                         "extendedCommunity": {"string": "RT:2:2 Color:01:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:2023:fff0:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
                     }
                 ]
             }
