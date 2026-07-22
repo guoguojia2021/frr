@@ -1533,6 +1533,13 @@ static struct cmd_node bgp_ls_node = {
 	.prompt = "%s(config-router-af)# ",
 };
 
+static struct cmd_node community_alias_node = {
+	.name = "community alias",
+	.node = COMMUNITY_ALIAS_NODE,
+	.parent_node = CONFIG_NODE,
+	.prompt = "",
+};
+
 static struct cmd_node ospf_node = {
 	.name = "ospf",
 	.node = OSPF_NODE,
@@ -5190,6 +5197,7 @@ void vtysh_init_vty(void)
 	install_node(&gbmpins_node);
 	install_node(&bgp_srv6_node);
 	install_node(&bgp_ls_node);
+	install_node(&community_alias_node);
 	install_node(&rip_node);
 	install_node(&ripng_node);
 	install_node(&ospf_node);
