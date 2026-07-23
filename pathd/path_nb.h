@@ -105,6 +105,10 @@ int pathd_srte_policy_candidate_path_bfd_name_modify(
 	struct nb_cb_modify_args *args);
 int pathd_srte_policy_candidate_path_bfd_name_destroy(
 	struct nb_cb_destroy_args *args);
+int pathd_srte_policy_candidate_path_weight_modify(
+	struct nb_cb_modify_args *args);
+int pathd_srte_policy_candidate_path_weight_destroy(
+	struct nb_cb_destroy_args *args);
 
 void pathd_create_one_hidden_candidate(struct srte_policy *policy);
 

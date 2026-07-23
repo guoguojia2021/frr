@@ -982,7 +982,7 @@ DEFPY_YANG(srte_policy_no_binding_locator,
 DEFPY_YANG(srte_policy_candidate_exp,
       srte_policy_candidate_exp_cmd,
       "candidate-path preference (1-4294967295)$preference name WORD$name \
-	 explicit segment-list WORD$list_name [bfd-name WORD$bfd_name]",
+	 explicit segment-list WORD$list_name [weight$has_weight (1-4294967295)$weight_val] [bfd-name BFD$bfd_name]",
       "Segment Routing Policy Candidate Path\n"
       "Segment Routing Policy Candidate Path Preference\n"
       "Administrative Preference\n"
@@ -991,6 +991,8 @@ DEFPY_YANG(srte_policy_candidate_exp,
       "Explicit Path\n"
       "List of SIDs\n"
       "Name of the Segment List\n"
+      "Candidate path weight\n"
+      "Weight value\n"
       "Specify bfd session name\n"
       "bfd session name\n")
 {
@@ -1012,6 +1014,12 @@ DEFPY_YANG(srte_policy_candidate_exp,
 				      bfd_name);
 	else
 		nb_cli_enqueue_change(vty, "./bfd-name", NB_OP_DESTROY, NULL);
+
+	if (has_weight)
+		nb_cli_enqueue_change(vty, "./weight", NB_OP_MODIFY,
+				      weight_val_str);
+	else
+		nb_cli_enqueue_change(vty, "./weight", NB_OP_DESTROY, NULL);
 
 	return nb_cli_apply_changes(vty,
 				    "./candidate-path[preference='%s'][name='%s']",
@@ -1556,6 +1564,9 @@ void cli_show_srte_policy_candidate_path(struct vty *vty,
 	if (strmatch(type, "explicit"))
 		vty_out(vty, " segment-list %s",
 			yang_dnode_get_string(dnode, "segment-list-name"));
+	if (yang_dnode_exists(dnode, "weight"))
+		vty_out(vty, " weight %s",
+			yang_dnode_get_string(dnode, "weight"));
 	vty_out(vty, "\n");
 
 	if (strmatch(type, "dynamic")) {

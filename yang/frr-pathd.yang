@@ -282,6 +282,13 @@ module frr-pathd {
             description
               "Bfd session name associated with this route";
           }
+          leaf weight {
+            type uint32 {
+              range "1..4294967295";
+            }
+            description
+              "Candidate path weight";
+          }
           container constraints {
             when "../type = 'dynamic'";
             description

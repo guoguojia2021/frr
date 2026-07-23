@@ -353,6 +353,9 @@ struct srte_candidate {
 	/* BFD session name (placeholder, not implemented) */
 	char bfd_name[64];
 
+	/* Candidate path weight */
+	uint32_t weight;
+
 	/* BFD discriminator */
 	uint32_t my_discriminator;
 

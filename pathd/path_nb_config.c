@@ -1000,3 +1000,15 @@ int pathd_srte_policy_candidate_path_bfd_name_destroy(
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 	return NB_OK;
 }
+
+int pathd_srte_policy_candidate_path_weight_modify(
+	struct nb_cb_modify_args *args)
+{
+	return NB_OK;
+}
+
+int pathd_srte_policy_candidate_path_weight_destroy(
+	struct nb_cb_destroy_args *args)
+{
+	return NB_OK;
+}

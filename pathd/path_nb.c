@@ -234,6 +234,13 @@ const struct frr_yang_module_info frr_pathd_info = {
 			}
 		},
 		{
+			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/weight",
+			.cbs = {
+				.destroy = pathd_srte_policy_candidate_path_weight_destroy,
+				.modify = pathd_srte_policy_candidate_path_weight_modify,
+			}
+		},
+		{
 			.xpath = "/frr-pathd:pathd/srte/policy/candidate-path/constraints/bandwidth",
 			.cbs = {
 				.create = dummy_create,
