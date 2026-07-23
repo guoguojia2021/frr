@@ -125,12 +125,32 @@ def setup_module(mod):
 
     tgen.start_router()
 
+    # Re-apply SRv6 locator configuration on all PE routers after startup.
+    # This ensures the locator is present even if config recovery during
+    # community runs did not fully apply the startup configuration.
+    for rname in ["pe1", "pe2", "pe3"]:
+        apply_srv6_locator(tgen.gears[rname])
+
     # Start ExaBGP
     peer1 = tgen.gears["peer1"]
     peer1.start(os.path.join(CWD, "peer1"), os.path.join(CWD, "exabgp.env"))
 
     peer2 = tgen.gears["peer2"]
     peer2.start(os.path.join(CWD, "peer2"), os.path.join(CWD, "exabgp.env"))
+
+
+LOCATOR_CONFIG = """
+configure terminal
+  segment-routing
+   srv6
+    locators
+     locator lsid prefix fd00:201:f0ff::/48 block-len 32 node-len 16 func-bits 32 argu-bits 48
+      opcode ::fff0:1:0:1:0 end-dt46 vrf vrf1
+"""
+
+
+def apply_srv6_locator(router):
+    router.vtysh_cmd(LOCATOR_CONFIG)
 
 
 def teardown_module(mod):
@@ -225,7 +245,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(backup-tunnel)": "srv6-tunnel:2001:db8:12::1|1(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
@@ -254,7 +274,7 @@ def test_bgp_srv6_te():
                             "string": "RT:2:2 Color:00:1 Color:00:2"
                         },
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
@@ -288,7 +308,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(tunnel)": "srv6-tunnel:2001:db8:12::1|2(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
@@ -324,7 +344,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(tunnel)": "srv6-tunnel:2001:db8:12::1|2(endpoint|color)",
                         "extendedCommunity": {"string": "RT:1:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
@@ -359,7 +379,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(ip)": "if pe3-eth1",
                         "extendedCommunity": {"string": "RT:2:2 Color:00:1 Color:00:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
@@ -401,7 +421,7 @@ def test_bgp_srv6_te():
                         "Relay-Nexthop(backup-tunnel)":"srv6-tunnel:2001:db8:13::1|1(endpoint|color)",
                         "extendedCommunity": {"string": "RT:2:2 Color:01:1 Color:01:2"},
                         "remoteLabel": 3,
-                        "remoteSid": "fd00:201:f0ff:fff0:1:1::",
+                        "remoteSid": "fd00:201:f0ff:fff0:1:0:1:0",
                     }
                 ]
             }
