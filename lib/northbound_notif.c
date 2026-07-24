@@ -312,16 +312,49 @@ static void __op_change_add_del(const char *path, struct op_changes *this_head,
 	nb_notif_set_walk_timer();
 }
 
-static void nb_notif_add(const char *path)
+void nb_notif_add(const char *path)
 {
 	__op_change_add_del(path, &nb_notif_adds, &nb_notif_dels);
 }
 
+void nb_notif_addf(const char *path, ...)
+{
+	char *abs_path;
+	va_list ap;
 
-static void nb_notif_delete(const char *path)
+	va_start(ap, path);
+	abs_path = darr_vsprintf(path, ap);
+	va_end(ap);
+
+	assert(abs_path[0] == '/');
+	nb_notif_add(abs_path);
+	darr_free(abs_path);
+}
+
+
+void nb_notif_delete(const char *path)
 {
 	__op_change_add_del(path, &nb_notif_dels, &nb_notif_adds);
 }
+
+void nb_notif_deletef(const char *path, ...)
+{
+	char *abs_path;
+	va_list ap;
+
+	va_start(ap, path);
+	abs_path = darr_vsprintf(path, ap);
+	va_end(ap);
+
+	assert(abs_path[0] == '/');
+	nb_notif_delete(abs_path);
+	darr_free(abs_path);
+}
+
+
+/* ---------------------------------------------- */
+/* User functions to update and delete oper state */
+/* ---------------------------------------------- */
 
 struct lyd_node *nb_op_update(struct lyd_node *tree, const char *path, const char *value)
 {
