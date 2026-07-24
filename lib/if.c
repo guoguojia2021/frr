@@ -212,13 +212,25 @@ void if_down_via_zapi(struct interface *ifp)
 	hook_call(if_down, ifp);
 }
 
+static void if_notify_state(struct interface *ifp)
+{
+	if (!if_notify_oper_changes || ifp->name[0] == 0)
+		return;
+
+	if (vrf_is_backend_netns())
+		nb_notif_addf("/frr-interface:lib/interface[name=\"%s:%s\"]/state",
+			      ifp->vrf->name, ifp->name);
+	else
+		nb_notif_addf("/frr-interface:lib/interface[name=\"%s\"]/state",
+			      ifp->name);
+}
+
 void if_update_state_metric(struct interface *ifp, uint32_t metric)
 {
 	if (ifp->metric == metric)
 		return;
 	ifp->metric = metric;
-	if (ifp->state && if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "metric", "%u", ifp->metric);
+	if_notify_state(ifp);
 }
 
 void if_update_state_mtu(struct interface *ifp, uint mtu)
@@ -226,8 +238,7 @@ void if_update_state_mtu(struct interface *ifp, uint mtu)
 	if (ifp->mtu == mtu)
 		return;
 	ifp->mtu = mtu;
-	if (ifp->state && if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "mtu", "%u", ifp->mtu);
+	if_notify_state(ifp);
 }
 
 void if_update_state_mtu6(struct interface *ifp, uint mtu)
@@ -235,8 +246,7 @@ void if_update_state_mtu6(struct interface *ifp, uint mtu)
 	if (ifp->mtu6 == mtu)
 		return;
 	ifp->mtu6 = mtu;
-	if (ifp->state && if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "mtu6", "%u", ifp->mtu);
+	if_notify_state(ifp);
 }
 
 void if_update_state_hw_addr(struct interface *ifp, const uint8_t *hw_addr, uint len)
@@ -245,8 +255,7 @@ void if_update_state_hw_addr(struct interface *ifp, const uint8_t *hw_addr, uint
 		return;
 	memcpy(ifp->hw_addr, hw_addr, len);
 	ifp->hw_addr_len = len;
-	if (ifp->state && if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "phy-address", "%pEA", (struct ethaddr *)ifp->hw_addr);
+	if_notify_state(ifp);
 }
 
 void if_update_state_speed(struct interface *ifp, uint32_t speed)
@@ -254,28 +263,7 @@ void if_update_state_speed(struct interface *ifp, uint32_t speed)
 	if (ifp->speed == speed)
 		return;
 	ifp->speed = speed;
-	if (ifp->state && if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "speed", "%u", ifp->speed);
-}
-
-void if_update_state(struct interface *ifp)
-{
-	struct lyd_node *state = ifp->state;
-
-	if (!state || !if_notify_oper_changes)
-		return;
-
-	/*
-	 * Remove top level container update when we have patch support, for now
-	 * this keeps us from generating 6 separate REPLACE messages though.
-	 */
-	// nb_op_update(state, ".", NULL);
-	nb_op_updatef(state, "if-index", "%d", ifp->ifindex);
-	nb_op_updatef(state, "mtu", "%u", ifp->mtu);
-	nb_op_updatef(state, "mtu6", "%u", ifp->mtu);
-	nb_op_updatef(state, "speed", "%u", ifp->speed);
-	nb_op_updatef(state, "metric", "%u", ifp->metric);
-	nb_op_updatef(state, "phy-address", "%pEA", (struct ethaddr *)ifp->hw_addr);
+	if_notify_state(ifp);
 }
 
 static void if_update_state_remove(struct interface *ifp)
@@ -284,30 +272,16 @@ static void if_update_state_remove(struct interface *ifp)
 		return;
 
 	if (vrf_is_backend_netns())
-		nb_op_update_delete_pathf(NULL, "/frr-interface:lib/interface[name=\"%s:%s\"]/state",
-					  ifp->vrf->name, ifp->name);
+		nb_notif_deletef("/frr-interface:lib/interface[name=\"%s:%s\"]/state",
+				 ifp->vrf->name, ifp->name);
 	else
-		nb_op_update_delete_pathf(NULL, "/frr-interface:lib/interface[name=\"%s\"]/state",
-					  ifp->name);
-	if (ifp->state) {
-		lyd_free_all(ifp->state);
-		ifp->state = NULL;
-	}
+		nb_notif_deletef("/frr-interface:lib/interface[name=\"%s\"]/state",
+				 ifp->name);
 }
 
 static void if_update_state_add(struct interface *ifp)
 {
-	if (!if_notify_oper_changes || ifp->name[0] == 0)
-		return;
-
-	if (vrf_is_backend_netns())
-		ifp->state = nb_op_update_pathf(NULL,
-						"/frr-interface:lib/interface[name=\"%s:%s\"]/state",
-						NULL, ifp->vrf->name, ifp->name);
-	else
-		ifp->state = nb_op_update_pathf(NULL,
-						"/frr-interface:lib/interface[name=\"%s\"]/state",
-						NULL, ifp->name);
+	if_notify_state(ifp);
 }
 
 static struct interface *if_create_name(const char *name, struct vrf *vrf)
@@ -317,9 +291,6 @@ static struct interface *if_create_name(const char *name, struct vrf *vrf)
 	ifp = if_new(vrf);
 
 	if_set_name(ifp, name);
-
-	if (if_notify_oper_changes && ifp->state)
-		if_update_state(ifp);
 
 	hook_call(if_add, ifp);
 
@@ -348,7 +319,6 @@ void if_update_to_new_vrf(struct interface *ifp, vrf_id_t vrf_id)
 	if (ifp->name[0] != '\0') {
 		IFNAME_RB_INSERT(vrf, ifp);
 		if_update_state_add(ifp);
-		if_update_state(ifp);
 	}
 
 	if (ifp->ifindex != IFINDEX_INTERNAL)
@@ -742,7 +712,7 @@ int if_set_index(struct interface *ifp, ifindex_t ifindex)
 	ifp->ifindex = ifindex;
 
 	if (if_notify_oper_changes)
-		nb_op_updatef(ifp->state, "if-index", "%d", ifp->ifindex);
+		if_notify_state(ifp);
 
 	if (ifp->ifindex != IFINDEX_INTERNAL) {
 		/*

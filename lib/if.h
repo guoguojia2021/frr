@@ -297,8 +297,6 @@ struct interface {
 
 	struct vrf *vrf;
 
-	struct lyd_node *state;
-
 	/*
 	 * Has the end users entered `interface XXXX` from the cli in some
 	 * fashion?
@@ -635,7 +633,6 @@ extern void if_up_via_zapi(struct interface *ifp);
 extern void if_down_via_zapi(struct interface *ifp);
 extern void if_destroy_via_zapi(struct interface *ifp);
 
-extern void if_update_state(struct interface *ifp);
 extern void if_update_state_metric(struct interface *ifp, uint32_t metric);
 extern void if_update_state_mtu(struct interface *ifp, uint mtu);
 extern void if_update_state_mtu6(struct interface *ifp, uint mtu);
