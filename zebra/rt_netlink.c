@@ -2660,7 +2660,13 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 		 * vrf-id instead so default-VRF routes carry rtm_table=0.
 		 */
 		table_id = dplane_ctx_get_vrf(ctx);
-		req->r.rtm_table = table_id;
+		if (table_id < 256)
+			req->r.rtm_table = table_id;
+		else {
+			req->r.rtm_table = RT_TABLE_UNSPEC;
+			if (!nl_attr_put32(&req->n, datalen, RTA_TABLE, table_id))
+				return 0;
+		}
 	} else {
 		table_id = dplane_ctx_get_table(ctx);
 		if (table_id < 256)
