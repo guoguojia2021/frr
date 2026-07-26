@@ -27,6 +27,7 @@
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_rnh.h"
 #include "zebra/redistribute.h"
+#include "zebra/zapi_msg.h"
 #include "zebra/zebra_routemap.h"
 #include "zebra/zebra_dplane.h"
 
@@ -1400,6 +1401,8 @@ DEFPY (srv6_src_addr,
 {
 	zebra_srv6_encap_src_addr_set(&encap_src_addr);
 	dplane_srv6_encap_srcaddr_set(&encap_src_addr, NS_DEFAULT);
+	zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_ADD,
+				     &encap_src_addr);
 	return CMD_SUCCESS;
 }
 
@@ -1410,8 +1413,11 @@ DEFPY (no_srv6_src_addr,
        "Segment Routing SRv6 source address\n"
        "Specify source address for SRv6 encapsulation\n")
 {
+	struct in6_addr zero_src = {};
+
 	zebra_srv6_encap_src_addr_unset();
 	dplane_srv6_encap_srcaddr_set(&in6addr_any, NS_DEFAULT);
+	zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_DEL, &zero_src);
 	return CMD_SUCCESS;
 }
 

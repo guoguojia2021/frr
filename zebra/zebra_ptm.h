@@ -70,6 +70,8 @@ void zebra_if_ptm_disable(struct interface *ifp);
 /* ZAPI message handlers */
 void zebra_ptm_bfd_dst_register(ZAPI_HANDLER_ARGS);
 void zebra_ptm_bfd_dst_deregister(ZAPI_HANDLER_ARGS);
+void zebra_ptm_sbfd_dst_register(ZAPI_HANDLER_ARGS);
+void zebra_ptm_sbfd_dst_deregister(ZAPI_HANDLER_ARGS);
 void zebra_ptm_bfd_client_register(ZAPI_HANDLER_ARGS);
 #if HAVE_BFDD > 0
 void zebra_ptm_bfd_dst_replay(ZAPI_HANDLER_ARGS);

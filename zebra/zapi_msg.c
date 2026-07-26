@@ -3019,6 +3019,36 @@ int zsend_srv6_manager_get_locator_chunk_response(struct zserv *client,
 	return zserv_send_message(client, s);
 }
 
+/* Notify SR-TE clients about the SRv6 encapsulation source address. */
+void zsend_srv6_encap_source_info(int cmd, struct in6_addr *src)
+{
+	struct stream *s;
+	struct listnode *node, *nnode;
+	struct zserv *client;
+
+	if (IS_ZEBRA_DEBUG_PACKET)
+		zlog_debug("%s: Notifying SRv6 encap source addr cmd:%u",
+			   __func__, cmd);
+
+	for (ALL_LIST_ELEMENTS(zrouter.client_list, node, nnode, client)) {
+		if (client->proto != ZEBRA_ROUTE_SRTE)
+			continue;
+
+		s = stream_new(ZEBRA_MAX_PACKET_SIZ);
+		zclient_srv6_encap_source_info_encode(s, cmd, src);
+		stream_putw_at(s, 0, stream_get_endp(s));
+		zserv_send_message(client, s);
+	}
+}
+
+static void zread_srv6_encap_source_get(ZAPI_HANDLER_ARGS)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+
+	zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_ADD,
+				     &srv6->encap_src_addr);
+}
+
 /* Send response to a table manager connect request to client */
 static void zread_table_manager_connect(struct zserv *client,
 					struct stream *msg, vrf_id_t vrf_id)
@@ -4292,6 +4322,9 @@ void (*const zserv_handlers[])(ZAPI_HANDLER_ARGS) = {
 	[ZEBRA_BFD_DEST_UPDATE] = zebra_ptm_bfd_dst_register,
 	[ZEBRA_BFD_DEST_REGISTER] = zebra_ptm_bfd_dst_register,
 	[ZEBRA_BFD_DEST_DEREGISTER] = zebra_ptm_bfd_dst_deregister,
+	[ZEBRA_SBFD_DEST_UPDATE] = zebra_ptm_sbfd_dst_register,
+	[ZEBRA_SBFD_DEST_REGISTER] = zebra_ptm_sbfd_dst_register,
+	[ZEBRA_SBFD_DEST_DEREGISTER] = zebra_ptm_sbfd_dst_deregister,
 #if HAVE_BFDD > 0
 	[ZEBRA_BFD_DEST_REPLAY] = zebra_ptm_bfd_dst_replay,
 #endif /* HAVE_BFDD */
@@ -4303,6 +4336,7 @@ void (*const zserv_handlers[])(ZAPI_HANDLER_ARGS) = {
 	[ZEBRA_SR_POLICY_DELETE] = zread_sr_policy_delete,
 	[ZEBRA_SRV6_POLICY_SET] = zread_srv6_policy_set,
 	[ZEBRA_SRV6_POLICY_DELETE] = zread_srv6_policy_delete,
+	[ZEBRA_SRV6_ENCAP_SOURCE_GET] = zread_srv6_encap_source_get,
 	[ZEBRA_MPLS_LABELS_ADD] = zread_mpls_labels_add,
 	[ZEBRA_MPLS_LABELS_DELETE] = zread_mpls_labels_delete,
 	[ZEBRA_MPLS_LABELS_REPLACE] = zread_mpls_labels_replace,
