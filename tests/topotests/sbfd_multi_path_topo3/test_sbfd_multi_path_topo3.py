@@ -44,10 +44,6 @@ from lib import topotest
 from lib.topogen import Topogen, TopoRouter, get_topogen
 from lib.topolog import logger
 
-# Required to instantiate the topology builder class.
-from mininet.topo import Topo
-from mininet.net import Mininet
-
 
 """
 test_sbfd_multi_path_topo3.py:
@@ -91,111 +87,116 @@ test_sbfd_multi_path_topo3.py:
 """
 pytestmark = [pytest.mark.bfdd, pytest.mark.sbfd, pytest.mark.esr]
 
-def show_policy_selected_check(router, policy, sta_policy, pref):
-    output = router.cmd("vtysh -c 'show sr-te policy name {} detail'".format(policy))
-    # check policy state    
-    pattern1 = re.compile(r'{}.*{}'.format(policy, sta_policy))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
+def _run_and_expect(check):
+    success, result = topotest.run_and_expect(check, True, count=60, wait=1)
+    assert success is True, result
 
-    # check selected Preference state    
-    pattern2 = re.compile(r'\* Preference: {}'.format(pref))
-    ret = pattern2.findall(output)
-    assert len(ret) > 0, output
+def _policy_selected_ok(router, policy, sta_policy, pref):
+    output = router.cmd("vtysh -c 'show sr-te policy name {} detail'".format(policy))
+    # check policy state
+    if not re.findall(r'{}.*{}'.format(policy, sta_policy), output):
+        return output
+    # check selected Preference state
+    if not re.findall(r'\* Preference: {}'.format(pref), output):
+        return output
+    return True
+
+def show_policy_selected_check(router, policy, sta_policy, pref):
+    _run_and_expect(partial(_policy_selected_ok, router, policy, sta_policy,
+                            pref))
+
+def _policy_state_ok(router, policy, sta_policy, pref, sta_pref, cpath, sta_cpath):
+    output = router.cmd("vtysh -c 'show sr-te policy name {} detail'".format(policy))
+    # check policy state
+    if not re.findall(r'{}.*{}'.format(policy, sta_policy), output):
+        return output
+    # check Preference state
+    if not re.findall(r'Preference: {}.*Status: {}'.format(pref, sta_pref), output):
+        return output
+    # check Cpath
+    if not re.findall(r'Candidate.*{}.*Status: {}'.format(cpath, sta_cpath), output):
+        return output
+    return True
 
 def show_policy_check(router, policy, sta_policy, pref, sta_pref, cpath, sta_cpath):
-    output = router.cmd("vtysh -c 'show sr-te policy name {} detail'".format(policy))
-    # check policy state    
-    pattern1 = re.compile(r'{}.*{}'.format(policy, sta_policy))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
+    _run_and_expect(partial(_policy_state_ok, router, policy, sta_policy,
+                            pref, sta_pref, cpath, sta_cpath))
 
-    # check Preference state    
-    pattern2 = re.compile(r'Preference: {}.*Status: {}'.format(pref, sta_pref))
-    ret = pattern2.findall(output)
-    assert len(ret) > 0, output
-
-    # check Cpath
-    pattern3 = re.compile(r'Candidate.*{}.*Status: {}'.format(cpath, sta_cpath))
-    ret = pattern3.findall(output)
-    assert len(ret) > 0, output
+def _bfd_specific_ok(router, sidlist, sta):
+    output = router.cmd("vtysh -c 'show bfd peers'")
+    if not re.findall(r'sidlist {}{}Status: {}'.format(sidlist, r'[\s\S]{1,200}', sta), output):
+        return output
+    return True
 
 def show_bfd_specific_check(router, sidlist, sta):
-    output = router.cmd("vtysh -c 'show bfd peers'")
-    # check sidlsit 
-    pattern1 = re.compile(r'sidlist {}{}Status: {}'.format(sidlist, '[\s\S]{1,200}', sta))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
-    
-def show_bfd_check(router, sidlist, sta, type='echo'):
-    output = router.cmd("vtysh -c 'show bfd peers'")
-    # check sidlsit 
-    pattern1 = re.compile(r'sidlist {}'.format(sidlist))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
+    _run_and_expect(partial(_bfd_specific_ok, router, sidlist, sta))
 
-    # check  state
-    pattern2 = re.compile(r'Status: {}'.format(sta))
-    ret = pattern2.findall(output)
-    assert len(ret) > 0, output
-
+def _bfd_state_ok(router, sidlist, sta, type):
+    output = router.cmd("vtysh -c 'show bfd peers'")
+    # check sidlist
+    if not re.findall(r'sidlist {}'.format(sidlist), output):
+        return output
+    # check state
+    if not re.findall(r'Status: {}'.format(sta), output):
+        return output
     # check type
-    pattern3 = re.compile(r'Peer Type: {}'.format(type))
-    ret = pattern3.findall(output)
-    assert len(ret) > 0, output
-class SBFDTopo(Topo):
+    if not re.findall(r'Peer Type: {}'.format(type), output):
+        return output
+    return True
+
+def show_bfd_check(router, sidlist, sta, type='echo'):
+    _run_and_expect(partial(_bfd_state_ok, router, sidlist, sta, type))
+
+def build_topo(tgen):
     "Test topology builder"
-    def build(self, *_args, **_opts):
-        "Build function"
-        tgen = get_topogen(self)
 
-        # This function only purpose is to define allocation and relationship
-        # between routers, switches and hosts.
-        #
-        # Example
-        #
-        # Create 2 routers
-        for routern in range(1, 7):
-            tgen.add_router('r{}'.format(routern))
+    # This function only purpose is to define allocation and relationship
+    # between routers, switches and hosts.
+    #
+    # Example
+    #
+    # Create 2 routers
+    for routern in range(1, 7):
+        tgen.add_router('r{}'.format(routern))
 
-        # Create a switch with just one router connected to it to simulate a
-        # empty network.
-        switch = tgen.add_switch('s1')
-        switch.add_link(tgen.gears['r1'])
-        switch.add_link(tgen.gears['r2'])
+    # Create a switch with just one router connected to it to simulate a
+    # empty network.
+    switch = tgen.add_switch('s1')
+    switch.add_link(tgen.gears['r1'])
+    switch.add_link(tgen.gears['r2'])
 
-        switch = tgen.add_switch('s2')
-        switch.add_link(tgen.gears['r1'])
-        switch.add_link(tgen.gears['r3'])
+    switch = tgen.add_switch('s2')
+    switch.add_link(tgen.gears['r1'])
+    switch.add_link(tgen.gears['r3'])
 
-        switch = tgen.add_switch('s3')
-        switch.add_link(tgen.gears['r2'])
-        switch.add_link(tgen.gears['r4'])
+    switch = tgen.add_switch('s3')
+    switch.add_link(tgen.gears['r2'])
+    switch.add_link(tgen.gears['r4'])
 
-        switch = tgen.add_switch('s4')
-        switch.add_link(tgen.gears['r2'])
-        switch.add_link(tgen.gears['r4'])
+    switch = tgen.add_switch('s4')
+    switch.add_link(tgen.gears['r2'])
+    switch.add_link(tgen.gears['r4'])
 
-        switch = tgen.add_switch('s5')
-        switch.add_link(tgen.gears['r3'])
-        switch.add_link(tgen.gears['r5'])
+    switch = tgen.add_switch('s5')
+    switch.add_link(tgen.gears['r3'])
+    switch.add_link(tgen.gears['r5'])
 
-        switch = tgen.add_switch('s6')
-        switch.add_link(tgen.gears['r3'])
-        switch.add_link(tgen.gears['r5'])
+    switch = tgen.add_switch('s6')
+    switch.add_link(tgen.gears['r3'])
+    switch.add_link(tgen.gears['r5'])
 
-        switch = tgen.add_switch('s7')
-        switch.add_link(tgen.gears['r4'])
-        switch.add_link(tgen.gears['r6'])
+    switch = tgen.add_switch('s7')
+    switch.add_link(tgen.gears['r4'])
+    switch.add_link(tgen.gears['r6'])
 
-        switch = tgen.add_switch('s8')
-        switch.add_link(tgen.gears['r5'])
-        switch.add_link(tgen.gears['r6'])
+    switch = tgen.add_switch('s8')
+    switch.add_link(tgen.gears['r5'])
+    switch.add_link(tgen.gears['r6'])
 
 def setup_module(mod):
     "Sets up the pytest environment"
     # This function initiates the topology build with Topogen...
-    tgen = Topogen(SBFDTopo, mod.__name__)
+    tgen = Topogen(build_topo, mod.__name__)
     # ... and here it calls Mininet initialization functions.
     tgen.start_topology()
 
@@ -208,7 +209,7 @@ def setup_module(mod):
     cmd3 = "sysctl -w net.ipv6.conf.{}-eth0.seg6_enabled=1"
     cmd4 = "sysctl -w net.ipv6.conf.{}-eth1.seg6_enabled=1"
     cmd5 = "sysctl -w net.ipv6.conf.{}-eth2.seg6_enabled=1"
-    for rname, router in router_list.iteritems():
+    for rname, router in router_list.items():
         router.load_config(
             TopoRouter.RD_ZEBRA,
             os.path.join(CWD, '{}/zebra.conf'.format(rname))
