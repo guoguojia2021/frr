@@ -13,12 +13,12 @@
 #define ZEBRA_DB_MAX_VALUE_LEN    50
 
 extern void zebra_db_init(void);
-extern int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName, int aliasNameLen);
+extern int zebra_Db_GetVrfAlias(const char *vrfname, char *aliasName, int aliasNameLen);
 
 #else /* !HAVE_REDIS */
 
 static inline void zebra_db_init(void) {}
-static inline int zebra_Db_GetVrfAlias(char *vrfname, char *aliasName,
+static inline int zebra_Db_GetVrfAlias(const char *vrfname, char *aliasName,
 				       int aliasNameLen)
 {
 	return 1;

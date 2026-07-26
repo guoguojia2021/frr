@@ -36,6 +36,7 @@
 #include "zebra/zebra_errors.h"
 #include "zebra/zebra_evpn_mh.h"
 #include "zebra/zebra_trace.h"
+#include "zebra/zebra_db.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZINFO, "Zebra Interface Information");
 
@@ -1468,6 +1469,9 @@ static void interface_vrf_change(enum dplane_op_e op, ifindex_t ifindex,
 
 		vrf_delete(vrf);
 	} else {
+		int ret;
+		char aliasTmp[VRF_ALIASNAMESIZ + 1] = {0};
+
 		if (IS_ZEBRA_DEBUG_DPLANE)
 			zlog_debug(
 				"DPLANE_OP_INTF_UPDATE for VRF %s(%u) table %u",
@@ -1498,11 +1502,44 @@ static void interface_vrf_change(enum dplane_op_e op, ifindex_t ifindex,
 			}
 		}
 
-		vrf = vrf_update((vrf_id_t)ifindex, name);
-		if (!vrf) {
-			flog_err(EC_LIB_INTERFACE, "VRF %s id %u not created",
-				 name, ifindex);
-			return;
+		/*
+		 * The kernel VRF name may be a short auto-generated name while
+		 * the configured vrf uses a long alias; map it via the config
+		 * database so both refer to the same struct vrf.
+		 */
+		ret = zebra_Db_GetVrfAlias(name, aliasTmp, VRF_ALIASNAMESIZ);
+		if (ret == 0) {
+			vrf = vrf_lookup_by_name(aliasTmp);
+			if (vrf) {
+				strlcpy(vrf->name, name, sizeof(vrf->name));
+				/* Set identifier */
+				if ((vrf_id_t)ifindex != VRF_UNKNOWN
+				    && vrf->vrf_id == VRF_UNKNOWN) {
+					vrf->vrf_id = (vrf_id_t)ifindex;
+					RB_INSERT(vrf_id_head, &vrfs_by_id,
+						  vrf);
+				}
+			} else {
+				vrf = vrf_update((vrf_id_t)ifindex, name);
+				if (!vrf) {
+					flog_err(EC_LIB_INTERFACE,
+						 "VRF %s id %u not created",
+						 name, ifindex);
+					return;
+				}
+				RB_REMOVE(vrf_name_head, &vrfs_by_name, vrf);
+				strlcpy(vrf->aliasName, aliasTmp,
+					sizeof(vrf->aliasName));
+				RB_INSERT(vrf_name_head, &vrfs_by_name, vrf);
+			}
+		} else {
+			vrf = vrf_update((vrf_id_t)ifindex, name);
+			if (!vrf) {
+				flog_err(EC_LIB_INTERFACE,
+					 "VRF %s id %u not created", name,
+					 ifindex);
+				return;
+			}
 		}
 
 		/*
