@@ -244,6 +244,13 @@ typedef enum {
 	ZEBRA_TC_FILTER_DELETE,
 	ZEBRA_OPAQUE_NOTIFY,
 	ZEBRA_SRV6_SID_NOTIFY,
+	ZEBRA_SBFD_DEST_REGISTER,
+	ZEBRA_SBFD_DEST_DEREGISTER,
+	ZEBRA_SBFD_DEST_UPDATE,
+	ZEBRA_SBFD_DEST_REPLAY,
+	ZEBRA_SRV6_ENCAP_SOURCE_ADD,
+	ZEBRA_SRV6_ENCAP_SOURCE_DEL,
+	ZEBRA_SRV6_ENCAP_SOURCE_GET,
 } zebra_message_types_t;
 /* Zebra message types. Please update the corresponding
  * command_types array with any changes!
@@ -1234,6 +1241,16 @@ extern int zapi_srv6_policy_encode(struct stream *s, int cmd,
 extern int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp);
 extern int zapi_sr_policy_notify_status_decode(struct stream *s,
 					       struct zapi_sr_policy *zp);
+
+/* SRv6 encapsulation source address notification. */
+struct zapi_srv6_encap_source_info {
+	struct in6_addr src;
+};
+
+extern int zclient_srv6_encap_source_info_encode(struct stream *s, int cmd,
+						 struct in6_addr *src);
+extern int zclient_srv6_encap_source_info_decode(
+	struct stream *s, struct zapi_srv6_encap_source_info *api);
 
 extern enum zclient_send_status zebra_send_mpls_labels(struct zclient *zclient,
 						       int cmd,

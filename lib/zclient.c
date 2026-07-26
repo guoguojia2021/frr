@@ -4237,6 +4237,31 @@ stream_failure:
 	return -1;
 }
 
+int zclient_srv6_encap_source_info_encode(struct stream *s, int cmd,
+					  struct in6_addr *src)
+{
+	/*
+	 * Message format:
+	 * - header: command, vrf
+	 * - 16 bytes: source address
+	 */
+	zclient_create_header(s, cmd, VRF_DEFAULT);
+	stream_put(s, src, sizeof(struct in6_addr));
+
+	return 0;
+}
+
+int zclient_srv6_encap_source_info_decode(struct stream *s,
+					  struct zapi_srv6_encap_source_info *api)
+{
+	STREAM_GET(&api->src, s, sizeof(struct in6_addr));
+
+	return 0;
+
+stream_failure:
+	return -1;
+}
+
 int zapi_sr_policy_notify_status_decode(struct stream *s,
 					struct zapi_sr_policy *zp)
 {

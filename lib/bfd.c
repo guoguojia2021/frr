@@ -27,6 +27,10 @@ DEFINE_HOOK(bfd_state_change,
 	     (const char *bfd_name, int state, int remote_cbit),
 	     (bfd_name, state, remote_cbit));
 
+DEFINE_HOOK(sbfd_state_change,
+	     (const char *bfd_name, int state, uint32_t my_discr),
+	     (bfd_name, state, my_discr));
+
 /**
  * BFD protocol integration configuration.
  */
@@ -147,13 +151,20 @@ static void bfd_source_cache_put(struct bfd_session_params *session);
  */
 static struct interface *bfd_get_peer_info(struct stream *s, struct prefix *dp, struct prefix *sp,
 					   int *status, int *remote_cbit, vrf_id_t vrf_id,
-					   char *bfd_name)
+					   char *bfd_name, uint32_t *bfd_mode, uint32_t *srte_color,
+					   uint32_t *my_discr, struct in6_addr *endpoint,
+					   char *seglist_name)
 {
 	unsigned int ifindex;
 	struct interface *ifp = NULL;
 	int plen;
 	int local_remote_cbit;
 	uint8_t bfd_name_len = 0;
+	uint32_t bfdmode = 0;
+	uint32_t color = 0;
+	uint32_t discr = 0;
+	uint8_t seglist_name_len = 0;
+	struct in6_addr ep = {};
 
 	/*
 	 * If the ifindex lookup fails the
@@ -207,6 +218,31 @@ static struct interface *bfd_get_peer_info(struct stream *s, struct prefix *dp, 
 		*(bfd_name + bfd_name_len) = 0;
 	}
 
+	/* SBFD extension: mode, SR policy color, local discriminator,
+	 * policy endpoint and segment-list name. Always appended by bfdd.
+	 */
+	STREAM_GETL(s, bfdmode);
+	if (bfd_mode)
+		*bfd_mode = bfdmode;
+
+	STREAM_GETL(s, color);
+	if (srte_color)
+		*srte_color = color;
+
+	STREAM_GETL(s, discr);
+	if (my_discr)
+		*my_discr = discr;
+
+	STREAM_GET(&ep, s, sizeof(struct in6_addr));
+	if (endpoint)
+		*endpoint = ep;
+
+	STREAM_GETC(s, seglist_name_len);
+	if (seglist_name_len > 0 && seglist_name_len < 64) {
+		STREAM_GET(seglist_name, s, seglist_name_len);
+		seglist_name[seglist_name_len] = 0;
+	}
+
 	return ifp;
 
 stream_failure:
@@ -231,6 +267,8 @@ const char *bfd_get_status_str(int status)
 		return "Up";
 	case BFD_STATUS_ADMIN_DOWN:
 		return "Admin Down";
+	case BFD_STATUS_DEL:
+		return "Del";
 	case BFD_STATUS_UNKNOWN:
 	default:
 		return "Unknown";
@@ -385,6 +423,38 @@ int zclient_bfd_command(struct zclient *zc, struct bfd_session_arg *args)
 		stream_putc(s, bfd_name_len);
 		if (bfd_name_len)
 			stream_put(s, args->bfd_name, bfd_name_len);
+	}
+
+	/* SBFD session parameters. */
+	if (args->command == ZEBRA_SBFD_DEST_REGISTER ||
+	    args->command == ZEBRA_SBFD_DEST_UPDATE) {
+		int i;
+		uint8_t len = strlen(args->seglist_name);
+
+		stream_putc(s, args->is_sbfd_echo);
+		stream_putl(s, args->sr_color);
+		stream_put(s, &args->sr_endpoint, sizeof(struct in6_addr));
+		stream_put(s, &args->outer_src, sizeof(struct in6_addr));
+		/* sbfd remote discr, zero for sbfd echo */
+		stream_putl(s, args->sbfd_remote_discr);
+		stream_putc(s, len);
+		if (len)
+			stream_put(s, args->seglist_name, len);
+		stream_putc(s, args->seglist_seg_num);
+		for (i = 0; i < args->seglist_seg_num; i++)
+			stream_put(s, &args->seglist[i],
+				   sizeof(struct in6_addr));
+	} else if (args->command == ZEBRA_SBFD_DEST_DEREGISTER) {
+		uint8_t len = strlen(args->seglist_name);
+
+		stream_putc(s, args->is_sbfd_echo);
+		stream_putl(s, args->sr_color);
+		stream_put(s, &args->sr_endpoint, sizeof(struct in6_addr));
+		stream_put(s, &args->outer_src, sizeof(struct in6_addr));
+		stream_putl(s, args->sbfd_remote_discr);
+		stream_putc(s, len);
+		if (len)
+			stream_put(s, args->seglist_name, len);
 	}
 #else /* PTM BFD */
 	/* Encode timers if this is a registration message. */
@@ -579,6 +649,65 @@ static void _bfd_sess_remove(struct bfd_session_params *bsp)
 	event_execute(bsglobal.tm, _bfd_sess_send, bsp, 0, NULL);
 }
 
+static void _sbfd_sess_send(struct event *t)
+{
+	struct bfd_session_params *bsp = EVENT_ARG(t);
+	int rv;
+
+	/* Validate configuration before trying to send bogus data. */
+	if (!_bfd_sess_valid(bsp))
+		return;
+
+	if (bsp->lastev == BSE_INSTALL) {
+		bsp->args.command = bsp->installed ? ZEBRA_SBFD_DEST_UPDATE
+						   : ZEBRA_SBFD_DEST_REGISTER;
+	} else
+		bsp->args.command = ZEBRA_SBFD_DEST_DEREGISTER;
+
+	/* If not installed and asked for uninstall, do nothing. */
+	if (!bsp->installed && bsp->args.command == ZEBRA_SBFD_DEST_DEREGISTER)
+		return;
+
+	rv = zclient_bfd_command(bsglobal.zc, &bsp->args);
+	/* Command was sent successfully. */
+	if (rv == 0) {
+		/* Update installation status. */
+		if (bsp->args.command == ZEBRA_SBFD_DEST_DEREGISTER)
+			bsp->installed = false;
+		else if (bsp->args.command == ZEBRA_SBFD_DEST_REGISTER)
+			bsp->installed = true;
+	} else {
+		struct ipaddr src, dst;
+
+		src.ipa_type = bsp->args.family;
+		src.ipaddr_v6 = bsp->args.src;
+		dst.ipa_type = bsp->args.family;
+		dst.ipaddr_v6 = bsp->args.dst;
+
+		zlog_err(
+			"%s: SBFD session %pIA -> %pIA interface %s VRF %s(%u) was not %s",
+			__func__, &src, &dst,
+			bsp->args.ifnamelen ? bsp->args.ifname : "*",
+			vrf_id_to_name(bsp->args.vrf_id), bsp->args.vrf_id,
+			bsp->lastev == BSE_INSTALL ? "installed"
+						   : "uninstalled");
+	}
+}
+
+static void _sbfd_sess_remove(struct bfd_session_params *bsp)
+{
+	/* Cancel any pending installation request. */
+	EVENT_OFF(bsp->installev);
+
+	/* Not installed, nothing to do. */
+	if (!bsp->installed)
+		return;
+
+	/* Send request to remove any session. */
+	bsp->lastev = BSE_UNINSTALL;
+	event_execute(bsglobal.tm, _sbfd_sess_send, bsp, 0, NULL);
+}
+
 void bfd_sess_free(struct bfd_session_params **bsp)
 {
 	if (*bsp == NULL)
@@ -586,6 +715,23 @@ void bfd_sess_free(struct bfd_session_params **bsp)
 
 	/* Remove any installed session. */
 	_bfd_sess_remove(*bsp);
+
+	/* Remove from global list. */
+	TAILQ_REMOVE(&bsglobal.bsplist, (*bsp), entry);
+
+	bfd_source_cache_put(*bsp);
+
+	/* Free the memory and point to NULL. */
+	XFREE(MTYPE_BFD_INFO, (*bsp));
+}
+
+void sbfd_sess_free(struct bfd_session_params **bsp)
+{
+	if (*bsp == NULL)
+		return;
+
+	/* Remove any installed session. */
+	_sbfd_sess_remove(*bsp);
 
 	/* Remove from global list. */
 	TAILQ_REMOVE(&bsglobal.bsplist, (*bsp), entry);
@@ -753,6 +899,74 @@ void bfd_sess_set_timers(struct bfd_session_params *bsp,
 	bsp->args.min_tx = min_tx;
 }
 
+void sbfd_sess_set_srpolicy_info(struct bfd_session_params *bsp, uint32_t color,
+				 const struct in6_addr *endpoint)
+{
+	memcpy(&bsp->args.sr_endpoint, endpoint, sizeof(struct in6_addr));
+	bsp->args.sr_color = color;
+}
+
+struct in6_addr *sbfd_sess_get_srpolicy_endpoint(struct bfd_session_params *bsp)
+{
+	return &bsp->args.sr_endpoint;
+}
+
+uint32_t sbfd_sess_get_srpolicy_color(struct bfd_session_params *bsp)
+{
+	return bsp->args.sr_color;
+}
+
+void sbfd_sess_set_sbfd_echo(struct bfd_session_params *bsp,
+			     uint32_t sbfd_echo_flag)
+{
+	bsp->args.is_sbfd_echo = sbfd_echo_flag;
+}
+
+void sbfd_sess_set_segments(struct bfd_session_params *bsp,
+			    const char *seglist_name, uint8_t segnum,
+			    const struct in6_addr *seglist)
+{
+	uint32_t i = 0;
+
+	if (segnum == 0)
+		return;
+
+	while (i < segnum && i < array_size(bsp->args.seglist) && seglist) {
+		memcpy(&bsp->args.seglist[i], seglist,
+		       sizeof(struct in6_addr));
+		seglist++;
+		i++;
+	}
+
+	bsp->args.seglist_seg_num = i;
+
+	strlcpy(bsp->args.seglist_name, seglist_name,
+		sizeof(bsp->args.seglist_name));
+}
+
+void sbfd_sess_set_segment_list_name(struct bfd_session_params *bsp,
+				     const char *seglist_name)
+{
+	strlcpy(bsp->args.seglist_name, seglist_name,
+		sizeof(bsp->args.seglist_name));
+}
+
+void bfd_sess_set_remote_discr(struct bfd_session_params *bsp, uint32_t discr)
+{
+	bsp->args.sbfd_remote_discr = discr;
+}
+
+void sbfd_sess_set_outer_src(struct bfd_session_params *bsp,
+			     const struct in6_addr *outer_src)
+{
+	memcpy(&bsp->args.outer_src, outer_src, sizeof(struct in6_addr));
+}
+
+uint32_t sbfd_sess_my_discr(const struct bfd_session_params *bsp)
+{
+	return bsp->args.sbfd_my_discr;
+}
+
 void bfd_sess_set_auto_source(struct bfd_session_params *bsp, bool enable)
 {
 	if (bsp->auto_source == enable)
@@ -775,6 +989,18 @@ void bfd_sess_uninstall(struct bfd_session_params *bsp)
 {
 	bsp->lastev = BSE_UNINSTALL;
 	event_add_event(bsglobal.tm, _bfd_sess_send, bsp, 0, &bsp->installev);
+}
+
+void sbfd_sess_install(struct bfd_session_params *bsp)
+{
+	bsp->lastev = BSE_INSTALL;
+	event_add_event(bsglobal.tm, _sbfd_sess_send, bsp, 0, &bsp->installev);
+}
+
+void sbfd_sess_uninstall(struct bfd_session_params *bsp)
+{
+	bsp->lastev = BSE_UNINSTALL;
+	event_add_event(bsglobal.tm, _sbfd_sess_send, bsp, 0, &bsp->installev);
 }
 
 enum bfd_session_state bfd_sess_status(const struct bfd_session_params *bsp)
@@ -948,6 +1174,11 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 	struct prefix sp;
 	char ifstr[128], cbitstr[32];
 	char bfd_name[BFD_NAME_SIZE + 1] = { 0 };
+	uint32_t bfd_mode = 0;
+	uint32_t srte_color = 0;
+	uint32_t my_discr = 0;
+	struct in6_addr endpoint = {};
+	char seglist_name[64] = { 0 };
 
 	if (!zclient->bfd_integration)
 		return 0;
@@ -956,7 +1187,9 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 	if (bsglobal.shutting_down)
 		return 0;
 
-	ifp = bfd_get_peer_info(zclient->ibuf, &dp, &sp, &state, &remote_cbit, vrf_id, bfd_name);
+	ifp = bfd_get_peer_info(zclient->ibuf, &dp, &sp, &state, &remote_cbit,
+				vrf_id, bfd_name, &bfd_mode, &srte_color,
+				&my_discr, &endpoint, seglist_name);
 	/*
 	 * When interface lookup fails or an invalid stream is read, we must
 	 * not proceed otherwise it will trigger an assertion while checking
@@ -998,10 +1231,19 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 
 	/* If bfd_name was provided, notify via hook for name-based listeners. */
 	if (bfd_name[0]) {
-		hook_call(bfd_state_change, bfd_name, state, remote_cbit);
-		if (bsglobal.debugging)
-			zlog_debug("%s:   bfd-name session updated: %s", __func__,
-				   bfd_name);
+		if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO ||
+		    bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
+			hook_call(sbfd_state_change, bfd_name, state, my_discr);
+			if (bsglobal.debugging)
+				zlog_debug("%s:   sbfd-name session updated: %s(%u)",
+					   __func__, bfd_name, my_discr);
+		} else {
+			hook_call(bfd_state_change, bfd_name, state,
+				  remote_cbit);
+			if (bsglobal.debugging)
+				zlog_debug("%s:   bfd-name session updated: %s",
+					   __func__, bfd_name);
+		}
 		return 0;
 	}
 
@@ -1033,6 +1275,15 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 		    && memcmp(&sp.u, &i6a_zero, addrlen) != 0
 		    && memcmp(&bsp->args.src, &sp.u, addrlen) != 0)
 			continue;
+		/* Skip different SR policies (sbfd support). */
+		if (bsp->args.sr_color != srte_color)
+			continue;
+		if (memcmp(&bsp->args.sr_endpoint, &endpoint,
+			   sizeof(struct in6_addr)) != 0)
+			continue;
+		if (bsp->args.seglist_name[0] && seglist_name[0] &&
+		    strcmp(bsp->args.seglist_name, seglist_name) != 0)
+			continue;
 		/* No session state change. */
 		if ((int)bsp->bss.state == state)
 			continue;
@@ -1041,6 +1292,7 @@ int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS)
 		bsp->bss.previous_state = bsp->bss.state;
 		bsp->bss.state = state;
 		bsp->bss.remote_cbit = remote_cbit;
+		bsp->args.sbfd_my_discr = my_discr;
 		bsp->updatecb(bsp, &bsp->bss, bsp->arg);
 		sessions_updated++;
 	}

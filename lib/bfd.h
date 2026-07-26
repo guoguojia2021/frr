@@ -23,6 +23,7 @@ extern "C" {
 #define BFD_STATUS_DOWN       (1 << 1) /* BFD session status is down */
 #define BFD_STATUS_UP         (1 << 2) /* BFD session status is up */
 #define BFD_STATUS_ADMIN_DOWN (1 << 3) /* BFD session is admin down */
+#define BFD_STATUS_DEL        (1 << 4) /* BFD session is deleted, reserved for sbfd */
 
 #define BFD_PROFILE_NAME_LEN 64
 
@@ -202,6 +203,28 @@ void bfd_sess_set_timers(struct bfd_session_params *bsp,
 			 uint8_t detection_multiplier, uint32_t min_rx,
 			 uint32_t min_tx);
 
+/* SBFD session parameter setters (SRv6 SR-TE seamless BFD). */
+void sbfd_sess_set_segments(struct bfd_session_params *bsp,
+			    const char *seglist_name, uint8_t segnum,
+			    const struct in6_addr *seglist);
+
+void sbfd_sess_set_segment_list_name(struct bfd_session_params *bsp,
+				     const char *seglist_name);
+
+void sbfd_sess_set_sbfd_echo(struct bfd_session_params *bsp,
+			     uint32_t sbfd_echo_flag);
+
+void sbfd_sess_set_srpolicy_info(struct bfd_session_params *bsp,
+				 uint32_t color,
+				 const struct in6_addr *endpoint);
+
+struct in6_addr *sbfd_sess_get_srpolicy_endpoint(struct bfd_session_params *bsp);
+uint32_t sbfd_sess_get_srpolicy_color(struct bfd_session_params *bsp);
+void bfd_sess_set_remote_discr(struct bfd_session_params *bsp, uint32_t discr);
+void sbfd_sess_set_outer_src(struct bfd_session_params *bsp,
+			     const struct in6_addr *outer_src);
+uint32_t sbfd_sess_my_discr(const struct bfd_session_params *bsp);
+
 /**
  * Configures the automatic source selection for the BFD session.
  *
@@ -235,6 +258,29 @@ void bfd_sess_install(struct bfd_session_params *bsp);
  * \param bsp session parameters.
  */
 void bfd_sess_uninstall(struct bfd_session_params *bsp);
+
+/**
+ * Installs or updates the SBFD session (ZEBRA_SBFD_DEST_REGISTER/UPDATE)
+ * based on the saved session arguments.
+ *
+ * NOTE:
+ * This function has a delayed effect: it will only install/update after
+ * all northbound/CLI command batch finishes.
+ *
+ * \param bsp session parameters.
+ */
+void sbfd_sess_install(struct bfd_session_params *bsp);
+
+/**
+ * Uninstall the SBFD session (ZEBRA_SBFD_DEST_DEREGISTER) immediately.
+ */
+void sbfd_sess_uninstall(struct bfd_session_params *bsp);
+
+/**
+ * Uninstall SBFD session if installed and free resources allocated by the
+ * parameters. Already sets pointer to `NULL` to avoid dangling references.
+ */
+void sbfd_sess_free(struct bfd_session_params **bsp);
 
 /**
  * Get BFD session current status.
@@ -413,6 +459,19 @@ struct bfd_session_arg {
 	uint32_t detection_multiplier;
 	/* bfd session name*/
 	char bfd_name[BFD_NAME_SIZE + 1];
+
+	/* sbfd param */
+	uint8_t is_sbfd_echo;
+	uint8_t seglist_seg_num;
+	char seglist_name[64];
+	/** outer dest addr (SRv6 SID list) */
+	struct in6_addr seglist[16];
+	uint32_t sr_color;
+	struct in6_addr sr_endpoint;
+	/** outer src addr */
+	struct in6_addr outer_src;
+	uint32_t sbfd_remote_discr;
+	uint32_t sbfd_my_discr;
 };
 
 /**
@@ -490,6 +549,10 @@ extern const char *bfd_sess_bfd_name(const struct bfd_session_params *bsp);
 DECLARE_HOOK(bfd_state_change,
 	     (const char *bfd_name, int state, int remote_cbit),
 	     (bfd_name, state, remote_cbit));
+
+DECLARE_HOOK(sbfd_state_change,
+	     (const char *bfd_name, int state, uint32_t my_discr),
+	     (bfd_name, state, my_discr));
 
 #ifdef __cplusplus
 }
