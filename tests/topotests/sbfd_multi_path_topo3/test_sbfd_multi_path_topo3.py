@@ -236,7 +236,9 @@ def setup_module(mod):
         exec_cmd = cmd4.format(rname)
         router.run(exec_cmd)
         exec_cmd = cmd5.format(rname)
-        router.run(exec_cmd)    
+        router.run(exec_cmd)
+        # bring up the ip6-in-ip6 fallback decap device for sbfd echo return
+        router.run("ip link set ip6tnl0 up")
 
     # After loading the configurations, this function loads configured daemons.
     tgen.start_router()

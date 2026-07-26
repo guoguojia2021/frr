@@ -58,39 +58,43 @@ test_sbfd_topo2.py:
 """
 pytestmark = [pytest.mark.bfdd, pytest.mark.sbfd, pytest.mark.esr]
 
-def show_policy_check(router, policy, sta_policy, pref, sta_pref, cpath, sta_cpath):
+def _policy_state_ok(router, policy, sta_policy, pref, sta_pref, cpath, sta_cpath):
     output = router.cmd("vtysh -c 'show sr-te policy name {} detail'".format(policy))
-    # check policy state    
-    pattern1 = re.compile(r'{}.*{}'.format(policy, sta_policy))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
-
-    # check Preference state    
-    pattern2 = re.compile(r'Preference: {}.*Status: {}'.format(pref, sta_pref))
-    ret = pattern2.findall(output)
-    assert len(ret) > 0, output
-
+    # check policy state
+    if not re.findall(r'{}.*{}'.format(policy, sta_policy), output):
+        return output
+    # check Preference state
+    if not re.findall(r'Preference: {}.*Status: {}'.format(pref, sta_pref), output):
+        return output
     # check Cpath
-    pattern3 = re.compile(r'Candidate.*{}.*Status: {}'.format(cpath, sta_cpath))
-    ret = pattern3.findall(output)
-    assert len(ret) > 0, output
+    if not re.findall(r'Candidate.*{}.*Status: {}'.format(cpath, sta_cpath), output):
+        return output
+    return True
+
+def show_policy_check(router, policy, sta_policy, pref, sta_pref, cpath, sta_cpath):
+    check = partial(_policy_state_ok, router, policy, sta_policy, pref,
+                    sta_pref, cpath, sta_cpath)
+    success, result = topotest.run_and_expect(check, True, count=30, wait=1)
+    assert success is True, result
+
+def _bfd_state_ok(router, sidlist, sta, type):
+    output = router.cmd("vtysh -c 'show bfd peers'")
+    # check sidlist
+    if not re.findall(r'sidlist {}'.format(sidlist), output):
+        return output
+    # check state
+    if not re.findall(r'Status: {}'.format(sta), output):
+        return output
+    # check type
+    if not re.findall(r'Peer Type: {}'.format(type), output):
+        return output
+    return True
 
 def show_bfd_check(router, sidlist, sta, type='echo'):
-    output = router.cmd("vtysh -c 'show bfd peers'")
-    # check sidlsit 
-    pattern1 = re.compile(r'sidlist {}'.format(sidlist))
-    ret = pattern1.findall(output)
-    assert len(ret) > 0, output
+    check = partial(_bfd_state_ok, router, sidlist, sta, type)
+    success, result = topotest.run_and_expect(check, True, count=30, wait=1)
+    assert success is True, result
 
-    # check  state
-    pattern2 = re.compile(r'Status: {}'.format(sta))
-    ret = pattern2.findall(output)
-    assert len(ret) > 0, output
-
-    # check type
-    pattern3 = re.compile(r'Peer Type: {}'.format(type))
-    ret = pattern3.findall(output)
-    assert len(ret) > 0, output
 def build_topo(tgen):
     "Test topology builder"
 
@@ -152,7 +156,8 @@ def setup_module(mod):
         if rname == 'r2':
             exec_cmd = cmd4.format(rname)
             router.run(exec_cmd)
-        
+        # bring up the ip6-in-ip6 fallback decap device for sbfd echo return
+        router.run("ip link set ip6tnl0 up")
 
     # After loading the configurations, this function loads configured daemons.
     tgen.start_router()

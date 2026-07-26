@@ -263,14 +263,10 @@ static void srte_policy_detail_display(struct srte_policy *policy,
 					? candidate->segment_list->name
 					: "-",
 				binding_bfd,
-				candidate->bfd_name[0]
-					? (candidate->detect_status
-							   == SRTE_DETECT_UP
-						   ? "UP"
-						   : (candidate->detect_status
-								      == SRTE_DETECT_NONE
-							      ? "NONE"
-							      : "DOWN"))
+				(candidate->bfd_name[0] ||
+				 candidate->policy->bfd_config)
+					? cpath_status_str(
+						  candidate->detect_status)
 					: "UP",
 				status_change_str);
 		}

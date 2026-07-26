@@ -1142,11 +1142,20 @@ struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
 	/* check to see if this needs a new session */
 	l_bfd = bs_peer_find(bpc);
 	if (l_bfd) {
-		/* Requesting a duplicated peer means update configuration. */
-		if (bfd_session_update(l_bfd, bpc) == 0)
-			return l_bfd;
-		else
-			return NULL;
+		/*
+		 * Requesting a duplicated peer means update configuration.
+		 * Note: don't use the classic BFD update path here, it would
+		 * enable echo/passive logic that breaks the sbfd FSM timers.
+		 */
+		if (bpc->bpc_has_txinterval)
+			l_bfd->timers.desired_min_tx =
+				bpc->bpc_txinterval * 1000;
+		if (bpc->bpc_has_recvinterval)
+			l_bfd->timers.required_min_rx =
+				bpc->bpc_recvinterval * 1000;
+		if (bpc->bpc_has_detectmultiplier)
+			l_bfd->detect_mult = bpc->bpc_detectmultiplier;
+		return l_bfd;
 	}
 
 	/* Do some basic checks. */
@@ -1164,6 +1173,19 @@ struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
 
 	/* Get BFD session storage with its defaults. */
 	bfd = bfd_session_new(mode);
+
+	/* Apply client provided settings before deriving the FSM timers.
+	 * The classic `_bfd_session_update` path must not be used for sbfd
+	 * sessions since its echo/passive handling belongs to plain BFD.
+	 */
+	if (bpc->bpc_has_txinterval)
+		bfd->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
+	if (bpc->bpc_has_recvinterval)
+		bfd->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
+	if (bpc->bpc_has_detectmultiplier)
+		bfd->detect_mult = bpc->bpc_detectmultiplier;
+	if (bpc->bpc_cbit)
+		SET_FLAG(bfd->flags, BFD_SESS_FLAG_CBIT);
 
 	if (bpc->bpc_echo) {
 		bfd->timers.desired_min_echo_tx = bfd->timers.desired_min_tx;
@@ -1247,9 +1269,6 @@ struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
 
 	if (bs_registrate(bfd) == NULL)
 		return NULL;
-
-	/* Apply other configurations. */
-	_bfd_session_update(bfd, bpc);
 
 	return bfd;
 }

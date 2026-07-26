@@ -3045,8 +3045,12 @@ static void zread_srv6_encap_source_get(ZAPI_HANDLER_ARGS)
 {
 	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
 
-	zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_ADD,
-				     &srv6->encap_src_addr);
+	if (IPV6_ADDR_SAME(&srv6->encap_src_addr, &in6addr_any))
+		zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_DEL,
+					     &srv6->encap_src_addr);
+	else
+		zsend_srv6_encap_source_info(ZEBRA_SRV6_ENCAP_SOURCE_ADD,
+					     &srv6->encap_src_addr);
 }
 
 /* Send response to a table manager connect request to client */

@@ -311,6 +311,15 @@ void sr_config_sbfd_apply(struct srte_segment_list *segl,
 	if (IS_IPADDR_V6(&encap_source_address))
 		sbfd_sess_set_outer_src(sbs->session,
 					&encap_source_address.ipaddr_v6);
+	else if (IS_IPADDR_V6(&policy->bfd_config->update_source))
+		/*
+		 * No SRv6 encapsulation source address configured yet: fall
+		 * back to the session source so the outer packet stays
+		 * routable.
+		 */
+		sbfd_sess_set_outer_src(
+			sbs->session,
+			&policy->bfd_config->update_source.ipaddr_v6);
 
 	sbfd_sess_install(sbs->session);
 }

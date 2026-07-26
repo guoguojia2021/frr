@@ -147,6 +147,13 @@ static void _display_peer_header(struct vty *vty, struct bfd_session *bs)
 			vty_out(vty, " srv6-encap-data %s",
 				sbfd_sidlist_to_string(bs->seg_list, bs->segnum));
 		}
+
+		/* Client (SR-TE policy) created sessions have no bfd-name. */
+		if (!bs->bfd_name[0] && bs->key.seglist_name[0])
+			vty_out(vty, " (endpoint %s color %u sidlist %s)",
+				inet_ntop(bs->key.family, &bs->key.peer,
+					  addr_buf, sizeof(addr_buf)),
+				bs->key.srte_color, bs->key.seglist_name);
 	}
 
 	vty_out(vty, "\n");

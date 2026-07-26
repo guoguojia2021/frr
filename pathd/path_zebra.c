@@ -682,6 +682,15 @@ static int path_zebra_srv6_encap_source_handle(ZAPI_CALLBACK_ARGS)
 
 	switch (cmd) {
 	case ZEBRA_SRV6_ENCAP_SOURCE_ADD:
+		/* An all-zero address means the encap source is not
+		 * configured; treat it as unset.
+		 */
+		if (IPV6_ADDR_SAME(&info.src, &in6addr_any)) {
+			encap_source_address.ipa_type = IPADDR_NONE;
+			memset(&encap_source_address.ipaddr_v6, 0,
+			       sizeof(encap_source_address.ipaddr_v6));
+			break;
+		}
 		encap_source_address.ipa_type = IPADDR_V6;
 		encap_source_address.ipaddr_v6 = info.src;
 		break;
