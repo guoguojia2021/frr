@@ -246,9 +246,16 @@ int ptm_bfd_notify(struct bfd_session *bs, uint8_t notify_state)
 			       BFD_SESS_FLAG_SHUTDOWN
 				       | BFD_SESS_FLAG_REMOTE_ADMIN_DOWN))
 			stream_putl(msg, BFD_STATUS_ADMIN_DOWN);
+		else if (notify_state == PTM_BFD_INIT &&
+			 (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO ||
+			  bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT))
+			stream_putl(msg, BFD_STATUS_UNKNOWN);
 		else
 			stream_putl(msg, BFD_STATUS_DOWN);
 
+		break;
+	case PTM_BFD_DEL:
+		stream_putl(msg, BFD_STATUS_DEL);
 		break;
 	default:
 		stream_putl(msg, BFD_STATUS_UNKNOWN);
@@ -262,6 +269,18 @@ int ptm_bfd_notify(struct bfd_session *bs, uint8_t notify_state)
 
 	stream_putc(msg, strlen(bs->bfd_name));
 	stream_put(msg, bs->bfd_name, strlen(bs->bfd_name));
+
+	/* SBFD extension: mode, SR policy color, local discriminator,
+	 * policy endpoint and segment-list name.
+	 */
+	stream_putl(msg, bs->bfd_mode);
+	stream_putl(msg, bs->key.srte_color);
+	stream_putl(msg, bs->discrs.my_discr);
+	stream_put(msg, &bs->key.endpoint, sizeof(struct in6_addr));
+	stream_putc(msg, strlen(bs->key.seglist_name));
+	if (bs->key.seglist_name[0])
+		stream_put(msg, bs->key.seglist_name,
+			   strlen(bs->key.seglist_name));
 
 	/* Write packet size. */
 	stream_putw_at(msg, 0, stream_get_endp(msg));
@@ -472,10 +491,120 @@ static int _ptm_msg_read(struct stream *msg, int command, vrf_id_t vrf_id,
 		return -1;
 	}
 
+	if (command != ZEBRA_SBFD_DEST_REGISTER &&
+	    command != ZEBRA_SBFD_DEST_UPDATE &&
+	    command != ZEBRA_SBFD_DEST_DEREGISTER)
+		return 0;
+
+	/* SBFD extended context. */
+	bpc->bpc_sbfd = true;
+
+	STREAM_GETC(msg, bpc->bpc_echo);
+
+	STREAM_GETL(msg, bpc->srte_color);
+
+	STREAM_GET(&bpc->srte_endpoint, msg, sizeof(struct in6_addr));
+	STREAM_GET(&bpc->outer_src, msg, sizeof(struct in6_addr));
+
+	STREAM_GETL(msg, bpc->sbfd_remote_discr);
+
+	STREAM_GETC(msg, bpc->seglist_name_len);
+	if (bpc->seglist_name_len >= sizeof(bpc->seglist_name)) {
+		zlog_err("ptm-read: seglist name is too big");
+		return -1;
+	}
+
+	if (bpc->seglist_name_len > 0) {
+		STREAM_GET(bpc->seglist_name, msg, bpc->seglist_name_len);
+		bpc->seglist_name[bpc->seglist_name_len] = 0;
+	}
+
+	if (command != ZEBRA_SBFD_DEST_DEREGISTER) {
+		int i;
+
+		STREAM_GETC(msg, bpc->seg_num);
+		if (bpc->seg_num > SRV6_MAX_SEGS) {
+			zlog_err("ptm-read: too many sbfd segments");
+			return -1;
+		}
+
+		for (i = 0; i < bpc->seg_num; i++)
+			STREAM_GET(&bpc->seg_list[i], msg,
+				   sizeof(struct in6_addr));
+	}
+
 	return 0;
 
 stream_failure:
 	return -1;
+}
+
+static void bfdd_sbfd_dest_register(struct stream *msg, int command,
+				    vrf_id_t vrf_id)
+{
+	struct ptm_client *pc;
+	struct bfd_session *bs;
+	struct bfd_peer_cfg bpc;
+
+	/* Read the client context and peer data. */
+	if (_ptm_msg_read(msg, command, vrf_id, &bpc, &pc) == -1)
+		return;
+
+	debug_printbpc(&bpc, "ptm-add-dest: register sbfd peer");
+
+	/* Find or start new SBFD session. */
+	bs = ptm_sbfd_sess_new(&bpc);
+	if (bs == NULL) {
+		if (bglobal.debug_zebra)
+			zlog_debug(
+				"ptm-add-dest: failed to create SBFD session");
+		return;
+	}
+
+	/* Create client peer notification register. */
+	pcn_new(pc, bs);
+
+	ptm_bfd_notify(bs, bs->ses_state);
+}
+
+static void bfdd_sbfd_dest_deregister(struct stream *msg, vrf_id_t vrf_id)
+{
+	struct ptm_client *pc;
+	struct ptm_client_notification *pcn;
+	struct bfd_session *bs;
+	struct bfd_peer_cfg bpc;
+
+	/* Read the client context and peer data. */
+	if (_ptm_msg_read(msg, ZEBRA_SBFD_DEST_DEREGISTER, vrf_id, &bpc, &pc) ==
+	    -1)
+		return;
+
+	debug_printbpc(&bpc, "ptm-del-dest: deregister sbfd peer");
+
+	bs = bs_peer_find(&bpc);
+	if (bs == NULL) {
+		if (bglobal.debug_zebra)
+			zlog_debug("ptm-del-dest: failed to find SBFD session");
+		return;
+	}
+	SET_FLAG(bs->flags, BFD_SESS_FLAG_SHUTDOWN);
+
+	/* Unregister client peer notification. */
+	pcn = pcn_lookup(pc, bs);
+	if (pcn != NULL) {
+		pcn_free(pcn);
+		return;
+	}
+
+	if (bglobal.debug_zebra)
+		zlog_debug("ptm-del-dest: failed to find SBFD session");
+
+	/*
+	 * XXX: We either got a double deregistration or the daemon who
+	 * created this is no longer around. Lets try to delete it anyway
+	 * and the worst case is the refcount will detain us.
+	 */
+	_ptm_bfd_session_del(bs, BD_NEIGHBOR_DOWN);
 }
 
 static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
@@ -634,6 +763,13 @@ static int bfdd_replay(ZAPI_CALLBACK_ARGS)
 		break;
 	case ZEBRA_BFD_DEST_DEREGISTER:
 		bfdd_dest_deregister(msg, vrf_id);
+		break;
+	case ZEBRA_SBFD_DEST_REGISTER:
+	case ZEBRA_SBFD_DEST_UPDATE:
+		bfdd_sbfd_dest_register(msg, rcmd, vrf_id);
+		break;
+	case ZEBRA_SBFD_DEST_DEREGISTER:
+		bfdd_sbfd_dest_deregister(msg, vrf_id);
 		break;
 	case ZEBRA_BFD_CLIENT_REGISTER:
 		bfdd_client_register(msg);

@@ -94,6 +94,17 @@ struct bfd_peer_cfg {
 	vrf_id_t vrf_id;
 	char bfd_name[BFD_NAME_SIZE + 1];
 	uint8_t bfd_name_len;
+
+	/* sbfd session parameters (client/zapi created). */
+	bool bpc_sbfd;
+	uint32_t srte_color;
+	struct in6_addr srte_endpoint;
+	struct in6_addr outer_src;
+	uint32_t sbfd_remote_discr;
+	uint8_t seglist_name_len;
+	char seglist_name[64];
+	uint8_t seg_num;
+	struct in6_addr seg_list[SRV6_MAX_SEGS];
 };
 
 /* bfd Authentication Type. */
@@ -272,6 +283,10 @@ struct bfd_key {
 	char vrfname[VRF_NAMSIZ];
 	char vrfaliasname[MAXALIASNAMELEN];
 	char bfdname[BFD_NAME_SIZE + 1];
+	/* SR-TE policy binding for client (pathd) created sbfd sessions. */
+	uint32_t srte_color;
+	struct in6_addr endpoint;
+	char seglist_name[64];
 } __attribute__((packed));
 
 struct bfd_session_stats {
@@ -449,6 +464,8 @@ struct sbfd_reflector {
 #define PTM_BFD_DOWN 1
 #define PTM_BFD_INIT 2
 #define PTM_BFD_UP 3
+/* Local extension: session deleted notification (reserved for sbfd). */
+#define PTM_BFD_DEL 4
 
 
 /* Various constants */
@@ -637,6 +654,7 @@ void bfd_echo_xmttimer_assign(struct bfd_session *bs, bfd_ev_cb cb);
 int bfd_session_enable(struct bfd_session *bs);
 void bfd_session_disable(struct bfd_session *bs);
 struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc);
+struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc);
 int ptm_bfd_sess_del(struct bfd_peer_cfg *bpc);
 void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag);
 void ptm_bfd_sess_up(struct bfd_session *bfd);

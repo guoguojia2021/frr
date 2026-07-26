@@ -282,6 +282,18 @@ struct bfd_session *bs_peer_find(struct bfd_peer_cfg *bpc)
 	gen_bfd_key(&key, &bpc->bpc_peer, &bpc->bpc_local, bpc->bpc_mhop, bpc->bpc_localif,
 		    bpc->bpc_vrfname, bpc->bfd_name);
 
+	/* SBFD sessions are additionally keyed on the SR policy binding. */
+	if (bpc->bpc_sbfd) {
+		key.srte_color = bpc->srte_color;
+		memcpy(&key.endpoint, &bpc->srte_endpoint,
+		       sizeof(key.endpoint));
+		strlcpy(key.seglist_name, bpc->seglist_name,
+			sizeof(key.seglist_name));
+		/* SBFD echo loops back to ourselves. */
+		if (bpc->bpc_echo)
+			memcpy(&key.peer, &key.local, sizeof(key.peer));
+	}
+
 	return bfd_key_lookup(&key);
 }
 
@@ -1110,6 +1122,128 @@ struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc)
 		SET_FLAG(bfd->flags, BFD_SESS_FLAG_MH);
 
 	bfd->key.mhop = bpc->bpc_mhop;
+
+	if (bs_registrate(bfd) == NULL)
+		return NULL;
+
+	/* Apply other configurations. */
+	_bfd_session_update(bfd, bpc);
+
+	return bfd;
+}
+
+/* Create or update a client (zapi) requested SBFD session. */
+struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
+{
+	struct bfd_session *bfd, *l_bfd;
+	enum bfd_mode_type mode;
+	int i;
+
+	/* check to see if this needs a new session */
+	l_bfd = bs_peer_find(bpc);
+	if (l_bfd) {
+		/* Requesting a duplicated peer means update configuration. */
+		if (bfd_session_update(l_bfd, bpc) == 0)
+			return l_bfd;
+		else
+			return NULL;
+	}
+
+	/* Do some basic checks. */
+	if (bpc->seg_num == 0) {
+		if (bpc->bpc_echo) {
+			zlog_err("session-new: error, empty sidlist for sbfd echo mode.");
+			return NULL;
+		} else if (bpc->bpc_ipv4) {
+			zlog_err("session-new: error, sbfd ipv4 dst not supported with empty sidlist.");
+			return NULL;
+		}
+	}
+
+	mode = bpc->bpc_echo ? BFD_MODE_TYPE_SBFD_ECHO : BFD_MODE_TYPE_SBFD_INIT;
+
+	/* Get BFD session storage with its defaults. */
+	bfd = bfd_session_new(mode);
+
+	if (bpc->bpc_echo) {
+		bfd->timers.desired_min_echo_tx = bfd->timers.desired_min_tx;
+		bfd->echo_xmt_TO = bfd->timers.desired_min_echo_tx;
+		bfd->echo_detect_TO = bfd->detect_mult * bfd->echo_xmt_TO;
+	} else {
+		bfd->xmt_TO = bfd->timers.desired_min_tx;
+		bfd->detect_TO = bfd->detect_mult * bfd->xmt_TO;
+		bfd->discrs.remote_discr = bpc->sbfd_remote_discr;
+	}
+
+	/* SRv6 encapsulation data. */
+	if (bpc->seg_num > 0) {
+		bfd->segnum = bpc->seg_num;
+		for (i = 0; i < bpc->seg_num && i < SRV6_MAX_SEGS; i++)
+			memcpy(&bfd->seg_list[i], &bpc->seg_list[i],
+			       sizeof(struct in6_addr));
+	}
+	memcpy(&bfd->out_sip6, &bpc->outer_src, sizeof(bfd->out_sip6));
+
+	/*
+	 * Store interface/VRF name in case we need to delay session
+	 * start. See `bfd_session_enable` for more information.
+	 */
+	if (bpc->bpc_has_localif)
+		strlcpy(bfd->key.ifname, bpc->bpc_localif,
+			sizeof(bfd->key.ifname));
+
+	if (bpc->bpc_has_vrfname) {
+		strlcpy(bfd->key.vrfname, bpc->bpc_vrfname,
+			sizeof(bfd->key.vrfname));
+		strlcpy(bfd->key.vrfaliasname, bpc->bpc_aliasvrfname,
+			sizeof(bfd->key.vrfaliasname));
+	} else {
+		strlcpy(bfd->key.vrfname, VRF_DEFAULT_NAME,
+			sizeof(bfd->key.vrfname));
+		strlcpy(bfd->key.vrfaliasname, VRF_DEFAULT_NAME,
+			sizeof(bfd->key.vrfaliasname));
+	}
+
+	/* Copy remaining data. */
+	if (bpc->bpc_ipv4 == false)
+		SET_FLAG(bfd->flags, BFD_SESS_FLAG_IPV6);
+
+	bfd->key.family = (bpc->bpc_ipv4) ? AF_INET : AF_INET6;
+	switch (bfd->key.family) {
+	case AF_INET:
+		memcpy(&bfd->key.peer, &bpc->bpc_peer.sa_sin.sin_addr,
+		       sizeof(bpc->bpc_peer.sa_sin.sin_addr));
+		memcpy(&bfd->key.local, &bpc->bpc_local.sa_sin.sin_addr,
+		       sizeof(bpc->bpc_local.sa_sin.sin_addr));
+		break;
+
+	case AF_INET6:
+		memcpy(&bfd->key.peer, &bpc->bpc_peer.sa_sin6.sin6_addr,
+		       sizeof(bpc->bpc_peer.sa_sin6.sin6_addr));
+		memcpy(&bfd->key.local, &bpc->bpc_local.sa_sin6.sin6_addr,
+		       sizeof(bpc->bpc_local.sa_sin6.sin6_addr));
+		break;
+
+	default:
+		assert(1);
+		break;
+	}
+
+	/* SBFD echo loops back to ourselves. */
+	if (bpc->bpc_echo)
+		memcpy(&bfd->key.peer, &bfd->key.local, sizeof(bfd->key.peer));
+
+	if (bpc->bpc_mhop)
+		SET_FLAG(bfd->flags, BFD_SESS_FLAG_MH);
+
+	bfd->key.mhop = bpc->bpc_mhop;
+
+	/* SR policy binding key. */
+	bfd->key.srte_color = bpc->srte_color;
+	memcpy(&bfd->key.endpoint, &bpc->srte_endpoint,
+	       sizeof(bfd->key.endpoint));
+	strlcpy(bfd->key.seglist_name, bpc->seglist_name,
+		sizeof(bfd->key.seglist_name));
 
 	if (bs_registrate(bfd) == NULL)
 		return NULL;
@@ -1969,6 +2103,14 @@ static bool bfd_key_hash_cmp(const void *n1, const void *n2)
 		   sizeof(bs1->key.vrfname)))
 		return false;
 	if (memcmp(bs1->key.bfdname, bs2->key.bfdname, sizeof(bs1->key.bfdname)))
+		return false;
+	if (bs1->key.srte_color != bs2->key.srte_color)
+		return false;
+	if (memcmp(&bs1->key.endpoint, &bs2->key.endpoint,
+		   sizeof(bs1->key.endpoint)))
+		return false;
+	if (memcmp(bs1->key.seglist_name, bs2->key.seglist_name,
+		   sizeof(bs1->key.seglist_name)))
 		return false;
 
 	/*
