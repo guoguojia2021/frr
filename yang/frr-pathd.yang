@@ -215,6 +215,55 @@ module frr-pathd {
           description
             "True if a valid candidate path of this policy is operational in zebra, False otherwise";
         }
+        list sbfd {
+          key "type";
+          description
+            "SBFD session configuration for the SR Policy.";
+          leaf type {
+            description "Sbfd type.";
+            type enumeration {
+              enum echo {
+                value 1;
+                description "echo";
+              }
+              enum initiator {
+                value 2;
+                description "initiator";
+              }
+            }
+          }
+          leaf remote-discr {
+            type uint32;
+            default 0;
+            description
+              "SBFD Remote Discriminator.";
+          }
+          leaf detect-multiplier {
+            type uint8 {
+              range "1..255";
+            }
+            default "3";
+            description
+              "SBFD Detect Multiplier.";
+          }
+          leaf source-address {
+            type inet:ip-address;
+            description
+              "SBFD source address.";
+          }
+          leaf required-min-receive-interval {
+            type uint32;
+            default 300;
+            description
+              "SBFD Required min receive interval.";
+          }
+          leaf desired-min-transmit-interval {
+            type uint32;
+            default 300;
+            description
+              "SBFD Desired min transmit interval.";
+          }
+        }
         list candidate-path {
           unique "name";
           description

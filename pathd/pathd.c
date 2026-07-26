@@ -18,6 +18,7 @@
 #include "pathd/path_debug.h"
 #include "pathd/path_ted.h"
 #include "pathd/path_db.h"
+#include "pathd/path_sbfd.h"
 
 #define HOOK_DELAY 3
 
@@ -28,6 +29,8 @@ DEFINE_MTYPE_STATIC(PATHD, PATH_SR_POLICY, "SR Policy");
 DEFINE_MTYPE_STATIC(PATHD, PATH_SR_CANDIDATE, "SR Policy candidate path");
 DEFINE_MTYPE_STATIC(PATHD, PATH_SR_CANDIDATE_GROUP,
 		    "SR Policy candidate group");
+DEFINE_MTYPE_STATIC(PATHD, PATH_SR_CANDIDATE_BFD_GROUP,
+		    "SR Policy candidate bfd group");
 
 DEFINE_HOOK(pathd_candidate_created, (struct srte_candidate * candidate),
 	    (candidate));
@@ -39,6 +42,11 @@ DEFINE_HOOK(pathd_candidate_removed, (struct srte_candidate * candidate),
 struct debug path_policy_debug = {
 	.conf = "debug pathd policy",
 	.desc = "Pathd policy",
+};
+
+struct debug path_sbfd_debug = {
+	.conf = "debug pathd sbfd",
+	.desc = "Pathd sbfd",
 };
 
 static void trigger_pathd_candidate_created(struct srte_candidate *candidate);
@@ -89,6 +97,45 @@ RB_GENERATE(srte_candidate_head, srte_candidate, entry, srte_candidate_compare)
 RB_GENERATE(srte_candidate_pref_head, srte_candidate, perf_entry,
 	    srte_candidate_compare)
 
+/* Generate rb-tree of candidates keyed by (preference, name, policy). */
+static inline int
+srte_policy_candidate_compare(const struct srte_candidate *a,
+			      const struct srte_candidate *b)
+{
+	int ret = 0;
+
+	if (a->preference > b->preference)
+		return 1;
+	if (a->preference < b->preference)
+		return -1;
+
+	ret = strcmp(a->name, b->name);
+	if (ret)
+		return ret;
+
+	if (a->policy->color > b->policy->color)
+		return 1;
+	if (a->policy->color < b->policy->color)
+		return -1;
+
+	return memcmp(&a->policy->endpoint, &b->policy->endpoint,
+		      sizeof(struct prefix));
+}
+RB_GENERATE(srte_candidate_bfd_head, srte_candidate, bfd_entry,
+	    srte_policy_candidate_compare)
+
+/* Generate rb-tree of Candidate bfd Group instances. */
+static inline int
+srte_candidate_bfd_group_compare(const struct srte_candidate_bfd_group *a,
+				 const struct srte_candidate_bfd_group *b)
+{
+	return strcmp(a->bfd_name, b->bfd_name);
+}
+RB_GENERATE(srte_candidate_bfd_group_head, srte_candidate_bfd_group, entry,
+	    srte_candidate_bfd_group_compare)
+
+struct srte_candidate_bfd_group_head sbfd_groups = RB_INITIALIZER(&sbfd_groups);
+
 /* Generate rb-tree of Candidate Group instances. */
 static inline int
 srte_candidate_group_compare(const struct srte_candidate_group *a,
@@ -109,6 +156,17 @@ static inline int srte_policy_compare(const struct srte_policy *a,
 RB_GENERATE(srte_policy_head, srte_policy, entry, srte_policy_compare)
 
 struct srte_policy_head srte_policies = RB_INITIALIZER(&srte_policies);
+
+/* Generate rb-tree of sbfd session instances. */
+static inline int
+srte_sbfd_session_compare(const struct srte_sbfd_session *a,
+			  const struct srte_sbfd_session *b)
+{
+	return sr_policy_compare(&a->policy_endpoint, &b->policy_endpoint,
+				 a->policy_color, b->policy_color);
+}
+RB_GENERATE(srte_sbfd_session_head, srte_sbfd_session, entry,
+	    srte_sbfd_session_compare)
 
 static void srte_policy_status_log(struct srte_policy *policy)
 {
@@ -147,6 +205,7 @@ struct srte_segment_list *srte_segment_list_add(const char *name)
 	segment_list = srte_segment_list_new();
 	strlcpy(segment_list->name, name, sizeof(segment_list->name));
 	RB_INIT(srte_segment_entry_head, &segment_list->segments);
+	RB_INIT(srte_sbfd_session_head, &segment_list->sbfd_sessions);
 	refcounter_init(segment_list);
 	RB_INSERT(srte_segment_list_head, &srte_segment_lists, segment_list);
 
@@ -164,9 +223,16 @@ struct srte_segment_list *srte_segment_list_add(const char *name)
 void srte_segment_list_del(struct srte_segment_list *segment_list)
 {
 	struct srte_segment_entry *segment, *safe_seg;
+	struct srte_sbfd_session *sbs, *safe_sbs;
+
 	RB_FOREACH_SAFE (segment, srte_segment_entry_head,
 			 &segment_list->segments, safe_seg) {
 		srte_segment_entry_del(segment);
+	}
+	RB_FOREACH_SAFE (sbs, srte_sbfd_session_head,
+			 &segment_list->sbfd_sessions, safe_sbs) {
+		sbfd_sess_uninstall(sbs->session);
+		srte_sbfd_session_del(sbs);
 	}
 	RB_REMOVE(srte_segment_list_head, &srte_segment_lists, segment_list);
 	srte_segment_list_free(segment_list);
@@ -419,6 +485,8 @@ void srte_policy_del(struct srte_policy *policy)
 		trigger_pathd_candidate_removed(candidate);
 		srte_candidate_del(candidate);
 	}
+
+	path_delete_sbfd_config(policy);
 
 	redis_Db_Policy_DelEntry(policy);
 
@@ -846,7 +914,7 @@ static bool srv6_policy_state_changed(struct srte_policy *policy)
 	return CHECK_FLAG(policy->flags, F_POLICY_BINDING_SID_MODIFIED) > 0;
 }
 
-static void srv6_refresh_policy_state(struct srte_policy *policy)
+void srv6_refresh_policy_state(struct srte_policy *policy)
 {
 	struct srte_candidate_group *cpath_group, *safe_cg;
 	struct srte_candidate *candidate, *safe_cpath;
@@ -958,7 +1026,7 @@ static bool srv6_policy_ready_for_zebra(struct srte_policy *policy)
 	return false;
 }
 
-static void srv6_choose_best_cpath_group(struct srte_policy *policy)
+void srv6_choose_best_cpath_group(struct srte_policy *policy)
 {
 	struct srte_candidate_group *old_best_cpath_group;
 	struct srte_candidate_group *old_backup_cpath_group;
@@ -1057,10 +1125,57 @@ void srv6_policy_apply_changes(struct srte_policy *policy)
 		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_HIDDEN))
 			continue;
 
-		if (candidate->flags) {
+		if (candidate->policy_bfd_ops || candidate->flags) {
 			SET_FLAG(candidate->group->flags,
 				 F_CPATH_GROUP_STATE_CHANGE);
 		}
+
+		/* Update sbfd sessions first. */
+		if (candidate->policy_bfd_ops == CANDIDATE_SBFD_NEW ||
+		    candidate->policy_bfd_ops == CANDIDATE_SBFD_MODIFIED) {
+			if (candidate->segment_list) {
+				PATH_SBFD_DEBUG(
+					"SR-TE(%s, %u): on SBFD_%s cpath:%s, sidlist:%s, status:%s",
+					endpoint, policy->color,
+					candidate->policy_bfd_ops ==
+							CANDIDATE_SBFD_NEW
+						? "NEW"
+						: "MODIFIED",
+					candidate->name,
+					candidate->segment_list->name,
+					cpath_status_str(
+						candidate->detect_status));
+				sr_config_sbfd_apply(candidate->segment_list,
+						     candidate->policy);
+			}
+		} else if (candidate->policy_bfd_ops == CANDIDATE_SBFD_DELADD) {
+			if (candidate->segment_list) {
+				sr_config_sbfd_remove(candidate->segment_list,
+						      candidate->policy);
+				candidate->my_discriminator = 0;
+				sr_config_sbfd_apply(candidate->segment_list,
+						     candidate->policy);
+				PATH_SBFD_DEBUG(
+					"SR-TE(%s, %u): on SBFD_DELADD cpath:%s, sidlist:%s, status:%s",
+					endpoint, policy->color,
+					candidate->name,
+					candidate->segment_list->name,
+					cpath_status_str(
+						candidate->detect_status));
+			}
+		} else if (candidate->policy_bfd_ops == CANDIDATE_SBFD_DELETED) {
+			if (candidate->segment_list)
+				sr_config_sbfd_remove(candidate->segment_list,
+						      candidate->policy);
+			candidate->detect_status = SRTE_DETECT_NONE;
+			candidate->status_change_time = time(NULL);
+			candidate->my_discriminator = 0;
+			PATH_SBFD_DEBUG(
+				"SR-TE(%s, %u): on SBFD_DELETED cpath:%s, status:%s",
+				endpoint, policy->color, candidate->name,
+				cpath_status_str(candidate->detect_status));
+		}
+		candidate->policy_bfd_ops = 0;
 
 		if (CHECK_FLAG(candidate->flags, F_CANDIDATE_DELETED)) {
 			trigger_pathd_candidate_removed(candidate);
@@ -1181,6 +1296,11 @@ void srte_candidate_del(struct srte_candidate *candidate)
 		refcounter_decrease(candidate->segment_list);
 		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 		candidate->segment_list = NULL;
+	}
+
+	if (candidate->bfd_name[0]) {
+		srte_candidate_bfd_group_del(candidate->bfd_name, candidate);
+		candidate->bfd_name[0] = 0;
 	}
 
 	redis_Db_Cpath_DelEntry(candidate);
@@ -1954,4 +2074,149 @@ void refcounter_decrease(struct srte_segment_list *segment_list)
 bool is_refcounter_retain(struct srte_segment_list *segment_list)
 {
 	return (segment_list->refcount > 0);
+}
+
+static void cpath_status_up_handle(struct srte_candidate *candidate)
+{
+	switch (candidate->detect_status) {
+	case SRTE_DETECT_DOWN:
+	case SRTE_DETECT_NONE:
+		candidate->detect_status = SRTE_DETECT_UP;
+		break;
+	case SRTE_DETECT_UP:
+		break;
+	}
+}
+
+static void cpath_status_down_handle(struct srte_candidate *candidate)
+{
+	switch (candidate->detect_status) {
+	case SRTE_DETECT_DOWN:
+		break;
+	case SRTE_DETECT_NONE:
+	case SRTE_DETECT_UP:
+		candidate->detect_status = SRTE_DETECT_DOWN;
+		break;
+	}
+}
+
+void cpath_status_refresh(struct srte_candidate *candidate,
+			  enum detection_status sta)
+{
+	enum detection_status status = candidate->detect_status;
+
+	switch (sta) {
+	case SRTE_DETECT_DOWN:
+		cpath_status_down_handle(candidate);
+		break;
+	case SRTE_DETECT_UP:
+		cpath_status_up_handle(candidate);
+		break;
+	case SRTE_DETECT_NONE:
+		candidate->detect_status = SRTE_DETECT_NONE;
+		break;
+	}
+
+	if (status != sta) {
+		candidate->status_change_time = monotime(NULL);
+		redis_Db_Cpath_SetEntry(candidate);
+	}
+}
+
+const char *cpath_status_str(enum detection_status status)
+{
+	switch (status) {
+	case SRTE_DETECT_DOWN:
+		return "DOWN";
+	case SRTE_DETECT_UP:
+		return "UP";
+	case SRTE_DETECT_NONE:
+		return "NONE";
+	default:
+		return "ERROR";
+	}
+}
+
+struct srte_candidate_bfd_group *
+srte_candidate_bfd_group_find(const char *bfd_name)
+{
+	struct srte_candidate_bfd_group search = {0};
+
+	if (bfd_name == NULL)
+		return NULL;
+
+	strlcpy(search.bfd_name, bfd_name, sizeof(search.bfd_name));
+
+	return RB_FIND(srte_candidate_bfd_group_head, &sbfd_groups, &search);
+}
+
+void srte_candidate_bfd_group_add_with_status(const char *bfd_name,
+					      enum detection_status status,
+					      uint32_t my_discriminator)
+{
+	struct srte_candidate_bfd_group *group = NULL;
+
+	group = XCALLOC(MTYPE_PATH_SR_CANDIDATE_BFD_GROUP, sizeof(*group));
+
+	group->cpath_num = 0;
+	group->status = status;
+	strlcpy(group->bfd_name, bfd_name, sizeof(group->bfd_name));
+	group->my_discriminator = my_discriminator;
+	RB_INIT(srte_candidate_bfd_head, &group->candidate_paths);
+
+	RB_INSERT(srte_candidate_bfd_group_head, &sbfd_groups, group);
+}
+
+struct srte_candidate_bfd_group *
+srte_candidate_bfd_group_add(const char *bfd_name,
+			     struct srte_candidate *candidate)
+{
+	struct srte_candidate_bfd_group *group = NULL;
+
+	group = srte_candidate_bfd_group_find(bfd_name);
+	if (!group) {
+		group = XCALLOC(MTYPE_PATH_SR_CANDIDATE_BFD_GROUP,
+				sizeof(*group));
+
+		group->cpath_num = 0;
+		group->status = SRTE_DETECT_DOWN;
+		group->my_discriminator = 0;
+		strlcpy(group->bfd_name, bfd_name, sizeof(group->bfd_name));
+
+		RB_INIT(srte_candidate_bfd_head, &group->candidate_paths);
+
+		RB_INSERT(srte_candidate_bfd_group_head, &sbfd_groups, group);
+	} else {
+		/* already added */
+		if (RB_FIND(srte_candidate_bfd_head, &group->candidate_paths,
+			    candidate) != NULL)
+			return group;
+	}
+
+	RB_INSERT(srte_candidate_bfd_head, &group->candidate_paths, candidate);
+
+	group->cpath_num += 1;
+	candidate->detect_status = group->status;
+	candidate->my_discriminator = group->my_discriminator;
+
+	return group;
+}
+
+void srte_candidate_bfd_group_del(const char *bfd_name,
+				  struct srte_candidate *candidate)
+{
+	struct srte_candidate_bfd_group *group = NULL;
+
+	group = srte_candidate_bfd_group_find(bfd_name);
+	if (!group)
+		return;
+
+	if (RB_FIND(srte_candidate_bfd_head, &group->candidate_paths,
+		    candidate) == NULL)
+		return;
+
+	RB_REMOVE(srte_candidate_bfd_head, &group->candidate_paths, candidate);
+	group->cpath_num -= 1;
+
+	/* To keep the last known bfd status cached, never free bfd groups. */
 }

@@ -25,4 +25,10 @@ bool path_validate_sids_by_locator_name(const char *loc_name, struct ipaddr *sid
 void path_zebra_srv6_locators_walk(void (*func)(struct srv6_locator *, void *),
 				   void *arg);
 
+/* pathd zclient, defined in path_zebra.c */
+extern struct zclient *zclient;
+
+/* SRv6 encapsulation source address learnt from zebra. */
+extern struct ipaddr encap_source_address;
+
 #endif /* _FRR_PATH_MPLS_H_ */

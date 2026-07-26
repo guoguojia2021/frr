@@ -13,6 +13,7 @@
 #include "lib/hook.h"
 #include "lib/prefix.h"
 #include "lib/srv6.h"
+#include "lib/bfd.h"
 
 #define PATH_SID_ERROR 1
 #define PATH_SID_NO_ERROR 0
@@ -35,6 +36,11 @@ extern struct debug path_policy_debug;
 
 #define PATH_POLICY_DEBUG(fmt, ...)                                            \
 	DEBUGD(&path_policy_debug, "policy: " fmt, ##__VA_ARGS__)
+
+extern struct debug path_sbfd_debug;
+
+#define PATH_SBFD_DEBUG(fmt, ...)                                              \
+	DEBUGD(&path_sbfd_debug, "sbfd: " fmt, ##__VA_ARGS__)
 
 enum srte_policy_status {
 	SRTE_POLICY_STATUS_UNKNOWN = 0,
@@ -171,6 +177,29 @@ enum detection_status {
 
 struct srte_segment_list;
 
+/* Forward declaration, see lib/bfd.h. */
+struct bfd_session_params;
+
+/* SBFD session bound to a segment list for a specific SR policy. */
+struct srte_sbfd_session {
+	RB_ENTRY(srte_sbfd_session) entry;
+
+	/* Peer BFD session */
+	struct bfd_session_params *session;
+
+	/* The segment list the entry belongs to */
+	struct srte_segment_list *segment_list;
+
+	/* Color */
+	uint32_t policy_color;
+
+	/* Endpoint */
+	struct prefix policy_endpoint;
+};
+RB_HEAD(srte_sbfd_session_head, srte_sbfd_session);
+RB_PROTOTYPE(srte_sbfd_session_head, srte_sbfd_session, entry,
+	     srte_sbfd_session_compare)
+
 struct srte_segment_entry {
 	RB_ENTRY(srte_segment_entry) entry;
 
@@ -222,6 +251,9 @@ struct srte_segment_list {
 
 	/* Nexthops. */
 	struct srte_segment_entry_head segments;
+
+	/* SBFD sessions monitoring this segment list. */
+	struct srte_sbfd_session_head sbfd_sessions;
 
 	/* Reference count (number of candidates using this list) */
 	uint16_t refcount;
@@ -344,14 +376,24 @@ struct srte_candidate {
 	/* RB entry for candidate_group's pref tree */
 	RB_ENTRY(srte_candidate) perf_entry;
 
+	/* RB entry for the bfd-name group tree */
+	RB_ENTRY(srte_candidate) bfd_entry;
+
 	/* Backpointer to candidate group */
 	struct srte_candidate_group *group;
 
 	/* Detection status */
 	enum detection_status detect_status;
 
-	/* BFD session name (placeholder, not implemented) */
+	/* BFD session name bound to this candidate path */
 	char bfd_name[64];
+
+	/* Pending SBFD session operation, processed on apply. */
+	uint32_t policy_bfd_ops;
+#define CANDIDATE_SBFD_NEW 0x0002
+#define CANDIDATE_SBFD_MODIFIED 0x0004
+#define CANDIDATE_SBFD_DELETED 0x0008
+#define CANDIDATE_SBFD_DELADD 0x0010 /* delete first then add new */
 
 	/* Candidate path weight */
 	uint32_t weight;
@@ -369,6 +411,10 @@ RB_PROTOTYPE(srte_candidate_head, srte_candidate, entry, srte_candidate_compare)
 RB_HEAD(srte_candidate_pref_head, srte_candidate);
 RB_PROTOTYPE(srte_candidate_pref_head, srte_candidate, perf_entry,
 	     srte_candidate_compare)
+
+RB_HEAD(srte_candidate_bfd_head, srte_candidate);
+RB_PROTOTYPE(srte_candidate_bfd_head, srte_candidate, bfd_entry,
+	     srte_policy_candidate_compare)
 
 struct srte_candidate_group {
 	RB_ENTRY(srte_candidate_group) entry;
@@ -400,6 +446,47 @@ struct srte_candidate_group {
 RB_HEAD(srte_candidate_group_head, srte_candidate_group);
 RB_PROTOTYPE(srte_candidate_group_head, srte_candidate_group, entry,
 	     srte_candidate_group_compare)
+
+/* Group of candidate paths bound to the same named BFD session. */
+struct srte_candidate_bfd_group {
+	RB_ENTRY(srte_candidate_bfd_group) entry;
+
+	/* Candidate Paths bound to this bfd session */
+	struct srte_candidate_bfd_head candidate_paths;
+
+	uint32_t cpath_num;
+
+	enum detection_status status;
+
+	char bfd_name[BFD_NAME_SIZE + 1];
+	uint32_t my_discriminator;
+};
+
+RB_HEAD(srte_candidate_bfd_group_head, srte_candidate_bfd_group);
+RB_PROTOTYPE(srte_candidate_bfd_group_head, srte_candidate_bfd_group, entry,
+	     srte_candidate_bfd_group_compare)
+
+/* Policy level SBFD session configuration. */
+struct sbfd_session_config {
+	/** Control Plane Independent. */
+	bool cbit;
+	/** sbfd echo or sbfd initiator */
+	bool is_echo;
+	/** Detection multiplier. */
+	uint8_t detection_multiplier;
+	/** Minimum required RX interval. */
+	uint32_t min_rx;
+	/** Minimum required TX interval. */
+	uint32_t min_tx;
+	/** Profile name. */
+	char profile[64];
+	/** update interface */
+	char update_if[64];
+	/** update source */
+	struct ipaddr update_source;
+	/* remote discr */
+	uint32_t remote_disc;
+};
 
 #define ENDPOINT_STR_LENGTH PREFIX2STR_BUFFER
 
@@ -461,6 +548,9 @@ struct srte_policy {
 #define F_POLICY_DELETED 0x0008
 #define F_POLICY_BINDING_SID_MODIFIED 0x0010
 
+	/* Policy level SBFD configuration (NULL when not configured). */
+	struct sbfd_session_config *bfd_config;
+
 	/* Last update time */
 	time_t updatetime;
 
@@ -477,9 +567,17 @@ DECLARE_HOOK(pathd_candidate_updated, (struct srte_candidate * candidate),
 DECLARE_HOOK(pathd_candidate_removed, (struct srte_candidate * candidate),
 	     (candidate));
 
+/* Deferred SBFD state change event data. */
+struct srte_sbfd_event {
+	struct srte_segment_list *segl;
+	struct srte_policy *policy;
+	uint32_t my_discriminator;
+};
+
 extern struct srte_segment_list_head srte_segment_lists;
 extern struct srte_policy_head srte_policies;
 extern struct zebra_privs_t pathd_privs;
+extern struct srte_candidate_bfd_group_head sbfd_groups;
 
 /* master thread, defined in path_main.c */
 extern struct event_loop *master;
@@ -564,6 +662,26 @@ void refcounter_init(struct srte_segment_list *segment_list);
 void refcounter_increase(struct srte_segment_list *segment_list);
 void refcounter_decrease(struct srte_segment_list *segment_list);
 bool is_refcounter_retain(struct srte_segment_list *segment_list);
+
+/* SBFD related helpers (pathd.c). */
+void srv6_refresh_policy_state(struct srte_policy *policy);
+void srv6_choose_best_cpath_group(struct srte_policy *policy);
+void cpath_status_refresh(struct srte_candidate *candidate,
+			  enum detection_status sta);
+const char *cpath_status_str(enum detection_status status);
+struct srte_candidate_bfd_group *
+srte_candidate_bfd_group_find(const char *bfd_name);
+struct srte_candidate_bfd_group *
+srte_candidate_bfd_group_add(const char *bfd_name,
+			     struct srte_candidate *candidate);
+void srte_candidate_bfd_group_add_with_status(const char *bfd_name,
+					      enum detection_status status,
+					      uint32_t my_discriminator);
+void srte_candidate_bfd_group_del(const char *bfd_name,
+				  struct srte_candidate *candidate);
+
+/* path_sbfd.c */
+void path_delete_sbfd_config(struct srte_policy *policy);
 
 /* path_cli.c */
 void path_cli_init(void);

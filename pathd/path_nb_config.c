@@ -11,6 +11,7 @@
 
 #include "pathd/path_zebra.h"
 #include "pathd/path_nb.h"
+#include "pathd/path_sbfd.h"
 
 static void
 srte_segment_list_mark_policies_modified(struct srte_segment_list *segment_list)
@@ -610,6 +611,10 @@ int pathd_srte_policy_candidate_path_create(struct nb_cb_create_args *args)
 
 	nb_running_set_entry(args->dnode, candidate);
 	SET_FLAG(candidate->flags, F_CANDIDATE_NEW);
+
+	if (candidate->policy->bfd_config)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_NEW;
+
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
@@ -624,6 +629,10 @@ int pathd_srte_policy_candidate_path_destroy(struct nb_cb_destroy_args *args)
 
 	candidate = nb_running_unset_entry(args->dnode);
 	SET_FLAG(candidate->flags, F_CANDIDATE_DELETED);
+
+	if (candidate->policy->bfd_config)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_DELETED;
+
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
@@ -893,6 +902,13 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 	segment_list_name = yang_dnode_get_string(args->dnode, NULL);
 
 	if (candidate->segment_list) {
+		if (candidate->policy->bfd_config) {
+			sr_config_sbfd_remove(candidate->segment_list,
+					      candidate->policy);
+			candidate->detect_status = SRTE_DETECT_NONE;
+			candidate->status_change_time = time(NULL);
+		}
+
 		refcounter_decrease(candidate->segment_list);
 		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	}
@@ -904,6 +920,11 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 	refcounter_increase(candidate->segment_list);
 	SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
+
+	/* sbfd enabled */
+	if (candidate->policy->bfd_config)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
 
 	return NB_OK;
@@ -920,6 +941,9 @@ int pathd_srte_policy_candidate_path_segment_list_name_destroy(
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
 
 	if (candidate->segment_list) {
+		if (candidate->policy->bfd_config)
+			sr_config_sbfd_remove(candidate->segment_list,
+					      candidate->policy);
 		refcounter_decrease(candidate->segment_list);
 		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	}
@@ -976,12 +1000,37 @@ int pathd_srte_policy_candidate_path_bfd_name_modify(
 		return NB_OK;
 
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (candidate->policy && candidate->policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "can't bind cpath to bfd_name, policy sbfd already enabled");
+		return NB_ERR;
+	}
+
+	/* already bound to a bfd session, del and rebind */
+	if (candidate->bfd_name[0]) {
+		srte_candidate_bfd_group_del(candidate->bfd_name, candidate);
+		candidate->bfd_name[0] = 0;
+	}
+
 	strlcpy(candidate->bfd_name,
 		yang_dnode_get_string(args->dnode, NULL),
 		sizeof(candidate->bfd_name));
 
+	if (srte_candidate_bfd_group_add(candidate->bfd_name, candidate) ==
+	    NULL) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "can't add sbfd group:%s for candidate!",
+			  candidate->bfd_name);
+		return NB_ERR;
+	}
+
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);
+
+	/* Subscribe to state updates of the named session. */
+	bfd_name_register(candidate->bfd_name, VRF_DEFAULT);
+
 	return NB_OK;
 }
 
@@ -994,7 +1043,12 @@ int pathd_srte_policy_candidate_path_bfd_name_destroy(
 		return NB_OK;
 
 	candidate = nb_running_get_entry(args->dnode, NULL, true);
-	candidate->bfd_name[0] = '\0';
+	if (candidate->bfd_name[0]) {
+		srte_candidate_bfd_group_del(candidate->bfd_name, candidate);
+		candidate->bfd_name[0] = '\0';
+		candidate->detect_status = SRTE_DETECT_NONE;
+		candidate->status_change_time = time(NULL);
+	}
 
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
 	SET_FLAG(candidate->policy->flags, F_POLICY_MODIFIED);

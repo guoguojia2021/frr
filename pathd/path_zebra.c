@@ -22,6 +22,7 @@
 
 #include "pathd/pathd.h"
 #include "pathd/path_ted.h"
+#include "pathd/path_sbfd.h"
 #include "pathd/path_zebra.h"
 #include "lib/command.h"
 #include "lib/link_state.h"
@@ -49,6 +50,9 @@ struct in_addr g_router_id_v4;
 struct in6_addr g_router_id_v6;
 pthread_mutex_t g_router_id_v4_mtx = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t g_router_id_v6_mtx = PTHREAD_MUTEX_INITIALIZER;
+
+/* SRv6 encapsulation source address learnt from zebra. */
+struct ipaddr encap_source_address;
 
 static struct hash *srv6_locators_hash;
 
@@ -156,6 +160,17 @@ bool get_ipv6_router_id(struct in6_addr *router_id)
 	return retval;
 }
 
+static void pathd_zebra_send_srv6_encap_source_get(struct zclient *zc)
+{
+	struct stream *msg = zc->obuf;
+
+	stream_reset(msg);
+	zclient_create_header(msg, ZEBRA_SRV6_ENCAP_SOURCE_GET, VRF_DEFAULT);
+	stream_putw_at(msg, 0, stream_get_endp(msg));
+	/* Send requests. */
+	zclient_send_message(zc);
+}
+
 static void path_zebra_connected(struct zclient *zclient)
 {
 	struct srte_policy *policy;
@@ -163,6 +178,9 @@ static void path_zebra_connected(struct zclient *zclient)
 	zclient_send_reg_requests(zclient, VRF_DEFAULT);
 	zclient_send_router_id_update(zclient, ZEBRA_ROUTER_ID_ADD, AFI_IP6,
 				      VRF_DEFAULT);
+
+	/* Ask zebra for the current SRv6 encap source address. */
+	pathd_zebra_send_srv6_encap_source_get(zclient);
 
 	/* Request locators for all policies that have a binding_locator */
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
@@ -654,12 +672,43 @@ static int path_zebra_process_srv6_locator_delete(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+static int path_zebra_srv6_encap_source_handle(ZAPI_CALLBACK_ARGS)
+{
+	struct stream *msg = zclient->ibuf;
+	struct zapi_srv6_encap_source_info info = {};
+
+	if (zclient_srv6_encap_source_info_decode(msg, &info) == -1)
+		return -1;
+
+	switch (cmd) {
+	case ZEBRA_SRV6_ENCAP_SOURCE_ADD:
+		encap_source_address.ipa_type = IPADDR_V6;
+		encap_source_address.ipaddr_v6 = info.src;
+		break;
+	case ZEBRA_SRV6_ENCAP_SOURCE_DEL:
+		encap_source_address.ipa_type = IPADDR_NONE;
+		memset(&encap_source_address.ipaddr_v6, 0,
+		       sizeof(encap_source_address.ipaddr_v6));
+		break;
+	default:
+		zlog_warn("%s invalid message type %u", __func__, cmd);
+		return -1;
+	}
+
+	/* Reinstall sbfd sessions with the new outer source address. */
+	sbfd_sip_update_by_srv6_config();
+	srte_apply_changes();
+	return 0;
+}
+
 static zclient_handler *const path_handlers[] = {
 	[ZEBRA_SR_POLICY_NOTIFY_STATUS] = path_zebra_sr_policy_notify_status,
 	[ZEBRA_ROUTER_ID_UPDATE] = path_zebra_router_id_update,
 	[ZEBRA_OPAQUE_MESSAGE] = path_zebra_opaque_msg_handler,
 	[ZEBRA_SRV6_LOCATOR_ADD] = path_zebra_process_srv6_locator_add,
 	[ZEBRA_SRV6_LOCATOR_DELETE] = path_zebra_process_srv6_locator_delete,
+	[ZEBRA_SRV6_ENCAP_SOURCE_ADD] = path_zebra_srv6_encap_source_handle,
+	[ZEBRA_SRV6_ENCAP_SOURCE_DEL] = path_zebra_srv6_encap_source_handle,
 };
 
 /**

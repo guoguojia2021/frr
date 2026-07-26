@@ -110,6 +110,19 @@ int pathd_srte_policy_candidate_path_weight_modify(
 int pathd_srte_policy_candidate_path_weight_destroy(
 	struct nb_cb_destroy_args *args);
 
+/* SBFD northbound callbacks (path_sbfd.c). */
+int pathd_srte_policy_sbfd_create(struct nb_cb_create_args *args);
+int pathd_srte_policy_sbfd_destroy(struct nb_cb_destroy_args *args);
+int pathd_srte_policy_sbfd_source_address_modify(
+	struct nb_cb_modify_args *args);
+int pathd_srte_policy_sbfd_remote_discr_modify(struct nb_cb_modify_args *args);
+int pathd_srte_policy_sbfd_detect_multiplier_modify(
+	struct nb_cb_modify_args *args);
+int pathd_srte_policy_sbfd_mri_modify(struct nb_cb_modify_args *args);
+int pathd_srte_policy_sbfd_mti_modify(struct nb_cb_modify_args *args);
+void cli_show_srte_policy_sbfd(struct vty *vty, const struct lyd_node *dnode,
+			       bool show_defaults);
+
 void pathd_create_one_hidden_candidate(struct srte_policy *policy);
 
 /* Optional 'apply_finish' callbacks. */

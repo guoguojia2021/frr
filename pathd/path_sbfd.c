@@ -1,0 +1,933 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Copyright (C) 2020  NetDEF, Inc.
+ *
+ * Seamless BFD integration for SRv6-TE policies.
+ */
+
+#include <zebra.h>
+
+#include "memory.h"
+#include "log.h"
+#include "lib_errors.h"
+#include "network.h"
+#include "command.h"
+#include <debug.h>
+#include "lib/bfd.h"
+#include "lib/northbound_cli.h"
+
+#include "pathd/pathd.h"
+#include "pathd/path_zebra.h"
+#include "pathd/path_debug.h"
+#include "pathd/path_nb.h"
+#include "pathd/path_sbfd.h"
+#include "pathd/path_db.h"
+
+#include "pathd/path_sbfd_clippy.c"
+
+DEFINE_MTYPE_STATIC(PATHD, PATH_SEGMENT_LIST_SBFD_CONFIG,
+		    "Segment List SBFD configuration data");
+DEFINE_MTYPE_STATIC(PATHD, PATH_SRPOLICY_SBFD_CONFIG,
+		    "SR-Policy SBFD configuration data");
+DEFINE_MTYPE_STATIC(PATHD, PATH_SRPOLICY_SBFD_EVENT,
+		    "SR-Policy SBFD event msg");
+
+static void sbfd_refresh_policy_state(struct srte_sbfd_event *sbfd_event,
+				      enum detection_status status)
+{
+	struct srte_candidate_group *cpath_group, *safe_cg;
+	struct srte_candidate *candidate, *safe_cpath;
+	struct srte_policy *policy;
+	uint32_t cpath_up_count = 0;
+	uint32_t policy_up_count = 0;
+	char endpoint[ENDPOINT_STR_LENGTH];
+
+	policy = sbfd_event->policy;
+	prefix2str(&policy->endpoint, endpoint, sizeof(endpoint));
+
+	RB_FOREACH_SAFE (cpath_group, srte_candidate_group_head,
+			 &policy->candidate_groups, safe_cg) {
+		if (CHECK_FLAG(cpath_group->flags, F_CPATH_GROUP_HIDDEN)) {
+			cpath_group->up_cpath_num = 1;
+			cpath_group->status = SRTE_DETECT_UP;
+			continue;
+		}
+		cpath_up_count = 0;
+		RB_FOREACH_SAFE (candidate, srte_candidate_pref_head,
+				 &cpath_group->candidate_paths, safe_cpath) {
+			if (!candidate->segment_list)
+				continue;
+			if (candidate->segment_list == sbfd_event->segl) {
+				PATH_SBFD_DEBUG(
+					"SR-TE(%s, %u): sbfd update cpath:%s, status:%s->%s, pref:%u, has_bfd:%u",
+					endpoint, policy->color,
+					candidate->name,
+					cpath_status_str(
+						candidate->detect_status),
+					cpath_status_str(status),
+					candidate->preference,
+					policy->bfd_config != NULL);
+				cpath_status_refresh(candidate, status);
+				candidate->my_discriminator =
+					sbfd_event->my_discriminator;
+				SET_FLAG(candidate->group->flags,
+					 F_CPATH_GROUP_STATE_CHANGE);
+			}
+
+			if (candidate->detect_status != SRTE_DETECT_DOWN)
+				cpath_up_count++;
+		}
+		if (cpath_up_count > 0) {
+			cpath_group->status = SRTE_DETECT_UP;
+			cpath_group->up_cpath_num = cpath_up_count;
+			policy_up_count++;
+		} else {
+			cpath_group->status = SRTE_DETECT_DOWN;
+			cpath_group->up_cpath_num = 0;
+		}
+	}
+
+	if (policy_up_count > 0) {
+		policy->status = SRTE_POLICY_STATUS_UP;
+		policy->up_cpath_group_num = policy_up_count;
+	} else {
+		policy->status = SRTE_POLICY_STATUS_DOWN;
+		policy->up_cpath_group_num = 0;
+	}
+}
+
+static void sbfd_refresh_policy_group_state(struct srte_candidate_group *group)
+{
+	struct srte_candidate *candidate, *safe_cpath;
+	uint32_t cpath_up_count = 0;
+
+	RB_FOREACH_SAFE (candidate, srte_candidate_pref_head,
+			 &group->candidate_paths, safe_cpath) {
+		if (!candidate->segment_list)
+			continue;
+
+		if (candidate->detect_status != SRTE_DETECT_DOWN)
+			cpath_up_count++;
+	}
+
+	if (cpath_up_count > 0) {
+		group->status = SRTE_DETECT_UP;
+		group->up_cpath_num = cpath_up_count;
+	} else {
+		group->status = SRTE_DETECT_DOWN;
+		group->up_cpath_num = 0;
+	}
+}
+
+static int segment_list_up_handle(struct srte_sbfd_event *sbfd_event)
+{
+	/* sidlist down -> up */
+	enum srte_policy_status new_status;
+
+	sbfd_refresh_policy_state(sbfd_event, SRTE_DETECT_UP);
+	new_status = sbfd_event->policy->status;
+
+	if (new_status == SRTE_POLICY_STATUS_UP) {
+		/* policy update */
+		srv6_choose_best_cpath_group(sbfd_event->policy);
+		return 0;
+	}
+
+	zlog_info("segment_list_up_handle seglist:%s status update, policy status:%d ignored",
+		  sbfd_event->segl->name, new_status);
+
+	return 0;
+}
+
+static int segment_list_down_handle(struct srte_sbfd_event *sbfd_event)
+{
+	/* sidlist up -> down */
+	enum srte_policy_status old_status;
+	enum srte_policy_status new_status;
+
+	old_status = sbfd_event->policy->status;
+	sbfd_refresh_policy_state(sbfd_event, SRTE_DETECT_DOWN);
+	new_status = sbfd_event->policy->status;
+
+	if (old_status != SRTE_POLICY_STATUS_DOWN &&
+	    new_status == SRTE_POLICY_STATUS_DOWN) {
+		/* policy up -> down */
+		srv6_choose_best_cpath_group(sbfd_event->policy);
+		return 0;
+	}
+
+	if (new_status == SRTE_POLICY_STATUS_UP) {
+		/* policy update */
+		srv6_choose_best_cpath_group(sbfd_event->policy);
+		return 0;
+	}
+
+	PATH_SBFD_DEBUG(
+		"segment_list_down_handle seglist:%s status update, policy status:%d->%d ignored",
+		sbfd_event->segl->name, old_status, new_status);
+
+	return 0;
+}
+
+static int sbfd_status_event_action(struct srte_sbfd_event *sbfd_event,
+				    enum bfd_session_state state)
+{
+	switch (state) {
+	case BSS_ADMIN_DOWN:
+	case BSS_DOWN:
+		segment_list_down_handle(sbfd_event);
+		break;
+	case BSS_UP:
+		segment_list_up_handle(sbfd_event);
+		break;
+	case BSS_UNKNOWN:
+	default:
+		zlog_warn("receive unexpected sbfd state");
+		break;
+	}
+
+	return 0;
+}
+
+static void sbfd_status_event(struct event *thread)
+{
+	enum bfd_session_state state;
+	struct srte_sbfd_event *sbfd_event;
+
+	sbfd_event = EVENT_ARG(thread);
+	state = EVENT_VAL(thread);
+
+	sbfd_status_event_action(sbfd_event, state);
+
+	XFREE(MTYPE_PATH_SRPOLICY_SBFD_EVENT, sbfd_event);
+}
+
+void sbfd_seglist_status_update(struct bfd_session_params *bsp,
+				const struct bfd_session_status *bss,
+				void *arg)
+{
+	struct srte_segment_list *segl = arg;
+	struct srte_policy *policy = NULL;
+	struct srte_sbfd_event *sbfd_event;
+	struct prefix endpoint = {};
+
+	PATH_SBFD_DEBUG("%s: vrf %s(%u) bfd state %s -> %s", __func__,
+			bfd_sess_vrf(bsp), bfd_sess_vrf_id(bsp),
+			bfd_get_status_str(bss->previous_state),
+			bfd_get_status_str(bss->state));
+
+	endpoint.family = AF_INET6;
+	endpoint.prefixlen = IPV6_MAX_BITLEN;
+	if (IPV6_ADDR_SAME(sbfd_sess_get_srpolicy_endpoint(bsp), &in6addr_any))
+		endpoint.prefixlen = 0;
+
+	endpoint.u.prefix6 = *sbfd_sess_get_srpolicy_endpoint(bsp);
+	policy = srte_policy_find(sbfd_sess_get_srpolicy_color(bsp), &endpoint);
+	if (!policy) {
+		zlog_err("sbfd can't find the policy.");
+		return;
+	}
+
+	sbfd_event = XCALLOC(MTYPE_PATH_SRPOLICY_SBFD_EVENT,
+			     sizeof(struct srte_sbfd_event));
+	sbfd_event->segl = segl;
+	sbfd_event->policy = policy;
+	sbfd_event->my_discriminator = sbfd_sess_my_discr(bsp);
+
+	if (bss->state == BSS_DOWN && bss->previous_state != BSS_DOWN) {
+		PATH_SBFD_DEBUG("%s: sidlist %s SBFD DOWN", __func__,
+				segl->name);
+		event_add_event(master, sbfd_status_event, sbfd_event,
+				BSS_DOWN, NULL);
+	} else if (bss->state == BSS_UP && bss->previous_state != BSS_UP) {
+		PATH_SBFD_DEBUG("%s: sidlist %s SBFD UP", __func__,
+				segl->name);
+		event_add_event(master, sbfd_status_event, sbfd_event, BSS_UP,
+				NULL);
+	} else {
+		XFREE(MTYPE_PATH_SRPOLICY_SBFD_EVENT, sbfd_event);
+	}
+}
+
+void sr_config_sbfd_apply(struct srte_segment_list *segl,
+			  struct srte_policy *policy)
+{
+	struct srte_segment_entry *s_entry;
+	uint32_t seg_num = 0;
+	struct in6_addr seglist[16];
+	struct srte_sbfd_session *sbs;
+
+	/* Create new session and assign callback. */
+	sbs = srte_sbfd_session_add(segl, policy);
+
+	bfd_sess_set_timers(sbs->session,
+			    policy->bfd_config->detection_multiplier,
+			    policy->bfd_config->min_rx,
+			    policy->bfd_config->min_tx);
+	bfd_sess_set_cbit(sbs->session, policy->bfd_config->cbit);
+	bfd_sess_set_profile(sbs->session, policy->bfd_config->profile);
+
+	bfd_sess_set_remote_discr(sbs->session,
+				  policy->bfd_config->remote_disc);
+
+	/* Set policy info. */
+	sbfd_sess_set_srpolicy_info(sbs->session, policy->color,
+				    &policy->endpoint.u.prefix6);
+
+	/* Collect all segments of the sidlist. */
+	RB_FOREACH (s_entry, srte_segment_entry_head, &segl->segments) {
+		if (seg_num >= array_size(seglist))
+			break;
+		memcpy(&seglist[seg_num], &s_entry->srv6_sid_value.ipaddr_v6,
+		       sizeof(struct in6_addr));
+		seg_num++;
+	}
+
+	/* Set sidlist info. */
+	sbfd_sess_set_segments(sbs->session, segl->name, seg_num, seglist);
+
+	/* Set sbfd echo flag. */
+	sbfd_sess_set_sbfd_echo(sbs->session, policy->bfd_config->is_echo);
+
+	if (policy->bfd_config->is_echo) {
+		if (IS_IPADDR_V6(&policy->bfd_config->update_source))
+			bfd_sess_set_ipv6_addrs(
+				sbs->session,
+				&policy->bfd_config->update_source.ipaddr_v6,
+				&policy->bfd_config->update_source.ipaddr_v6);
+		else
+			bfd_sess_set_ipv4_addrs(
+				sbs->session,
+				&policy->bfd_config->update_source.ipaddr_v4,
+				&policy->bfd_config->update_source.ipaddr_v4);
+	} else {
+		/* SBFD initiator only supports IPv6. */
+		bfd_sess_set_ipv6_addrs(
+			sbs->session,
+			&policy->bfd_config->update_source.ipaddr_v6,
+			&policy->endpoint.u.prefix6);
+	}
+
+	if (IS_IPADDR_V6(&encap_source_address))
+		sbfd_sess_set_outer_src(sbs->session,
+					&encap_source_address.ipaddr_v6);
+
+	sbfd_sess_install(sbs->session);
+}
+
+void sr_config_sbfd_remove(struct srte_segment_list *segl,
+			   struct srte_policy *policy)
+{
+	struct srte_sbfd_session *sbs;
+
+	sbs = srte_sbfd_session_find(segl, policy->color, &policy->endpoint);
+	if (sbs == NULL) {
+		zlog_err("%s: [sbfd] seglist:%s has no sbfd config!", __func__,
+			 segl->name);
+		return;
+	}
+
+	sbfd_sess_uninstall(sbs->session);
+
+	srte_sbfd_session_del(sbs);
+}
+
+/**
+ * Reset SBFD configuration data structure to its defaults settings.
+ */
+static void sbfd_for_policy_reset(struct srte_policy *policy)
+{
+	/* Set defaults. */
+	policy->bfd_config->detection_multiplier = BFD_DEF_DETECT_MULT;
+	policy->bfd_config->min_rx = BFD_DEF_MIN_RX;
+	policy->bfd_config->min_tx = BFD_DEF_MIN_TX;
+	policy->bfd_config->cbit = false;
+	policy->bfd_config->profile[0] = 0;
+	policy->bfd_config->update_if[0] = 0;
+	memset(&policy->bfd_config->update_source, 0, sizeof(struct ipaddr));
+}
+
+void path_delete_sbfd_config(struct srte_policy *policy)
+{
+	if (policy->bfd_config)
+		XFREE(MTYPE_PATH_SRPOLICY_SBFD_CONFIG, policy->bfd_config);
+}
+
+static void sr_config_sbfd_create(struct srte_policy *policy, bool is_echo)
+{
+	/* Already configured, skip it. */
+	if (policy->bfd_config) {
+		policy->bfd_config->is_echo = is_echo;
+		return;
+	}
+
+	/* Allocate memory for configuration overrides. */
+	policy->bfd_config = XCALLOC(MTYPE_PATH_SRPOLICY_SBFD_CONFIG,
+				     sizeof(*policy->bfd_config));
+
+	sbfd_for_policy_reset(policy);
+	policy->bfd_config->is_echo = is_echo;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd
+ */
+int pathd_srte_policy_sbfd_create(struct nb_cb_create_args *args)
+{
+	struct srte_policy *policy;
+	enum srte_sbfd_type type;
+	bool is_echo;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+	type = yang_dnode_get_enum(args->dnode, "type");
+	is_echo = (type == SRTE_SBFD_ECHO) ? true : false;
+
+	sr_config_sbfd_create(policy, is_echo);
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_NEW;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+int pathd_srte_policy_sbfd_destroy(struct nb_cb_destroy_args *args)
+{
+	struct srte_policy *policy;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_DELETED;
+
+	path_delete_sbfd_config(policy);
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+	return NB_OK;
+}
+
+/**
+ * Add a srte_sbfd_session into a segment list.
+ *
+ * @param segment_list The segment_list to be add entry target
+ * @param policy config in the policy
+ */
+struct srte_sbfd_session *
+srte_sbfd_session_add(struct srte_segment_list *segment_list,
+		      struct srte_policy *policy)
+{
+	struct srte_sbfd_session *sbs;
+
+	/* First check whether it already exists. */
+	sbs = srte_sbfd_session_find(segment_list, policy->color,
+				     &policy->endpoint);
+	if (sbs)
+		return sbs;
+
+	sbs = XCALLOC(MTYPE_PATH_SEGMENT_LIST_SBFD_CONFIG, sizeof(*sbs));
+	sbs->policy_color = policy->color;
+	prefix_copy(&sbs->policy_endpoint, &policy->endpoint);
+	sbs->segment_list = segment_list;
+	sbs->session = bfd_sess_new(sbfd_seglist_status_update, segment_list);
+
+	RB_INSERT(srte_sbfd_session_head, &segment_list->sbfd_sessions, sbs);
+
+	return sbs;
+}
+
+/**
+ * Deletes a srte_sbfd_session from a segment list.
+ *
+ * @param sbs The srte_sbfd_session to be removed
+ */
+void srte_sbfd_session_del(struct srte_sbfd_session *sbs)
+{
+	RB_REMOVE(srte_sbfd_session_head, &sbs->segment_list->sbfd_sessions,
+		  sbs);
+	sbfd_sess_free(&sbs->session);
+	XFREE(MTYPE_PATH_SEGMENT_LIST_SBFD_CONFIG, sbs);
+}
+
+/**
+ * Searches for an sbfd session of a given segment list.
+ *
+ * @param segment_list The segment list to search for the entry
+ * @param color The color of the policy to look for
+ * @param endpoint The endpoint of the policy to look for
+ * @return The sbfd session if found, NULL otherwise.
+ */
+struct srte_sbfd_session *
+srte_sbfd_session_find(struct srte_segment_list *segment_list, uint32_t color,
+		       struct prefix *endpoint)
+{
+	struct srte_sbfd_session search;
+
+	search.policy_color = color;
+	prefix_copy(&search.policy_endpoint, endpoint);
+
+	return RB_FIND(srte_sbfd_session_head, &segment_list->sbfd_sessions,
+		       &search);
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd/source-address
+ */
+int pathd_srte_policy_sbfd_source_address_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	struct ipaddr source;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	yang_dnode_get_ip(&source, args->dnode, NULL);
+
+	memcpy(&policy->bfd_config->update_source, &source,
+	       sizeof(struct ipaddr));
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd/remote-discr
+ */
+int pathd_srte_policy_sbfd_remote_discr_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	uint32_t discr;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	discr = yang_dnode_get_uint32(args->dnode, NULL);
+
+	policy->bfd_config->remote_disc = discr;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd/detect-multiplier
+ */
+int pathd_srte_policy_sbfd_detect_multiplier_modify(
+	struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	uint8_t detect_multiplier;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	detect_multiplier = yang_dnode_get_uint8(args->dnode, NULL);
+	policy->bfd_config->detection_multiplier = detect_multiplier;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd/required-min-receive-interval
+ */
+int pathd_srte_policy_sbfd_mri_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	uint32_t min_rx;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	min_rx = yang_dnode_get_uint32(args->dnode, NULL);
+	policy->bfd_config->min_rx = min_rx;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd/desired-min-transmit-interval
+ */
+int pathd_srte_policy_sbfd_mti_modify(struct nb_cb_modify_args *args)
+{
+	struct srte_policy *policy;
+	uint32_t min_tx;
+	struct srte_candidate *candidate;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	policy = nb_running_get_entry(args->dnode, NULL, true);
+
+	if (!policy || !policy->bfd_config) {
+		flog_warn(EC_LIB_NB_CB_CONFIG_APPLY,
+			  "The SR Policy has not sbfd config!");
+		return NB_ERR_RESOURCE;
+	}
+
+	min_tx = yang_dnode_get_uint32(args->dnode, NULL);
+	policy->bfd_config->min_tx = min_tx;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths)
+		candidate->policy_bfd_ops = CANDIDATE_SBFD_MODIFIED;
+
+	SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+
+	return NB_OK;
+}
+
+void cli_show_srte_policy_sbfd(struct vty *vty, const struct lyd_node *dnode,
+			       bool show_defaults)
+{
+	enum srte_sbfd_type type;
+
+	type = yang_dnode_get_enum(dnode, "type");
+
+	if (type == SRTE_SBFD_ECHO)
+		vty_out(vty, "   sbfd echo source-address %s %d %d %d\n",
+			yang_dnode_get_string(dnode, "source-address"),
+			yang_dnode_get_uint8(dnode, "detect-multiplier"),
+			yang_dnode_get_uint32(dnode,
+					      "required-min-receive-interval"),
+			yang_dnode_get_uint32(
+				dnode, "desired-min-transmit-interval"));
+	else
+		vty_out(vty,
+			"   sbfd enable remote %d source-address %s %d %d %d\n",
+			yang_dnode_get_uint32(dnode, "remote-discr"),
+			yang_dnode_get_string(dnode, "source-address"),
+			yang_dnode_get_uint8(dnode, "detect-multiplier"),
+			yang_dnode_get_uint32(dnode,
+					      "required-min-receive-interval"),
+			yang_dnode_get_uint32(
+				dnode, "desired-min-transmit-interval"));
+}
+
+bool is_exist_seglist_in_policy_exclude_cpath(struct srte_policy *policy,
+					      struct srte_segment_list *seglist,
+					      struct srte_candidate *ex_cpath)
+{
+	struct srte_candidate *candidate;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths) {
+		if (candidate == ex_cpath)
+			continue;
+
+		if (candidate->segment_list == seglist)
+			return true;
+	}
+	return false;
+}
+
+bool is_exist_seglist_in_policy(struct srte_policy *policy,
+				struct srte_segment_list *seglist)
+{
+	struct srte_candidate *candidate;
+
+	RB_FOREACH (candidate, srte_candidate_head, &policy->candidate_paths) {
+		if (candidate->segment_list == seglist)
+			return true;
+	}
+	return false;
+}
+
+void sbfd_sip_update_by_srv6_config(void)
+{
+	struct srte_policy *policy;
+	struct srte_candidate *candidate;
+
+	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
+		if (policy->bfd_config) {
+			RB_FOREACH (candidate, srte_candidate_head,
+				    &policy->candidate_paths)
+				candidate->policy_bfd_ops =
+					CANDIDATE_SBFD_DELADD;
+			SET_FLAG(policy->flags, F_POLICY_MODIFIED);
+		}
+	}
+}
+
+/*
+ * Compatibility no-op: parse the config-write long form so that saved
+ * configurations reload. Timers are handled by the sbfd echo command and
+ * yang defaults.
+ */
+DEFPY(seamless_bfd_init_param,
+      seamless_bfd_init_param_cmd,
+      "sbfd enable remote (0-4294967295)$discr source-address X:X::X:X$srcip (2-255)$detection_multiplier (50-60000)$min_rx (50-60000)$min_tx",
+      "seamless BFD\n"
+      "enable\n"
+      "remote sbfd reflector\n"
+      "remote discriminator\n"
+      "binding source ip address\n"
+      IPV6_STR
+      "Detect Multiplier\n"
+      "Required min receive interval\n"
+      "Desired min transmit interval\n")
+{
+	int ret;
+
+	/* del sbfd echo first */
+	nb_cli_enqueue_change(vty, "./sbfd[type='echo']", NB_OP_DESTROY, NULL);
+	ret = nb_cli_apply_changes(vty, NULL);
+	if (ret != NB_OK) {
+		vty_out(vty, "Delete Sbfd echo config failed.\n");
+		return ret;
+	}
+
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']", NB_OP_CREATE,
+			      NULL);
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']/remote-discr",
+			      NB_OP_MODIFY, discr_str);
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']/source-address",
+			      NB_OP_MODIFY, srcip_str);
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']/detect-multiplier",
+			      NB_OP_MODIFY, detection_multiplier_str);
+	nb_cli_enqueue_change(
+		vty, "./sbfd[type='initiator']/required-min-receive-interval",
+		NB_OP_MODIFY, min_rx_str);
+	nb_cli_enqueue_change(
+		vty, "./sbfd[type='initiator']/desired-min-transmit-interval",
+		NB_OP_MODIFY, min_tx_str);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd
+ */
+DEFPY(seamless_bfd_init_enable,
+      seamless_bfd_init_enable_cmd,
+      "sbfd enable remote (0-4294967295)$discr source-address X:X::X:X$srcip",
+      "seamless BFD\n"
+      "enable\n"
+      "remote sbfd reflector\n"
+      "remote discriminator\n"
+      "binding source ip address\n"
+      IPV6_STR)
+{
+	int ret;
+
+	/* del sbfd echo first */
+	nb_cli_enqueue_change(vty, "./sbfd[type='echo']", NB_OP_DESTROY, NULL);
+	ret = nb_cli_apply_changes(vty, NULL);
+	if (ret != NB_OK) {
+		vty_out(vty, "Delete Sbfd echo config failed.\n");
+		return ret;
+	}
+
+	/* then config sbfd initiator */
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']", NB_OP_CREATE,
+			      NULL);
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']/remote-discr",
+			      NB_OP_MODIFY, discr_str);
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']/source-address",
+			      NB_OP_MODIFY, srcip_str);
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+/*
+ * XPath: /frr-pathd:pathd/srte/policy/sbfd
+ */
+DEFPY(seamless_bfd_echo,
+      seamless_bfd_echo_cmd,
+      "sbfd echo source-address <A.B.C.D|X:X::X:X>$srcip [(2-255)$detection_multiplier (50-60000)$min_rx (50-60000)$min_tx]",
+      "seamless BFD\n"
+      "echo mode\n"
+      "binding source ip address\n"
+      IP_STR
+      IPV6_STR
+      "Detect Multiplier\n"
+      "Required min receive interval\n"
+      "Desired min transmit interval\n")
+{
+	int ret;
+
+	/* del sbfd initiator first */
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']", NB_OP_DESTROY,
+			      NULL);
+	ret = nb_cli_apply_changes(vty, NULL);
+	if (ret != NB_OK) {
+		vty_out(vty, "Delete Sbfd initiator config failed.\n");
+		return ret;
+	}
+
+	/* then config sbfd echo */
+	nb_cli_enqueue_change(vty, "./sbfd[type='echo']", NB_OP_CREATE, NULL);
+	nb_cli_enqueue_change(vty, "./sbfd[type='echo']/source-address",
+			      NB_OP_MODIFY, srcip_str);
+
+	if (detection_multiplier_str != NULL) {
+		nb_cli_enqueue_change(vty,
+				      "./sbfd[type='echo']/detect-multiplier",
+				      NB_OP_MODIFY, detection_multiplier_str);
+		nb_cli_enqueue_change(
+			vty,
+			"./sbfd[type='echo']/required-min-receive-interval",
+			NB_OP_MODIFY, min_rx_str);
+		nb_cli_enqueue_change(
+			vty,
+			"./sbfd[type='echo']/desired-min-transmit-interval",
+			NB_OP_MODIFY, min_tx_str);
+	}
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+DEFPY(no_seamless_bfd,
+      no_seamless_bfd_cmd,
+      "no sbfd",
+      NO_STR
+      "seamless BFD\n")
+{
+	int ret;
+
+	nb_cli_enqueue_change(vty, "./sbfd[type='initiator']", NB_OP_DESTROY,
+			      NULL);
+	ret = nb_cli_apply_changes(vty, NULL);
+	if (ret != NB_OK) {
+		vty_out(vty, "Delete Sbfd initiator config failed.\n");
+		return ret;
+	}
+	nb_cli_enqueue_change(vty, "./sbfd[type='echo']", NB_OP_DESTROY, NULL);
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+DEFPY(debug_path_sbfd, debug_path_sbfd_cmd, "[no] debug pathd sbfd",
+      NO_STR DEBUG_STR
+      "path debugging\n"
+      "sbfd debugging\n")
+{
+	uint32_t mode = DEBUG_NODE2MODE(vty->node);
+
+	DEBUG_MODE_SET(&path_sbfd_debug, mode, !no);
+	return CMD_SUCCESS;
+}
+
+static int policy_sbfd_state_change(const char *bfd_name, int state,
+				    uint32_t my_discr)
+{
+	struct srte_candidate *candidate;
+	enum detection_status new_status =
+		(state == BFD_STATUS_UP ? SRTE_DETECT_UP : SRTE_DETECT_DOWN);
+	struct srte_candidate_bfd_group *group = NULL;
+
+	zlog_warn("bfd:%s(%u) update state to:%s", bfd_name, my_discr,
+		  bfd_get_status_str(state));
+	group = srte_candidate_bfd_group_find(bfd_name);
+	if (!group) {
+		srte_candidate_bfd_group_add_with_status(bfd_name, new_status,
+							 my_discr);
+		return 0;
+	}
+
+	group->status = new_status;
+	group->my_discriminator = my_discr;
+
+	RB_FOREACH (candidate, srte_candidate_bfd_head,
+		    &group->candidate_paths) {
+		candidate->my_discriminator = my_discr;
+		if (candidate->detect_status == new_status)
+			continue;
+
+		PATH_SBFD_DEBUG("cpath:%s state update:%d -> %d",
+				candidate->name, candidate->detect_status,
+				new_status);
+
+		cpath_status_refresh(candidate, new_status);
+		/* mark cpath group as changed */
+		SET_FLAG(candidate->group->flags, F_CPATH_GROUP_STATE_CHANGE);
+
+		sbfd_refresh_policy_group_state(candidate->group);
+		/*
+		 * Simply assume that different cpaths bind to different
+		 * bfd_names, so a policy can bind to a bfd_name only once and
+		 * we can directly update the policy best cpath here.
+		 */
+		srv6_choose_best_cpath_group(candidate->policy);
+	}
+
+	return 0;
+}
+
+void sr_sbfd_init(void)
+{
+	/* Initialize PATHD client functions */
+	bfd_protocol_integration_init(zclient, master);
+	hook_register(sbfd_state_change, policy_sbfd_state_change);
+
+	/* sbfd commands */
+	install_element(SR_POLICY_NODE, &seamless_bfd_init_enable_cmd);
+	install_element(SR_POLICY_NODE, &seamless_bfd_init_param_cmd);
+	install_element(SR_POLICY_NODE, &seamless_bfd_echo_cmd);
+	install_element(SR_POLICY_NODE, &no_seamless_bfd_cmd);
+	install_element(ENABLE_NODE, &debug_path_sbfd_cmd);
+	install_element(CONFIG_NODE, &debug_path_sbfd_cmd);
+}
