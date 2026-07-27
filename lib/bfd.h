@@ -15,8 +15,8 @@
 extern "C" {
 #endif
 
-#define BFD_DEF_MIN_RX 300
-#define BFD_DEF_MIN_TX 300
+#define BFD_DEF_MIN_RX 1000
+#define BFD_DEF_MIN_TX 1000
 #define BFD_DEF_DETECT_MULT 3
 
 #define BFD_STATUS_UNKNOWN    (1 << 0) /* BFD session status never received */

@@ -417,6 +417,11 @@ void ptm_bfd_snd(struct bfd_session *bfd, int fbit)
 {
 	struct bfd_pkt cp = {};
 
+	if (bfd->ifp)
+	{
+			if(!(bfd->ifp->flags & IFF_RUNNING))
+					return;
+	}
 	/* Set fields according to section 6.5.7 */
 	cp.diag = bfd->local_diag;
 	BFD_SETVER(cp.diag, BFD_VERSION);
