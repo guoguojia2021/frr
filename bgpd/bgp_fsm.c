@@ -1801,7 +1801,7 @@ enum bgp_fsm_state_progress bgp_stop(struct peer_connection *connection)
 	EVENT_OFF(peer->t_advertise_delay);
 	peer->advertise_delay_over = 0;
 	peer->advertise_update_hold = 0;
-	BGP_TIMER_OFF(peer->t_adv_lprio);
+	EVENT_OFF(peer->t_adv_lprio);
 
 	/* Clear input and output buffer.  */
 	frr_with_mutex (&connection->io_mtx) {
