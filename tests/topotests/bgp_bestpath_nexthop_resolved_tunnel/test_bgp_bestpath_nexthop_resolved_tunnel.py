@@ -51,14 +51,6 @@ pytestmark = [
     pytest.mark.bgpd,
     pytest.mark.esr,
     pytest.mark.srv6,
-    pytest.mark.skip(
-        reason=(
-            "SR-TE relay-nexthop output (Relay-Nexthop(ip/tunnel), remoteSid) "
-            "and 'bgp bestpath nexthop-resolved tunnel' CLI are not ported to "
-            "FRR 10.3 yet; gated together with bgp_srv6_te until the SR-TE "
-            "relay-nexthop bgpd work is brought in."
-        )
-    ),
 ]
 
 
