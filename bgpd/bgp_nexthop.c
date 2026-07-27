@@ -405,6 +405,39 @@ static void bgp_address_del(struct bgp *bgp, struct connected *ifc,
 	}
 }
 
+/*
+ * Check if the given interface name is already tracked for this
+ * address in the address_hash.  Used by bgp_connected_add to
+ * distinguish duplicate notifications (same interface, same prefix)
+ * from legitimate multi-interface contributions (different interfaces,
+ * same subnet).
+ */
+static bool bgp_address_has_interface(struct bgp *bgp, struct prefix *p,
+				      const char *ifname)
+{
+	struct bgp_addr tmp;
+	struct bgp_addr *addr;
+	struct listnode *node;
+	char *name;
+
+	tmp.p = *p;
+	if (p->family == AF_INET)
+		tmp.p.prefixlen = IPV4_MAX_BITLEN;
+	else if (p->family == AF_INET6)
+		tmp.p.prefixlen = IPV6_MAX_BITLEN;
+
+	addr = hash_lookup(bgp->address_hash, &tmp);
+	if (!addr)
+		return false;
+
+	for (ALL_LIST_ELEMENTS_RO(addr->ifp_name_list, node, name)) {
+		if (strcmp(ifname, name) == 0)
+			return true;
+	}
+
+	return false;
+}
+
 
 struct bgp_connected_ref {
 	unsigned int refcnt;
@@ -433,9 +466,14 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 
 		dest = bgp_node_get(bgp->connected_table[AFI_IP], &p);
 		bc = bgp_dest_get_bgp_connected_ref_info(dest);
-		if (bc)
+		if (bc) {
+			if (bgp_address_has_interface(bgp, addr,
+						      ifc->ifp->name)) {
+				bgp_dest_unlock_node(dest);
+				return;
+			}
 			bc->refcnt++;
-		else {
+		} else {
 			bc = XCALLOC(MTYPE_BGP_CONN,
 				     sizeof(struct bgp_connected_ref));
 			bc->refcnt = 1;
@@ -474,9 +512,14 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 		dest = bgp_node_get(bgp->connected_table[AFI_IP6], &p);
 
 		bc = bgp_dest_get_bgp_connected_ref_info(dest);
-		if (bc)
+		if (bc) {
+			if (bgp_address_has_interface(bgp, addr,
+						      ifc->ifp->name)) {
+				bgp_dest_unlock_node(dest);
+				return;
+			}
 			bc->refcnt++;
-		else {
+		} else {
 			bc = XCALLOC(MTYPE_BGP_CONN,
 				     sizeof(struct bgp_connected_ref));
 			bc->refcnt = 1;

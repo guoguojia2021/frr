@@ -107,6 +107,20 @@ def _r2_missing_prefix(r2, prefix):
     return topotest.json_cmp(output, expected)
 
 
+def _r1_interface_is_down(r1):
+    """Check that r1-eth1 is administratively down per zebra."""
+    output = json.loads(r1.vtysh_cmd("show interface r1-eth1 json"))
+    info = output.get("r1-eth1", {})
+    return info.get("administrativeStatus", "unknown") == "down"
+
+
+def _r1_interface_is_up(r1):
+    """Check that r1-eth1 is administratively-up per zebra."""
+    output = json.loads(r1.vtysh_cmd("show interface r1-eth1 json"))
+    info = output.get("r1-eth1", {})
+    return info.get("administrativeStatus", "unknown") == "up"
+
+
 def test_bgp_converge():
     "Wait for the eBGP session between r1 and r2 to come up."
     tgen = get_topogen()
@@ -161,16 +175,17 @@ def test_bgp_network_without_connected_is_not_advertised():
 
 def test_bgp_network_withdrawn_on_interface_down():
     """
-    Removing the IP address from r1-eth1 deletes the covering connected
-    prefix in zebra, so r1 must withdraw 192.168.100.0/24 and r2 must
-    no longer have it.
+    Shutting down r1-eth1 makes the connected prefix 192.168.100.0/24
+    unreachable, so r1 must withdraw the BGP route and r2 must no
+    longer have it.
 
-    We use `ip addr del` directly in the router network namespace rather
-    than vtysh because runtime interface address changes through the
-    mgmtd management plane are not reliably forwarded to zebra.  Removing
-    the address in the kernel lets zebra pick up the deletion via netlink
-    and notify bgpd through bgp_connected_delete, which is the path that
-    triggers the connected-route check re-evaluation.
+    We use ``ip link set down`` at the kernel level.  We cannot use
+    vtysh ``shutdown`` because mgmtd does not reliably forward
+    runtime interface state changes to zebra, and ``ip addr del``
+    causes zebra to re-install the address from its running config.
+    The kernel netlink notification triggers zebra's standard
+    if_down -> if_uninstall_connected path, which reliably notifies
+    bgpd.
     """
     tgen = get_topogen()
     if tgen.routers_have_failure():
@@ -179,21 +194,36 @@ def test_bgp_network_withdrawn_on_interface_down():
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
 
-    r1.run("ip addr del 192.168.100.1/24 dev r1-eth1")
+    # Ensure BGP has fully converged and the prefix is stable in r2's
+    # table before we tear the interface down, to avoid racing with
+    # route installation that may still be in flight.
+    test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
+    _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+    assert result is None, (
+        "r2 did not have 192.168.100.0/24 before shutdown - "
+        "cannot test withdrawal without the route being present"
+    )
+
+    r1.run("ip link set r1-eth1 down")
+
+    # Wait for zebra to process the link-down event
+    test_func = functools.partial(_r1_interface_is_down, r1)
+    _, result = topotest.run_and_expect(test_func, True, count=30, wait=1)
+    assert result is True, "r1-eth1 did not go down after shutdown"
 
     test_func = functools.partial(_r2_missing_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
     assert result is None, (
-        "r2 still has 192.168.100.0/24 after 192.168.100.1/24 was removed "
-        "from r1-eth1 - the network statement should have been withdrawn"
+        "r2 still has 192.168.100.0/24 after r1-eth1 was shut down "
+        "- the network statement should have been withdrawn"
     )
 
 
 def test_bgp_network_readvertised_on_interface_up():
     """
-    Re-adding the IP address on r1-eth1 restores the connected prefix in
-    zebra, which triggers bgp_connected_add and causes r1 to re-advertise
-    192.168.100.0/24 to r2.
+    Bringing r1-eth1 back up with ``ip link set up`` restores the
+    connected prefix in zebra, which triggers bgp_connected_add and
+    causes r1 to re-advertise 192.168.100.0/24 to r2.
     """
     tgen = get_topogen()
     if tgen.routers_have_failure():
@@ -202,13 +232,17 @@ def test_bgp_network_readvertised_on_interface_up():
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
 
-    r1.run("ip addr add 192.168.100.1/24 dev r1-eth1")
+    r1.run("ip link set r1-eth1 up")
+
+    test_func = functools.partial(_r1_interface_is_up, r1)
+    _, result = topotest.run_and_expect(test_func, True, count=30, wait=1)
+    assert result is True, "r1-eth1 did not come up after no shutdown"
 
     test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
     assert result is None, (
-        "r2 did not receive 192.168.100.0/24 again after 192.168.100.1/24 "
-        "was re-added to r1-eth1"
+        "r2 did not receive 192.168.100.0/24 again after r1-eth1 "
+        "was brought back up"
     )
 
 
