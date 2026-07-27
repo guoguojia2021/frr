@@ -378,6 +378,11 @@ static void calculate_ipv6_range(const struct prefix *p,
     }
 }
 
+/*
+ * nfse->filter_bm is built by zread_ipset_entry() in the PBR_FILTER_*
+ * namespace, which does NOT share bit positions with the MATCH_* flags
+ * beyond bits 0-3 (e.g. MATCH_PORT_DST_RANGE_SET aliases PBR_FILTER_PROTO).
+ */
 static void concat_port_to_key(struct zebra_pbr_ipset_entry *nfse, uint8_t *key_start, uint8_t *key_end, int offset, int ip_len)
 {
     if (nfse->filter_bm & MATCH_ICMP_SET)
@@ -386,20 +391,20 @@ static void concat_port_to_key(struct zebra_pbr_ipset_entry *nfse, uint8_t *key_
         memcpy(key_start + offset, &icmp, PORT_INDEX_LEN);
         memcpy(key_end + offset, &icmp, PORT_INDEX_LEN);
     }
-    else if (nfse->filter_bm & MATCH_PORT_SRC_SET)
+    else if (nfse->filter_bm & PBR_FILTER_SRC_PORT)
     {
         uint16_t port_min = htons(nfse->src_port_min);
         uint16_t port_max = port_min;
 
-        if (nfse->filter_bm & MATCH_PORT_SRC_RANGE_SET)
+        if (nfse->filter_bm & PBR_FILTER_SRC_PORT_RANGE)
             port_max = htons(nfse->src_port_max);
         memcpy(key_start + offset, &port_min, PORT_INDEX_LEN);
         memcpy(key_end + offset, &port_max, PORT_INDEX_LEN);
     }
-    else if (nfse->filter_bm & MATCH_PORT_DST_SET) {
+    else if (nfse->filter_bm & PBR_FILTER_DST_PORT) {
         uint16_t port_min = htons(nfse->dst_port_min);
         uint16_t port_max = port_min;
-        if (nfse->filter_bm & MATCH_PORT_DST_RANGE_SET)
+        if (nfse->filter_bm & PBR_FILTER_DST_PORT_RANGE)
             port_max = htons(nfse->dst_port_max);
         memcpy(key_start + offset, &port_min, PORT_INDEX_LEN);
         memcpy(key_end + offset, &port_max, PORT_INDEX_LEN);
@@ -450,7 +455,7 @@ static struct nftnl_set * encode_nftnl_setelem(struct zebra_pbr_ipset_entry *nfs
     switch (info->type) {
         case IPSET_NET:
         {
-            struct prefix *p = (nfse->filter_bm & MATCH_IP_SRC_SET) ? &nfse->src : &nfse->dst;
+            struct prefix *p = (nfse->filter_bm & PBR_FILTER_SRC_IP) ? &nfse->src : &nfse->dst;
             if (nf_family == NFPROTO_IPV4) {
                 struct in_addr start_v4, end_v4;
                 calculate_ipv4_range(p, &start_v4, &end_v4);
@@ -467,7 +472,7 @@ static struct nftnl_set * encode_nftnl_setelem(struct zebra_pbr_ipset_entry *nfs
 
         case IPSET_NET_PORT:
         {
-            struct prefix *p = (nfse->filter_bm & MATCH_IP_SRC_SET) ? &nfse->src : &nfse->dst;
+            struct prefix *p = (nfse->filter_bm & PBR_FILTER_SRC_IP) ? &nfse->src : &nfse->dst;
             uint32_t total_key_len = ip_len + PORT_INDEX_LEN;
             uint8_t key_start[total_key_len];
             uint8_t key_end[total_key_len];
