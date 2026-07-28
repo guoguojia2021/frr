@@ -854,6 +854,23 @@ static bool bfd_check_auth(const struct bfd_session *bfd,
 	return false; /* unreachable, defensive */
 }
 
+static void bfd_stop_xmt_delay_timer(struct bfd_session *bs)
+{
+	if (bs && bs->xmttimer_ev && bs->ses_state == PTM_BFD_UP
+	    && CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS)) {
+		EVENT_OFF(bs->xmttimer_delay);
+		event_add_timer(master, bfd_xmtdel_delay_cb, bs,
+				BFD_XMTDEL_DELAY_TIMER, &bs->xmttimer_delay);
+	}
+}
+
+static bool bfd_config_timers_changed(struct bfd_session *bs, uint64_t xmt_TO,
+				      uint64_t detect_TO, uint8_t detect_mult)
+{
+	return bs->detect_mult != detect_mult || bs->xmt_TO != xmt_TO
+	       || bs->detect_TO != detect_TO;
+}
+
 void bfd_recv_cb(struct event *t)
 {
 	int sd = EVENT_FD(t);
@@ -1086,6 +1103,10 @@ void bfd_recv_cb(struct event *t)
 
 	/* RFC 5880, Section 6.5: handle POLL/FINAL negotiation sequence. */
 	if (bfd->polling && BFD_GETFBIT(cp->flags)) {
+		uint64_t cur_xmt_TO = bfd->xmt_TO;
+		uint64_t cur_detect_TO = bfd->detect_TO;
+		uint8_t cur_detect_mult = bfd->detect_mult;
+
 		/* Disable polling. */
 		bfd->polling = 0;
 
@@ -1094,6 +1115,11 @@ void bfd_recv_cb(struct event *t)
 		bfd_fpm_peer_sendmsg(bfd, true);
 		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
 			bfd_recvtimer_delete(bfd);
+
+		/* if bfd config interval is not changed, frr stop xmttimer_ev */
+		if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
+					       cur_detect_mult))
+			bfd_stop_xmt_delay_timer(bfd);
 	}
 
 	/*
@@ -1124,6 +1150,10 @@ void bfd_recv_cb(struct event *t)
 	 * RFC 5880, Section 6.5.
 	 */
 	if (BFD_GETPBIT(cp->flags)) {
+		uint64_t cur_xmt_TO = bfd->xmt_TO;
+		uint64_t cur_detect_TO = bfd->detect_TO;
+		uint8_t cur_detect_mult = bfd->detect_mult;
+
 		/* We are finalizing a poll negotiation. */
 		bs_final_handler(bfd);
 
@@ -1132,6 +1162,11 @@ void bfd_recv_cb(struct event *t)
 		bfd_fpm_peer_sendmsg(bfd, true);
 		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
 			bfd_recvtimer_delete(bfd);
+
+		/* if bfd config interval is not changed, frr stop xmttimer_ev */
+		if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
+					       cur_detect_mult))
+			bfd_stop_xmt_delay_timer(bfd);
 	}
 }
 
