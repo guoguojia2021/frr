@@ -1900,6 +1900,7 @@ int bp_echo_socket(const struct vrf *vrf)
 
 	bp_set_ipopts(s);
 	bp_bind_ip(s, BFD_DEF_ECHO_PORT);
+	bp_set_prio(s, SOCK_OPT_PRIO_HIGH);
 
 	return s;
 }
@@ -1924,6 +1925,7 @@ int bp_echov6_socket(const struct vrf *vrf)
 
 	bp_set_ipv6opts(s);
 	bp_bind_ipv6(s, BFD_DEF_ECHO_PORT);
+	bp_set_prio(s, SOCK_OPT_PRIO_HIGH);
 
 	return s;
 }
@@ -2247,6 +2249,8 @@ int bp_peer_srh_socketv6(struct bfd_session *bs)
 		zlog_err("ipv6-new: failed to create socket: %s", strerror(errno));
 		return -1;
 	}
+
+	bp_set_prio(sd, SOCK_OPT_PRIO_HIGH);
 
 	/* Set TTL to 255 for all transmitted packets */
 	if (bp_set_ttlv6(sd, BFD_TTL_VAL) != 0) {
