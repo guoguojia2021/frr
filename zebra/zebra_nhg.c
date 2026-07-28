@@ -487,7 +487,10 @@ static void zebra_nhg_srv6_install_kernel_depth(struct nhg_hash_entry *nhe,
 		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 			zlog_debug("%s: nhe:%pNG", __func__, nhe);
 
-		ret = dplane_nexthop_add(nhe);
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+			ret = dplane_nexthop_add(nhe);
+		else
+			ret = dplane_pic_context_add(nhe);
 
 		switch (ret) {
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
@@ -2061,7 +2064,10 @@ void zebra_nhg_srv6_uninstall_kernel(struct nhg_hash_entry *nhe)
 {
 	int ret = 0;
 
-	ret = dplane_nexthop_delete(nhe);
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+		ret = dplane_nexthop_delete(nhe);
+	else
+		ret = dplane_pic_context_delete(nhe);
 
 	switch (ret) {
 	case ZEBRA_DPLANE_REQUEST_QUEUED:
@@ -4754,7 +4760,12 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 			zlog_debug("%s: nhe:%pNG segmentname:%s", __func__, nhe,
 				   nhe->nhg.nexthop->sidlist_name);
 
-		enum zebra_dplane_result ret = dplane_nexthop_add(nhe);
+		enum zebra_dplane_result ret;
+
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+			ret = dplane_nexthop_add(nhe);
+		else
+			ret = dplane_pic_context_add(nhe);
 
 		switch (ret) {
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
@@ -4786,7 +4797,10 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM))
 			SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 
-		ret = dplane_nexthop_delete(nhe);
+		if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+			ret = dplane_nexthop_delete(nhe);
+		else
+			ret = dplane_pic_context_delete(nhe);
 
 		switch (ret) {
 		case ZEBRA_DPLANE_REQUEST_QUEUED:
@@ -4823,7 +4837,8 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			"Nexthop dplane ctx %p, op %s, nexthop ID (%u), result %s",
 			ctx, dplane_op2str(op), id, dplane_res2str(status));
 
-	if (op == DPLANE_OP_NH_DELETE) {
+	if (op == DPLANE_OP_NH_DELETE ||
+	    op == DPLANE_OP_PIC_CONTEXT_DELETE) {
 		nhe = zebra_nhg_lookup_id(id);
 		if (status != ZEBRA_DPLANE_REQUEST_SUCCESS) {
 			if (nhe)
@@ -4846,7 +4861,9 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 		}
 		/* We already free'd the data, nothing to do */
-	} else if (op == DPLANE_OP_NH_INSTALL || op == DPLANE_OP_NH_UPDATE) {
+	} else if (op == DPLANE_OP_NH_INSTALL || op == DPLANE_OP_NH_UPDATE ||
+		   op == DPLANE_OP_PIC_CONTEXT_INSTALL ||
+		   op == DPLANE_OP_PIC_CONTEXT_UPDATE) {
 		nhe = zebra_nhg_lookup_id(id);
 
 		if (!nhe) {

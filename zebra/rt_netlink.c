@@ -3160,7 +3160,7 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 
 	flag = dplane_ctx_get_flags(ctx);
 
-	if (CHECK_FLAG(flag, ZEBRA_FLAG_KERNEL_BYPASS)) {
+	if (CHECK_FLAG(flag, ZEBRA_FLAG_KERNEL_BYPASS) && !fpm) {
 		if (IS_ZEBRA_DEBUG_KERNEL || IS_ZEBRA_DEBUG_NHG)
 			zlog_debug(
 				"%s: nhg_id %u (%s): this nexthops no need to install kernel, ignoring",
@@ -3261,7 +3261,7 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 						nh->vrf_id, nh->sidlist_name, fpm ? "true":"false",
 						flag, nh->my_discriminator);
 
-			if (!nh->ifindex) {
+			if (!nh->ifindex && !fpm) {
 				flog_err(
 					EC_ZEBRA_NHG_FIB_UPDATE,
 					"Context received for kernel nexthop update without an interface");

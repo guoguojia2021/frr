@@ -903,6 +903,9 @@ struct nhg_hash_entry;
 enum zebra_dplane_result dplane_nexthop_add(struct nhg_hash_entry *nhe);
 enum zebra_dplane_result dplane_nexthop_update(struct nhg_hash_entry *nhe);
 enum zebra_dplane_result dplane_nexthop_delete(struct nhg_hash_entry *nhe);
+enum zebra_dplane_result dplane_pic_context_add(struct nhg_hash_entry *nhe);
+enum zebra_dplane_result dplane_pic_context_update(struct nhg_hash_entry *nhe);
+enum zebra_dplane_result dplane_pic_context_delete(struct nhg_hash_entry *nhe);
 
 /*
  * Enqueue LSP change operations for the dataplane.

@@ -4895,6 +4895,37 @@ done:
 	return result;
 }
 
+enum zebra_dplane_result dplane_pic_context_add(struct nhg_hash_entry *nhe)
+{
+	enum zebra_dplane_result ret = ZEBRA_DPLANE_REQUEST_FAILURE;
+
+	if (nhe)
+		ret = dplane_nexthop_update_internal(nhe,
+						   DPLANE_OP_PIC_CONTEXT_INSTALL);
+	return ret;
+}
+
+enum zebra_dplane_result dplane_pic_context_update(struct nhg_hash_entry *nhe)
+{
+	enum zebra_dplane_result ret = ZEBRA_DPLANE_REQUEST_FAILURE;
+
+	if (nhe)
+		ret = dplane_nexthop_update_internal(nhe,
+						   DPLANE_OP_PIC_CONTEXT_UPDATE);
+	return ret;
+}
+
+enum zebra_dplane_result dplane_pic_context_delete(struct nhg_hash_entry *nhe)
+{
+	enum zebra_dplane_result ret = ZEBRA_DPLANE_REQUEST_FAILURE;
+
+	if (nhe)
+		ret = dplane_nexthop_update_internal(nhe,
+						   DPLANE_OP_PIC_CONTEXT_DELETE);
+
+	return ret;
+}
+
 /*
  * Enqueue a nexthop add for the dataplane.
  */
