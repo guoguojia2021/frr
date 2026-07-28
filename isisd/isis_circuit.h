@@ -78,7 +78,7 @@ enum isis_hello_padding {
 enum isis_bfd_mode {
 	ISIS_BFD_MODE_DISABLED,   /* BFD not enabled */
 	ISIS_BFD_MODE_STANDARD,   /* Standard BFD mode */
-	ISIS_BFD_MODE_STRICT,     /* Strict BFD mode (RFC 6213/RFC 9355) */
+	ISIS_BFD_MODE_STRICT,     /* Strict BFD mode (RFC 6213) */
 };
 
 
@@ -152,8 +152,7 @@ struct isis_circuit {
 	uint8_t flags;
 	bool disable_threeway_adj;
 	struct {
-		bool enabled;
-		enum isis_bfd_mode mode;
+		enum isis_bfd_mode mode;  /* BFD mode: disabled/standard/strict */
 		char *profile;
 		/** Detection multiplier. */
 		uint8_t detection_multiplier;

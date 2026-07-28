@@ -2046,19 +2046,36 @@ int send_hello(struct isis_circuit *circuit, int level)
 	if (circuit->ipv6_router)
 		isis_tlvs_add_ipv6_addresses(tlvs, circuit->ipv6_link);
 
-	/* Add BFD-enabled TLV if BFD is enabled (RFC 6213/RFC 9355)
+	/* Add BFD-enabled TLV if BFD is enabled (RFC 6213)
 	 * Both standard and strict BFD modes send the BFD-enabled TLV
-	 * so the neighbor knows BFD is active. The S bit indicates
-	 * strict mode.
+	 * so the neighbor knows BFD is active. Strict mode is a local
+	 * behavior and is not signaled in the TLV.
 	 */
 	if (circuit->bfd_config.mode != ISIS_BFD_MODE_DISABLED) {
-		bool bfd_ipv4 = circuit->ip_router;
-		bool bfd_ipv6 = circuit->ipv6_router;
-		bool strict = (circuit->bfd_config.mode == ISIS_BFD_MODE_STRICT);
-		if (bfd_ipv4 || bfd_ipv6)
-			isis_tlvs_set_bfd_enabled(tlvs, bfd_ipv4, bfd_ipv6,
-						  strict && bfd_ipv4,
-						  strict && bfd_ipv6);
+		if (mt_count == 0) {
+			isis_tlvs_add_bfd_enabled(tlvs, ISIS_MT_IPV4_UNICAST,
+						 circuit->ip_router,
+						 circuit->ipv6_router);
+		} else {
+			uint16_t ipv6_mtid = isis_area_ipv6_topology(circuit->area);
+
+			for (unsigned int i = 0; i < mt_count; i++) {
+				uint16_t mtid = mt_settings[i]->mtid;
+				bool bfd_ipv4 = circuit->ip_router
+						&& (mtid == ISIS_MT_IPV4_UNICAST
+						    || mtid == ISIS_MT_IPV4_MGMT
+						    || mtid == ISIS_MT_IPV4_MULTICAST);
+				bool bfd_ipv6 = circuit->ipv6_router
+						&& (mtid == ipv6_mtid
+						    || mtid == ISIS_MT_IPV6_MGMT
+						    || mtid == ISIS_MT_IPV6_MULTICAST
+						    || mtid == ISIS_MT_IPV6_DSTSRC);
+
+				if (bfd_ipv4 || bfd_ipv6)
+					isis_tlvs_add_bfd_enabled(tlvs, mtid,
+								 bfd_ipv4, bfd_ipv6);
+			}
+		}
 	}
 
 

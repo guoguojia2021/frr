@@ -4003,15 +4003,16 @@ int lib_interface_isis_bfd_monitoring_mode_modify(
 	circuit = nb_running_get_entry(args->dnode, NULL, true);
 	mode_str = yang_dnode_get_string(args->dnode, NULL);
 
-	if (strcmp(mode_str, "strict") == 0) {
-		circuit->bfd_config.mode = ISIS_BFD_MODE_STRICT;
-		circuit->bfd_config.enabled = true;
-	} else if (strcmp(mode_str, "standard") == 0) {
-		circuit->bfd_config.mode = ISIS_BFD_MODE_STANDARD;
-		circuit->bfd_config.enabled = true;
-	} else {
+	if (strcmp(mode_str, "disabled") == 0)
 		circuit->bfd_config.mode = ISIS_BFD_MODE_DISABLED;
-		circuit->bfd_config.enabled = false;
+	else if (strcmp(mode_str, "standard") == 0)
+		circuit->bfd_config.mode = ISIS_BFD_MODE_STANDARD;
+	else if (strcmp(mode_str, "strict") == 0)
+		circuit->bfd_config.mode = ISIS_BFD_MODE_STRICT;
+	else {
+		flog_err(EC_LIB_DEVELOPMENT, "%s: unknown BFD monitoring mode '%s'",
+			 __func__, mode_str);
+		return NB_ERR_VALIDATION;
 	}
 
 	return NB_OK;

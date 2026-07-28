@@ -253,7 +253,7 @@ DEFPY_YANG(isis_bfd_strict_mode,
       "[no] isis bfd strict-mode",
       NO_STR PROTO_HELP
       "Enable BFD support\n"
-      "Enable BFD strict mode per RFC 6213/RFC 9355\n")
+      "Enable BFD strict mode per RFC 6213\n")
 {
 	const struct lyd_node *dnode;
 
@@ -278,7 +278,7 @@ DEFPY_YANG(isis_bfd_strict_mode_param,
       "[no] isis bfd strict-mode (2-255)$mul (50-60000)$rx (50-60000)$tx",
       NO_STR PROTO_HELP
       "Enable BFD support\n"
-      "Enable BFD strict mode per RFC 6213/RFC 9355\n"
+      "Enable BFD strict mode per RFC 6213\n"
       "Detect Multiplier\n"
       "Required min receive interval\n"
       "Desired min transmit interval\n")
@@ -400,11 +400,6 @@ void cli_show_ip_isis_bfd_monitoring(struct vty *vty,
 		} else {
 			vty_out(vty, " isis bfd\n");
 		}
-	}
-	if (yang_dnode_exists(dnode, "mode")) {
-		const char *mode = yang_dnode_get_string(dnode, "mode");
-		if (strcmp(mode, "strict") == 0)
-			vty_out(vty, " isis bfd strict-mode\n");
 	}
 	if (yang_dnode_exists(dnode, "profile"))
 		vty_out(vty, " isis bfd profile %s\n",
