@@ -3617,8 +3617,14 @@ enum netlink_msg_status
 netlink_put_nexthop_update_msg(struct nl_batch *bth,
 			       struct zebra_dplane_ctx *ctx)
 {
+	uint32_t flag;
+
+	flag = dplane_ctx_get_flags(ctx);
+
 	/* Nothing to do if the kernel doesn't support nexthop objects */
-	if (!kernel_nexthops_supported())
+	if (!kernel_nexthops_supported() ||
+	    CHECK_FLAG(flag, ZEBRA_FLAG_KERNEL_BYPASS) ||
+	    CHECK_FLAG(flag, ZEBRA_FLAG_FIB_BYPASS))
 		return FRR_NETLINK_SUCCESS;
 
 	return netlink_batch_add_msg(bth, ctx, netlink_nexthop_msg_encoder,
