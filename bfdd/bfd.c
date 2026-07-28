@@ -592,10 +592,9 @@ void ptm_bfd_sess_up(struct bfd_session *bfd)
 
 	if (old_state != bfd->ses_state) {
 		bfd->stats.session_up++;
-		if (bglobal.debug_peer_event)
-			zlog_debug("state-change: [%s] %s -> %s",
-				   bs_to_string(bfd), state_list[old_state].str,
-				   state_list[bfd->ses_state].str);
+		zlog_info("state-change: [%s] %s -> %s",
+			  bs_to_string(bfd), state_list[old_state].str,
+			  state_list[bfd->ses_state].str);
 	}
 }
 
@@ -646,11 +645,10 @@ void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag)
 
 	if (old_state != bfd->ses_state) {
 		bfd->stats.session_down++;
-		if (bglobal.debug_peer_event)
-			zlog_debug("state-change: [%s] %s -> %s reason:%s",
-				   bs_to_string(bfd), state_list[old_state].str,
-				   state_list[bfd->ses_state].str,
-				   get_diag_str(bfd->local_diag));
+		zlog_warn("state-change: [%s] %s -> %s reason:%s",
+			  bs_to_string(bfd), state_list[old_state].str,
+			  state_list[bfd->ses_state].str,
+			  get_diag_str(bfd->local_diag));
 	}
 
 	/* clear peer's mac address */
@@ -678,9 +676,8 @@ void ptm_sbfd_sess_up(struct bfd_session *bfd)
 
 	if (old_state != bfd->ses_state) {
 		bfd->stats.session_up++;
-		if (bglobal.debug_peer_event)
-			zlog_info("state-change: [%s] %s -> %s", bs_to_string(bfd),
-				  state_list[old_state].str, state_list[bfd->ses_state].str);
+		zlog_info("state-change: [%s] %s -> %s", bs_to_string(bfd),
+			  state_list[old_state].str, state_list[bfd->ses_state].str);
 	}
 }
 
@@ -719,10 +716,9 @@ void ptm_sbfd_init_sess_dn(struct bfd_session *bfd, uint8_t diag)
 
 	if (old_state != bfd->ses_state) {
 		bfd->stats.session_down++;
-		if (bglobal.debug_peer_event)
-			zlog_debug("state-change: [%s] %s -> %s reason:%s", bs_to_string(bfd),
-				   state_list[old_state].str, state_list[bfd->ses_state].str,
-				   get_diag_str(bfd->local_diag));
+		zlog_warn("state-change: [%s] %s -> %s reason:%s", bs_to_string(bfd),
+			  state_list[old_state].str, state_list[bfd->ses_state].str,
+			  get_diag_str(bfd->local_diag));
 	}
 	/* reset local address ,it might has been be changed after bfd is up*/
 	//memset(&bfd->local_address, 0, sizeof(bfd->local_address));
@@ -747,10 +743,9 @@ void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag)
 
 	if (old_state != bfd->ses_state) {
 		bfd->stats.session_down++;
-		if (bglobal.debug_peer_event)
-			zlog_warn("state-change: [%s] %s -> %s reason:%s", bs_to_string(bfd),
-				  state_list[old_state].str, state_list[bfd->ses_state].str,
-				  get_diag_str(bfd->local_diag));
+		zlog_warn("state-change: [%s] %s -> %s reason:%s", bs_to_string(bfd),
+			  state_list[old_state].str, state_list[bfd->ses_state].str,
+			  get_diag_str(bfd->local_diag));
 	}
 }
 
