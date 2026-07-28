@@ -119,7 +119,7 @@ static void _display_peer_header(struct vty *vty, struct bfd_session *bs)
 		vty_out(vty, " bfd-mode %s", bfd_mode_type_to_string(bs->bfd_mode));
 
 	if (bs->bfd_name[0])
-		vty_out(vty, " bfd-name %s", bs->bfd_name);
+		vty_out(vty, " name %s", bs->bfd_name);
 
 	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_MH))
 		vty_out(vty, " multihop");
@@ -306,8 +306,7 @@ static struct json_object *__display_peer_json(struct bfd_session *bs)
 	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_MH))
 		json_object_int_add(jo, "minimum-ttl", bs->mh_ttl);
 
-	if (bs->bfd_mode != BFD_MODE_TYPE_BFD)
-		json_object_string_add(jo, "bfd-name", bs->bfd_name);
+	json_object_string_add(jo, "name", bs->bfd_name);
 
 	switch (bs->ses_state) {
 	case PTM_BFD_ADM_DOWN:
