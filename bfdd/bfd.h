@@ -474,8 +474,8 @@ struct sbfd_reflector {
 #define BFD_DEFDETECTMULT 3
 #define BFD_DEFDESIREDMINTX (1000 * 1000) /* microseconds. */
 #define BFD_DEFREQUIREDMINRX (1000 * 1000) /* microseconds. */
-#define BFD_DEF_DES_MIN_ECHO_TX (50 * 1000) /* microseconds. */
-#define BFD_DEF_REQ_MIN_ECHO_RX (50 * 1000) /* microseconds. */
+#define BFD_DEF_DES_MIN_ECHO_TX (300 * 1000) /* microseconds. */
+#define BFD_DEF_REQ_MIN_ECHO_RX (300 * 1000) /* microseconds. */
 #define BFD_DEF_SLOWTX (1000 * 1000) /* microseconds. */
 #define SBFD_ECHO_DEF_SLOWTX	(1000 * 1000) /* microseconds. */
 /** Minimum multi hop TTL. */

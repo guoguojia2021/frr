@@ -213,7 +213,7 @@ module frr-bfdd {
           range "10000..max";
       }
       units microseconds;
-      default 50000;
+      default 300000;
       description "Minimum desired echo packet transmission interval";
     }
 
@@ -222,7 +222,7 @@ module frr-bfdd {
           range "0 | 10000..max";
       }
       units microseconds;
-      default 50000;
+      default 300000;
       description "Minimum required echo packet receive interval";
     }
   }
