@@ -1112,14 +1112,17 @@ void bfd_recv_cb(struct event *t)
 
 		/* Handle poll finalization. */
 		bs_final_handler(bfd);
-		bfd_fpm_peer_sendmsg(bfd, true);
-		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
-			bfd_recvtimer_delete(bfd);
 
-		/* if bfd config interval is not changed, frr stop xmttimer_ev */
-		if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
-					       cur_detect_mult))
-			bfd_stop_xmt_delay_timer(bfd);
+		if (bfd->ses_state == PTM_BFD_UP) {
+			bfd_fpm_peer_sendmsg(bfd, true);
+			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+				bfd_recvtimer_delete(bfd);
+
+			/* if bfd config interval is not changed, frr stop xmttimer_ev */
+			if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
+						       cur_detect_mult))
+				bfd_stop_xmt_delay_timer(bfd);
+		}
 	}
 
 	/*
@@ -1159,14 +1162,17 @@ void bfd_recv_cb(struct event *t)
 
 		/* Send the control packet with the final bit immediately. */
 		ptm_bfd_snd(bfd, 1);
-		bfd_fpm_peer_sendmsg(bfd, true);
-		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
-			bfd_recvtimer_delete(bfd);
 
-		/* if bfd config interval is not changed, frr stop xmttimer_ev */
-		if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
-					       cur_detect_mult))
-			bfd_stop_xmt_delay_timer(bfd);
+		if (bfd->ses_state == PTM_BFD_UP) {
+			bfd_fpm_peer_sendmsg(bfd, true);
+			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+				bfd_recvtimer_delete(bfd);
+
+			/* if bfd config interval is not changed, frr stop xmttimer_ev */
+			if (!bfd_config_timers_changed(bfd, cur_xmt_TO, cur_detect_TO,
+						       cur_detect_mult))
+				bfd_stop_xmt_delay_timer(bfd);
+		}
 	}
 }
 
