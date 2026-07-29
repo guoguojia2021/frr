@@ -373,7 +373,7 @@ int bfd_session_enable(struct bfd_session *bs)
 	if (bglobal.debug_peer_event) {
 		char addr_buf[INET6_ADDRSTRLEN] = {0};
 
-		zlog_debug("ifname:%s<len %lu> source ip:%s. flags:0x%0x\n",
+		zlog_debug("ifname:%s<len %lu> source ip:%s. flags:0x%0x",
 			   bs->key.ifname, strlen(bs->key.ifname),
 			   inet_ntop(bs->key.family, &bs->key.local, addr_buf, sizeof(addr_buf)),
 			   bs->flags);
@@ -403,7 +403,7 @@ int bfd_session_enable(struct bfd_session *bs)
 			if (bglobal.debug_peer_event) {
 				char addr_buf[INET6_ADDRSTRLEN] = {0};
 
-				zlog_debug("filter: ifname:%s<len %lu> source ip:%s.\n",
+				zlog_debug("filter: ifname:%s<len %lu> source ip:%s.",
 					   bs->key.ifname, strlen(bs->key.ifname),
 					   inet_ntop(bs->key.family, &bs->key.local, addr_buf,
 						     sizeof(addr_buf)));
