@@ -4880,8 +4880,12 @@ void zebra_nhg_dplane_result(struct zebra_dplane_ctx *ctx)
 		case ZEBRA_DPLANE_REQUEST_SUCCESS:
 			SET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
-
-			if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
+			if (op == DPLANE_OP_PIC_CONTEXT_INSTALL ||
+			    op == DPLANE_OP_PIC_CONTEXT_UPDATE) {
+				/* PIC context results are not SRv6 segment-list
+				 * dependents; skip zebra_nhg_srv6_handle_install.
+				 */
+			} else if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
 				zebra_nhg_srv6_handle_install(nhe);
 			else
 				zebra_nhg_handle_install(nhe, true);

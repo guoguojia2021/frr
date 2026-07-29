@@ -5828,6 +5828,9 @@ static void rib_process_dplane_results(struct event *thread)
 			case DPLANE_OP_PIC_CONTEXT_INSTALL:
 			case DPLANE_OP_PIC_CONTEXT_UPDATE:
 			case DPLANE_OP_PIC_CONTEXT_DELETE:
+				zebra_nhg_dplane_result(ctx);
+				break;
+
 			case DPLANE_OP_SID_LIST_INSTALL:
 			case DPLANE_OP_SID_LIST_UPDATE:
 			case DPLANE_OP_SID_LIST_DELETE:

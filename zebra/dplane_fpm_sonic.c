@@ -50,6 +50,7 @@
 #include "zebra/zebra_dplane.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_router.h"
+#include "zebra/zebra_nhg_private.h"
 #include "zebra/zebra_vxlan_private.h"
 #include "zebra/kernel_netlink.h"
 #include "zebra/rt_netlink.h"
@@ -2262,8 +2263,9 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	    && (op == DPLANE_OP_NH_DELETE || op == DPLANE_OP_NH_INSTALL
 		|| op == DPLANE_OP_NH_UPDATE
 		|| op == DPLANE_OP_PIC_CONTEXT_DELETE || op == DPLANE_OP_PIC_CONTEXT_INSTALL
-		|| op == DPLANE_OP_PIC_CONTEXT_UPDATE))
-			return 0;
+		|| op == DPLANE_OP_PIC_CONTEXT_UPDATE)) {
+		return 0;
+	}
  
 	flag = dplane_ctx_get_flags(ctx);
 
@@ -2681,27 +2683,62 @@ struct fpm_nhg_arg {
 	bool complete;
 };
 
-static int fpm_nhg_send_cb(struct hash_bucket *bucket, void *arg)
+static int fpm_nhg_send_enqueue(struct nhg_hash_entry *nhe,
+					struct fpm_nl_ctx *fnc,
+					struct zebra_dplane_ctx *ctx)
 {
-	struct nhg_hash_entry *nhe = bucket->data;
-	struct fpm_nhg_arg *fna = arg;
+	struct nhg_connected *rb_node_dep = NULL;
+	struct nhg_hash_entry *nhe_resolve = NULL;
+	int ret = HASHWALK_CONTINUE;
 
 	/* This entry was already sent, skip it. */
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FPM) ||
 	    !CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID))
 		return HASHWALK_CONTINUE;
 
-	/* Reset ctx to reuse allocated memory, take a snapshot and send it. */
-	dplane_ctx_reset(fna->ctx);
-	dplane_ctx_nexthop_init(fna->ctx, DPLANE_OP_NH_INSTALL, nhe);
-	if (fpm_nl_enqueue(fna->fnc, fna->ctx) == -1) {
-		/* Our buffers are full, lets give it some cycles. */
-		fna->complete = false;
-		return HASHWALK_ABORT;
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)) {
+		/* Make sure all SRv6 depends are installed/queued. */
+		frr_each(nhg_connected_tree, &nhe->nhg_srv6_depends, rb_node_dep) {
+			ret = fpm_nhg_send_enqueue(rb_node_dep->nhe, fnc, ctx);
+			if (ret == HASHWALK_ABORT)
+				return HASHWALK_ABORT;
+		}
+	} else {
+		/* Resolve it first. */
+		nhe_resolve = zebra_nhg_resolve(nhe);
+
+		/* Make sure all depends are installed/queued. */
+		frr_each(nhg_connected_tree, &nhe_resolve->nhg_depends, rb_node_dep) {
+			ret = fpm_nhg_send_enqueue(rb_node_dep->nhe, fnc, ctx);
+			if (ret == HASHWALK_ABORT)
+				return HASHWALK_ABORT;
+		}
 	}
+
+	/* Reset ctx to reuse allocated memory, take a snapshot and send it. */
+	dplane_ctx_reset(ctx);
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_PIC_NHT) || !nhe->pic_nhe)
+		dplane_ctx_nexthop_init(ctx, DPLANE_OP_NH_INSTALL, nhe);
+	else
+		dplane_ctx_nexthop_init(ctx, DPLANE_OP_PIC_CONTEXT_INSTALL, nhe);
+	if (fpm_nl_enqueue(fnc, ctx) == -1)
+		return HASHWALK_ABORT;
 
 	/* Mark group as sent, so it doesn't get sent again. */
 	SET_FLAG(nhe->flags, NEXTHOP_GROUP_FPM);
+
+	return HASHWALK_CONTINUE;
+}
+
+static int fpm_nhg_send_cb(struct hash_bucket *bucket, void *arg)
+{
+	struct nhg_hash_entry *nhe = bucket->data;
+	struct fpm_nhg_arg *fna = arg;
+
+	if (fpm_nhg_send_enqueue(nhe, fna->fnc, fna->ctx) == HASHWALK_ABORT) {
+		fna->complete = false;
+		return HASHWALK_ABORT;
+	}
 
 	return HASHWALK_CONTINUE;
 }
