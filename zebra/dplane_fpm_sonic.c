@@ -1028,10 +1028,88 @@ static void fpm_srv6_route_reset(struct event *t)
  * Returns -1 on failure, 0 when the msg doesn't fit entirely in the buffer
  * otherwise the number of bytes written to buf.
  */
+/*
+ * Encode one End.X/uA ECMP member as a (nexthop, outgoing interface) attribute
+ * pair.
+ *
+ * Wire contract with fpmsyncd: NH6/NH4 and OIF attributes appear in pairs, in
+ * nexthop order. The i-th pair maps to the i-th entry of the APP_DB
+ * SRV6_MY_SID_TABLE "nexthop" and "ifname" comma separated lists, which
+ * orchagent requires to be equally long and in the same order. A receiver must
+ * therefore walk the attributes sequentially (RTA_NEXT) and accumulate them
+ * instead of indexing a tb[type] array, which would only keep the last pair.
+ * OIF carries the interface name (NUL terminated), not the ifindex, because
+ * that is what APP_DB consumers expect and it stays valid even when the
+ * interface index is not resolvable.
+ */
+static bool fpm_srv6_put_endx_member(struct nlmsghdr *n, size_t datalen,
+				     const struct nexthop *nh)
+{
+	const struct seg6local_context *ctx = &nh->nh_srv6->seg6local_ctx;
+	const char *ifname;
+
+	switch (nh->type) {
+	case NEXTHOP_TYPE_IPV6:
+	case NEXTHOP_TYPE_IPV6_IFINDEX:
+		if (!nl_attr_put(n, datalen, FPM_SRV6_LOCALSID_NH6, &nh->gate.ipv6,
+				 sizeof(struct in6_addr)))
+			return false;
+		break;
+	case NEXTHOP_TYPE_IPV4:
+	case NEXTHOP_TYPE_IPV4_IFINDEX:
+		if (!nl_attr_put(n, datalen, FPM_SRV6_LOCALSID_NH4, &nh->gate.ipv4,
+				 sizeof(struct in_addr)))
+			return false;
+		break;
+	case NEXTHOP_TYPE_IFINDEX:
+	case NEXTHOP_TYPE_BLACKHOLE:
+		/* No gateway on the nexthop, fall back to the seg6local context. */
+		if (!nl_attr_put(n, datalen, FPM_SRV6_LOCALSID_NH6, &ctx->nh6,
+				 sizeof(struct in6_addr)))
+			return false;
+		break;
+	}
+
+	if (!nh->ifindex)
+		return true;
+
+	ifname = ifindex2ifname(nh->ifindex, nh->vrf_id);
+	if (!ifname || strmatch(ifname, "unknown"))
+		return true;
+
+	return nl_attr_put(n, datalen, FPM_SRV6_LOCALSID_OIF, ifname,
+			   strlen(ifname) + 1);
+}
+
+/*
+ * Compressed (uSID) locators need the End.X SID published twice, matching the
+ * 8.2.2 APP_DB layout: once as the full uN+uA entry (/block+node+func) and
+ * once as the uA entry (/block+func) whose value drops the node bytes.
+ */
+enum fpm_localsid_variant {
+	FPM_LOCALSID_PRIMARY,	/* SID exactly as installed in the RIB */
+	FPM_LOCALSID_UA_TWIN,	/* node bytes stripped: uA (/block+func) */
+};
+
+/* 8.2.2 combine_hide_sid(UA): remove the node bytes, shift the rest left. */
+static void fpm_srv6_hide_node(const struct in6_addr *in, uint8_t block_len,
+			       uint8_t node_len, struct in6_addr *out)
+{
+	uint8_t blk = block_len / 8, nod = node_len / 8;
+	uint8_t i, j = 0;
+
+	memset(out, 0, sizeof(*out));
+	for (i = 0; i < blk && i < sizeof(out->s6_addr); i++)
+		out->s6_addr[i] = in->s6_addr[i];
+	for (i = blk + nod; i < sizeof(in->s6_addr); i++)
+		out->s6_addr[blk + j++] = in->s6_addr[i];
+}
+
 static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					   struct zebra_dplane_ctx *ctx,
 					   uint8_t *data, size_t datalen,
-					   bool fpm, bool force_nhg)
+					   bool fpm, bool force_nhg,
+					   enum fpm_localsid_variant variant)
 {
 	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
 	struct srv6_locator *l, *locator = NULL;
@@ -1088,12 +1166,27 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 	req->r.rtm_dst_len = p->prefixlen;
 	req->r.rtm_scope = RT_SCOPE_UNIVERSE;
 
+	seg6local_ctx = &nexthop->nh_srv6->seg6local_ctx;
+
+	if (variant == FPM_LOCALSID_UA_TWIN)
+		req->r.rtm_dst_len =
+			seg6local_ctx->block_len + seg6local_ctx->function_len;
+
 	if (cmd == RTM_DELSRV6LOCALSID)
 		req->r.rtm_protocol = zebra2proto(dplane_ctx_get_old_type(ctx));
 	else
 		req->r.rtm_protocol = zebra2proto(dplane_ctx_get_type(ctx));
 
-	if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE, &p->u.prefix, bytelen))
+	if (variant == FPM_LOCALSID_UA_TWIN) {
+		struct in6_addr ua_sid;
+
+		fpm_srv6_hide_node(&p->u.prefix6, seg6local_ctx->block_len,
+				   seg6local_ctx->node_len, &ua_sid);
+		if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE,
+				 &ua_sid, bytelen))
+			return 0;
+	} else if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE,
+				&p->u.prefix, bytelen))
 		return 0;
 
 	/* Table corresponding to this route. */
@@ -1124,8 +1217,6 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 			(cmd == RTM_NEWSRV6LOCALSID) ? "RTM_NEWSRV6LOCALSID" : "RTM_DELSRV6LOCALSID", p, dplane_ctx_get_vrf(ctx),
 			table_id);
 
-	seg6local_ctx = &nexthop->nh_srv6->seg6local_ctx;
-
 	nest =
 		nl_attr_nest(&req->n, datalen, 
 					FPM_SRV6_LOCALSID_FORMAT);
@@ -1147,6 +1238,10 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 		func_len = DEFAULT_SRV6_LOCALSID_FORMAT_FUNCTION_LEN;
 		arg_len = DEFAULT_SRV6_LOCALSID_FORMAT_ARGUMENT_LEN;
 	}
+
+	/* The uA twin hides the node bits entirely (8.2.2 semantics). */
+	if (variant == FPM_LOCALSID_UA_TWIN)
+		node_len = 0;
 
 	if (!nl_attr_put8(
 			&req->n, datalen, 
@@ -1192,17 +1287,32 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					action))
 			return -1;
 		break;
-	case ZEBRA_SEG6_LOCAL_ACTION_END_X:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_X: {
+		const struct nexthop *member;
+
 		action = (locator && CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID)) ? FPM_SRV6_LOCALSID_ACTION_UA : FPM_SRV6_LOCALSID_ACTION_END_X;
 		if (!nl_attr_put32(&req->n, datalen, 
 					FPM_SRV6_LOCALSID_ACTION,
 					action))
 			return -1;
-		if (!nl_attr_put(&req->n, datalen, 
-					FPM_SRV6_LOCALSID_NH6, &seg6local_ctx->nh6,
-					sizeof(struct in6_addr)))
+		if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_VRFNAME,
+				 VRF_DEFAULT_NAME, strlen(VRF_DEFAULT_NAME) + 1))
 			return -1;
+
+		/* One (nexthop, OIF) pair per ECMP member, in nexthop order. */
+		for (ALL_NEXTHOPS_PTR(dplane_ctx_get_ng(ctx), member)) {
+			if (!member->nh_srv6 ||
+			    member->nh_srv6->seg6local_action !=
+				    ZEBRA_SEG6_LOCAL_ACTION_END_X)
+				continue;
+			if (CHECK_FLAG(member->flags, NEXTHOP_FLAG_RECURSIVE) ||
+			    CHECK_FLAG(member->flags, NEXTHOP_FLAG_DUPLICATE))
+				continue;
+			if (!fpm_srv6_put_endx_member(&req->n, datalen, member))
+				return -1;
+		}
 		break;
+	}
 	case ZEBRA_SEG6_LOCAL_ACTION_END_T: {
 		vrf_id_t t_vrf_id = zebra_vrf_lookup_by_table(
 			seg6local_ctx->table, NS_DEFAULT);
@@ -1606,7 +1716,8 @@ static ssize_t netlink_srv6_msg_encode(int cmd,
 			cmd = RTM_DELSRV6LOCALSID;
 
 		if (!netlink_srv6_localsid_msg_encode(
-				cmd, ctx, data, datalen, fpm, force_nhg))
+				cmd, ctx, data, datalen, fpm, force_nhg,
+				FPM_LOCALSID_PRIMARY))
 			return 0;
 	} else if (!sid_zero(nexthop->nh_srv6->seg6_segs)) {
 		if(force_nhg){
@@ -2237,6 +2348,93 @@ static ssize_t netlink_sidlist_msg_encode(int cmd,
 }
 
 #define DPLANE_FPM_NL_BUF_SIZE 65536
+
+/*
+ * Helper: is this seg6local behavior encodable by
+ * netlink_srv6_localsid_msg_encode()? Routes carrying other behaviors (e.g.
+ * SR-TE binding SIDs with End.B6.Encap) have their own downstream channel and
+ * must not be redirected here.
+ */
+static bool fpm_srv6_localsid_action_supported(enum seg6local_action_t action)
+{
+	switch (action) {
+	case ZEBRA_SEG6_LOCAL_ACTION_END:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_X:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_T:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DX4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DX6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+		return true;
+	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_BM:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_S:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_AS:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_AM:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_BPF:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDX4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT6:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT4:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UDT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UN:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_UA:
+		return false;
+	}
+
+	return false;
+}
+
+/*
+ * Helper: does this dplane ctx represent an SRv6 MySID route (seg6local
+ * nexthop) that must be redirected to RTM_NEWSRV6LOCALSID encoding?
+ */
+static bool fpm_ctx_is_srv6_localsid(const struct zebra_dplane_ctx *ctx)
+{
+	const struct nexthop_group *ng = dplane_ctx_get_ng(ctx);
+	const struct nexthop *nh = ng ? ng->nexthop : NULL;
+
+	return nh && nh->nh_srv6 &&
+	       fpm_srv6_localsid_action_supported(nh->nh_srv6->seg6local_action);
+}
+
+/*
+ * Compressed-locator End.X SIDs are published twice (uN+uA and uA); see
+ * enum fpm_localsid_variant.
+ */
+static bool fpm_ctx_needs_ua_twin(const struct zebra_dplane_ctx *ctx)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	const struct nexthop_group *ng = dplane_ctx_get_ng(ctx);
+	const struct nexthop *nh = ng ? ng->nexthop : NULL;
+	const struct seg6local_context *sctx;
+	const struct prefix *p;
+	struct srv6_locator *l, *locator = NULL;
+	struct listnode *node;
+
+	if (!nh || !nh->nh_srv6 ||
+	    nh->nh_srv6->seg6local_action != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+		return false;
+
+	sctx = &nh->nh_srv6->seg6local_ctx;
+	if (!sctx->node_len || sctx->block_len % 8 || sctx->node_len % 8)
+		return false;
+
+	p = dplane_ctx_get_dest(ctx);
+	for (ALL_LIST_ELEMENTS_RO(srv6->locators, node, l)) {
+		if (prefix_match(&l->prefix, p)) {
+			locator = l;
+			break;
+		}
+	}
+
+	return locator && CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID);
+}
+
 /**
  * Encode data plane operation context into netlink and enqueue it in the FPM
  * output buffer.
@@ -2254,6 +2452,7 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	enum dplane_op_e op = dplane_ctx_get_op(ctx);
 	uint32_t flag;
 	struct nexthop *nexthop;
+	bool is_localsid = false;
 
 	/*
 	 * If we were configured to not use next hop groups, then quit as soon
@@ -2263,21 +2462,29 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	    && (op == DPLANE_OP_NH_DELETE || op == DPLANE_OP_NH_INSTALL
 		|| op == DPLANE_OP_NH_UPDATE
 		|| op == DPLANE_OP_PIC_CONTEXT_DELETE || op == DPLANE_OP_PIC_CONTEXT_INSTALL
-		|| op == DPLANE_OP_PIC_CONTEXT_UPDATE)) {
-		return 0;
-	}
- 
+		|| op == DPLANE_OP_PIC_CONTEXT_UPDATE))
+			return 0;
+
+	/* The nexthop group is only valid for route operations. */
+	if (op == DPLANE_OP_ROUTE_INSTALL || op == DPLANE_OP_ROUTE_UPDATE ||
+	    op == DPLANE_OP_ROUTE_DELETE)
+		is_localsid = fpm_ctx_is_srv6_localsid(ctx);
+
 	flag = dplane_ctx_get_flags(ctx);
 
-	if (CHECK_FLAG(flag, ZEBRA_FLAG_FIB_BYPASS)) {
+	/*
+	 * Local SID routes are flagged FIB_BYPASS so that they never reach the
+	 * kernel, but they still have to be programmed into hardware through
+	 * this channel.
+	 */
+	if (CHECK_FLAG(flag, ZEBRA_FLAG_FIB_BYPASS) && !is_localsid)
 		return 0;
-	}
-	
+
 	/*
 	 * Ignore route from default table, because when mgmt port goes down,
 	 * zebra will remove the default route and causing ASIC to blackhole IO.
 	 */
-	if (dplane_ctx_get_table(ctx) == RT_TABLE_DEFAULT) {
+	if (!is_localsid && dplane_ctx_get_table(ctx) == RT_TABLE_DEFAULT) {
 		zlog_debug("%s: discard default table route", __func__);
 		return 0;
 	}
@@ -2287,6 +2494,13 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	switch (op) {
 	case DPLANE_OP_ROUTE_UPDATE:
 	case DPLANE_OP_ROUTE_DELETE:
+		/*
+		 * Local SID updates are overwrites on the receiver side; a
+		 * DEL+NEW pair would tear the SAI entry down and rebuild it.
+		 */
+		if (op == DPLANE_OP_ROUTE_UPDATE && is_localsid)
+			goto localsid_install;
+
 		nexthop = dplane_ctx_get_ng(ctx)->nexthop;
 		if (nexthop && nexthop->nh_srv6) {
 			rv = netlink_srv6_msg_encode(RTM_DELROUTE, ctx,
@@ -2297,6 +2511,15 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 					"%s: netlink_srv6_msg_encode failed",
 					__func__);
 				return 0;
+			}
+			if (is_localsid && fpm_ctx_needs_ua_twin(ctx)) {
+				ssize_t rv2 = netlink_srv6_localsid_msg_encode(
+					RTM_DELSRV6LOCALSID, ctx,
+					&nl_buf[(size_t)rv],
+					sizeof(nl_buf) - (size_t)rv, true,
+					fnc->use_nhg, FPM_LOCALSID_UA_TWIN);
+				if (rv2 > 0)
+					rv += rv2;
 			}
 		} else {
 			rv = netlink_route_multipath_msg_encode(RTM_DELROUTE, ctx,
@@ -2318,6 +2541,7 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 
 		/* FALL THROUGH */
 	case DPLANE_OP_ROUTE_INSTALL:
+localsid_install:
 		nexthop = dplane_ctx_get_ng(ctx)->nexthop;
 		if (nexthop && nexthop->nh_srv6) {
 			rv = netlink_srv6_msg_encode(
@@ -2328,6 +2552,16 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 					"%s: netlink_srv6_msg_encode failed",
 					__func__);
 				return 0;
+			}
+			if (is_localsid && fpm_ctx_needs_ua_twin(ctx)) {
+				ssize_t rv2 = netlink_srv6_localsid_msg_encode(
+					RTM_NEWSRV6LOCALSID, ctx,
+					&nl_buf[nl_buf_len + (size_t)rv],
+					sizeof(nl_buf) - nl_buf_len - (size_t)rv,
+					true, fnc->use_nhg,
+					FPM_LOCALSID_UA_TWIN);
+				if (rv2 > 0)
+					rv += rv2;
 			}
 		} else {
 			rv = netlink_route_multipath_msg_encode(
