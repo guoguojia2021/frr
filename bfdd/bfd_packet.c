@@ -88,6 +88,7 @@ static void bp_bind_ip(int sd, uint16_t port);
 static void bp_set_ipv6opts(int sd);
 static void bp_bind_ipv6(int sd, uint16_t port);
 static void bp_set_recv_buffer(int sd, int len);
+static void bp_set_addr_reuse(int sd, const char *info);
 
 
 /*
@@ -1542,6 +1543,21 @@ void bp_set_prio(int sd, int value)
 #endif
 }
 
+static void bp_set_addr_reuse(int sd, const char *info)
+{
+	if (sockopt_reuseaddr(sd) < 0) {
+		zlog_warn("%s -> %s: failed to set reuseaddr: %s", info, __func__,
+			  strerror(errno));
+		return;
+	}
+
+	if (sockopt_reuseport(sd) < 0) {
+		zlog_warn("%s -> %s: failed to set reuseport: %s", info, __func__,
+			  strerror(errno));
+		return;
+	}
+}
+
 int bp_udp_shop(const struct vrf *vrf)
 {
 	int sd;
@@ -1554,6 +1570,7 @@ int bp_udp_shop(const struct vrf *vrf)
 		zlog_fatal("udp-shop: socket: %s", strerror(errno));
 
 	bp_set_ipopts(sd);
+	bp_set_addr_reuse(sd, "bp_udp_shop");
 	bp_bind_ip(sd, BFD_DEFDESTPORT);
 	bp_set_recv_buffer(sd, SOCK_RECV_BUF_SIZE);
 
@@ -1572,6 +1589,7 @@ int bp_udp_mhop(const struct vrf *vrf)
 		zlog_fatal("udp-mhop: socket: %s", strerror(errno));
 
 	bp_set_ipopts(sd);
+	bp_set_addr_reuse(sd, "bp_udp_mhop");
 	bp_bind_ip(sd, BFD_DEF_MHOP_DEST_PORT);
 	bp_set_recv_buffer(sd, SOCK_RECV_BUF_SIZE);
 
@@ -1819,6 +1837,7 @@ int bp_udp6_shop(const struct vrf *vrf)
 	}
 
 	bp_set_ipv6opts(sd);
+	bp_set_addr_reuse(sd, "bp_udp6_shop");
 	bp_bind_ipv6(sd, BFD_DEFDESTPORT);
 	bp_set_udp6_no_check6(sd);
 	bp_set_recv_buffer(sd, SOCK_RECV_BUF_SIZE);
@@ -1844,6 +1863,7 @@ int bp_udp6_mhop(const struct vrf *vrf)
 	}
 
 	bp_set_ipv6opts(sd);
+	bp_set_addr_reuse(sd, "bp_udp6_mhop");
 	bp_bind_ipv6(sd, BFD_DEF_MHOP_DEST_PORT);
 	bp_set_udp6_no_check6(sd);
 	bp_set_recv_buffer(sd, SOCK_RECV_BUF_SIZE);
@@ -1919,6 +1939,7 @@ int bp_echo_socket(const struct vrf *vrf)
 	}
 
 	bp_set_ipopts(s);
+	bp_set_addr_reuse(s, "bp_echo_socket");
 	bp_bind_ip(s, BFD_DEF_ECHO_PORT);
 	bp_set_prio(s, SOCK_OPT_PRIO_HIGH);
 
@@ -1944,6 +1965,7 @@ int bp_echov6_socket(const struct vrf *vrf)
 	}
 
 	bp_set_ipv6opts(s);
+	bp_set_addr_reuse(s, "bp_echov6_socket");
 	bp_bind_ipv6(s, BFD_DEF_ECHO_PORT);
 	bp_set_prio(s, SOCK_OPT_PRIO_HIGH);
 
