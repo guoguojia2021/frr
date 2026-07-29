@@ -310,6 +310,12 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 				memcpy(&bs->out_sip6, &out_sip6.sa_sin6.sin6_addr,
 				       sizeof(struct in6_addr));
 
+				if (bs->segnum == 2 &&
+				    bs->seg_list[0].s6_addr32[0] != bs->seg_list[1].s6_addr32[0]) {
+					//offload only allowed when 2 IPs have same 32bits prefix on Q200
+					bs->allow_offload = false;
+				}
+
 				if (bs->segnum > 2)
 					bs->allow_offload = false;
 			}
