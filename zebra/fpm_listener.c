@@ -204,6 +204,31 @@ read_fpm_msg(char *buf, size_t buf_len)
 }
 
 /*
+ * SRv6 localsid FPM messages (must match dplane_fpm_nl.c encoding).
+ */
+#define FPM_RTM_NEWSRV6LOCALSID 1000
+#define FPM_RTM_DELSRV6LOCALSID 1001
+
+enum fpm_srv6_localsid_attr {
+	FPM_SRV6_LOCALSID_ATTR_UNSPEC = 0,
+	FPM_SRV6_LOCALSID_ATTR_SID_VALUE = 1,
+	FPM_SRV6_LOCALSID_ATTR_FORMAT = 2,
+	FPM_SRV6_LOCALSID_ATTR_ACTION = 3,
+	FPM_SRV6_LOCALSID_ATTR_VRFNAME = 4,
+	FPM_SRV6_LOCALSID_ATTR_NH6 = 5,
+	FPM_SRV6_LOCALSID_ATTR_NH4 = 6,
+	FPM_SRV6_LOCALSID_ATTR_IIF = 7,
+	FPM_SRV6_LOCALSID_ATTR_OIF = 8,
+};
+
+enum fpm_srv6_localsid_format_attr {
+	FPM_SRV6_LOCALSID_FORMAT_ATTR_BLOCK_LEN = 1,
+	FPM_SRV6_LOCALSID_FORMAT_ATTR_NODE_LEN = 2,
+	FPM_SRV6_LOCALSID_FORMAT_ATTR_FUNC_LEN = 3,
+	FPM_SRV6_LOCALSID_FORMAT_ATTR_ARG_LEN = 4,
+};
+
+/*
  * netlink_msg_type_to_s
  */
 static const char *
@@ -222,6 +247,12 @@ netlink_msg_type_to_s(uint16_t type)
 
 	case RTM_DELNEXTHOP:
 		return "Del Nexthop Group";
+
+	case FPM_RTM_NEWSRV6LOCALSID:
+		return "New SRv6 localsid";
+
+	case FPM_RTM_DELSRV6LOCALSID:
+		return "Del SRv6 localsid";
 
 	default:
 		return "Unknown";
@@ -677,6 +708,114 @@ static void fpm_listener_hexdump(const void *mem, size_t len)
 }
 
 /*
+ * parse_srv6_localsid_msg
+ *
+ * Prints an SRv6 localsid message on a single line, e.g.
+ *
+ *   LOCALSID op=NEW sid=fc00:0:1:2:: dst_len=64 action=2 format=32/16/16/64
+ *            vrf=default nh=2001:db8::2 oif=r1-eth0 nh=2001:db8::3 oif=r1-eth1
+ *
+ * Attributes are walked sequentially, since End.X carries one (nexthop, OIF)
+ * pair per ECMP member and indexing by attribute type would only keep the last
+ * one.
+ */
+static void parse_srv6_localsid_msg(struct nlmsghdr *hdr)
+{
+	struct rtmsg *rtmsg;
+	struct rtattr *rta;
+	size_t len;
+	char buf[INET6_ADDRSTRLEN];
+
+	if (hdr->nlmsg_len < NLMSG_LENGTH(sizeof(*rtmsg))) {
+		fprintf(stderr, "LOCALSID malformed message (len %u)\n",
+			hdr->nlmsg_len);
+		return;
+	}
+
+	rtmsg = NLMSG_DATA(hdr);
+
+	printf("LOCALSID op=%s dst_len=%u",
+	       (hdr->nlmsg_type == FPM_RTM_NEWSRV6LOCALSID) ? "NEW" : "DEL",
+	       rtmsg->rtm_dst_len);
+
+	rta = (struct rtattr *)((char *)rtmsg + sizeof(*rtmsg));
+	len = hdr->nlmsg_len - NLMSG_LENGTH(sizeof(*rtmsg));
+
+	for (; RTA_OK(rta, len); rta = RTA_NEXT(rta, len)) {
+		void *data = RTA_DATA(rta);
+		size_t plen = RTA_PAYLOAD(rta);
+		uint16_t type = rta->rta_type & ~(NLA_F_NESTED | NLA_F_NET_BYTEORDER);
+
+		switch (type) {
+		case FPM_SRV6_LOCALSID_ATTR_SID_VALUE:
+			if (plen >= sizeof(struct in6_addr))
+				printf(" sid=%s",
+				       inet_ntop(AF_INET6, data, buf,
+						 sizeof(buf)));
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_ACTION:
+			if (plen >= sizeof(uint32_t))
+				printf(" action=%u", *(uint32_t *)data);
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_VRFNAME:
+			printf(" vrf=%.*s", (int)plen, (char *)data);
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_NH6:
+			if (plen >= sizeof(struct in6_addr))
+				printf(" nh=%s",
+				       inet_ntop(AF_INET6, data, buf,
+						 sizeof(buf)));
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_NH4:
+			if (plen >= sizeof(struct in_addr))
+				printf(" nh=%s",
+				       inet_ntop(AF_INET, data, buf,
+						 sizeof(buf)));
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_OIF:
+			printf(" oif=%.*s", (int)plen, (char *)data);
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_IIF:
+			printf(" iif=%.*s", (int)plen, (char *)data);
+			break;
+		case FPM_SRV6_LOCALSID_ATTR_FORMAT: {
+			struct rtattr *sub = RTA_DATA(rta);
+			size_t sublen = RTA_PAYLOAD(rta);
+			unsigned int block = 0, node = 0, func = 0, arg = 0;
+
+			for (; RTA_OK(sub, sublen); sub = RTA_NEXT(sub, sublen)) {
+				if (RTA_PAYLOAD(sub) < sizeof(uint8_t))
+					continue;
+				switch (sub->rta_type) {
+				case FPM_SRV6_LOCALSID_FORMAT_ATTR_BLOCK_LEN:
+					block = *(uint8_t *)RTA_DATA(sub);
+					break;
+				case FPM_SRV6_LOCALSID_FORMAT_ATTR_NODE_LEN:
+					node = *(uint8_t *)RTA_DATA(sub);
+					break;
+				case FPM_SRV6_LOCALSID_FORMAT_ATTR_FUNC_LEN:
+					func = *(uint8_t *)RTA_DATA(sub);
+					break;
+				case FPM_SRV6_LOCALSID_FORMAT_ATTR_ARG_LEN:
+					arg = *(uint8_t *)RTA_DATA(sub);
+					break;
+				default:
+					break;
+				}
+			}
+			printf(" format=%u/%u/%u/%u", block, node, func, arg);
+			break;
+		}
+		default:
+			printf(" attr%u=?", type);
+			break;
+		}
+	}
+
+	printf("\n");
+}
+
+/*
  * parse_netlink_msg
  */
 static void parse_netlink_msg(char *buf, size_t buf_len, fpm_msg_hdr_t *fpm)
@@ -718,6 +857,11 @@ static void parse_netlink_msg(char *buf, size_t buf_len, fpm_msg_hdr_t *fpm)
 				ctx->rtmsg->rtm_flags |= RTM_F_OFFLOAD;
 				write(glob->sock, fpm, fpm_msg_len(fpm));
 			}
+			break;
+
+		case FPM_RTM_NEWSRV6LOCALSID:
+		case FPM_RTM_DELSRV6LOCALSID:
+			parse_srv6_localsid_msg(hdr);
 			break;
 
 		default:
@@ -768,6 +912,9 @@ int main(int argc, char **argv)
 	pid_t daemon;
 	int r;
 	bool fork_daemon = false;
+
+	/* Keep output line buffered even when redirected to a log file. */
+	setvbuf(stdout, NULL, _IOLBF, 0);
 
 	memset(glob, 0, sizeof(*glob));
 
