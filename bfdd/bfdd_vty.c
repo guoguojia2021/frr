@@ -421,6 +421,14 @@ static struct json_object *__display_peer_json(struct bfd_session *bs)
 	json_object_int_add(jo, "remote-detect-multiplier",
 			    bs->remote_detect_mult);
 
+	if (bs->bfd_mode != BFD_MODE_TYPE_SBFD_INIT && bs->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO) {
+		json_object_int_add(jo, "Receive interval", bs->detect_TO / 1000);
+		json_object_int_add(jo, "Transmission interval", bs->xmt_TO / 1000);
+		if (bs->cur_timers.required_min_echo != 0)
+			json_object_int_add(jo, "Echo receive interval",
+					    bs->cur_timers.required_min_echo / 1000);
+	}
+
 	_display_rtt(&min, &avg, &max, bs);
 	json_object_int_add(jo, "rtt-min", min);
 	json_object_int_add(jo, "rtt-avg", avg);
