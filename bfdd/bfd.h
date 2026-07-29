@@ -478,7 +478,7 @@ struct sbfd_reflector {
 #define BFD_DEF_DES_MIN_ECHO_TX (300 * 1000) /* microseconds. */
 #define BFD_DEF_REQ_MIN_ECHO_RX (300 * 1000) /* microseconds. */
 #define BFD_DEF_SLOWTX (1000 * 1000) /* microseconds. */
-#define SBFD_ECHO_DEF_SLOWTX	(1000 * 1000) /* microseconds. */
+#define SBFD_ECHO_DEF_SLOWTX	(3000 * 1000) /* microseconds. */
 /** Minimum multi hop TTL. */
 #define BFD_DEF_MHOP_TTL 254
 #define BFD_PKT_LEN 24 /* Length of control packet */

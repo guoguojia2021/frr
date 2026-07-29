@@ -379,25 +379,46 @@ static int ptm_bfd_process_echo_pkt(struct bfd_vrf_global *bvrf, int s)
 
 	/* Update sbfd-echo session state */
 	if (bfd->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
-		sbfd_echo_state_handler(bfd, PTM_BFD_UP);
-		if (bfd->allow_offload
-		    && !bfd->sbfd_echo_hw_offload_delay
-		    && !CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
-			SET_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE);
-			event_add_timer(master, sbfd_echo_hw_offload_delay_cb,
-					bfd, SBFD_ECHO_HW_OFFLOAD_DELAY_TIMER,
-					&bfd->sbfd_echo_hw_offload_delay);
+		if (bfd->allow_offload) {
+			/*
+			 * sbfd session delay up, set it up again in
+			 * sbfd_echo_hw_offload_delay_cb
+			 */
+			if (!bfd->sbfd_echo_hw_offload_delay &&
+			    !CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
+				zlog_info("soft bfd session up, add offload hw timer, local-discr:%u, remote-discr:%u, bfd_name:%s",
+					  bfd->discrs.my_discr, bfd->discrs.remote_discr,
+					  bfd->bfd_name);
+				SET_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE);
+				event_add_timer(master, sbfd_echo_hw_offload_delay_cb,
+						bfd, SBFD_ECHO_HW_OFFLOAD_DELAY_TIMER,
+						&bfd->sbfd_echo_hw_offload_delay);
+			}
+		} else {
+			/* for vsonic sbfd */
+			sbfd_echo_state_handler(bfd, PTM_BFD_UP);
 		}
 
-		if (bfd->echo_xmt_TO != bfd->timers.desired_min_echo_tx) {
-			bfd->echo_xmt_TO = bfd->timers.desired_min_echo_tx;
-			//reset xmt timer TO after UP
-			ptm_bfd_start_xmt_timer(bfd, true);
+		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE)) {
+			bfd->echo_xmt_TO = SBFD_ECHO_DEF_SLOWTX;
+			bfd->echo_detect_TO = 0;
+		} else {
+			if (bfd->allow_offload) {
+				/* Keep software slow time before hw offload */
+				bfd->echo_xmt_TO = SBFD_ECHO_DEF_SLOWTX;
+			} else if (bfd->echo_xmt_TO != bfd->timers.desired_min_echo_tx) {
+				/* software sbfd, should set to fast timer after UP */
+				bfd->echo_xmt_TO = bfd->timers.desired_min_echo_tx;
+				//reset xmt timer TO after UP
+				ptm_bfd_start_xmt_timer(bfd, true);
+			}
+
+			bfd->echo_detect_TO = bfd->detect_mult * bfd->echo_xmt_TO;
 		}
 
-		bfd->echo_detect_TO = bfd->detect_mult * bfd->echo_xmt_TO;
 		/* Update sbfd echo receive timeout. */
-		if (bfd->echo_detect_TO > 0)
+		if (bfd->echo_detect_TO > 0 &&
+		    !CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
 			sbfd_echo_recvtimer_update(bfd);
 		return 0;
 	}

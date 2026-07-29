@@ -735,6 +735,12 @@ void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	bfd->polling = 0;
 	bfd->demand_mode = 0;
 	monotime(&bfd->downtime);
+
+	if (bfd->sbfd_echo_hw_offload_delay) {
+		sbfd_echo_hwoffloadtimer_delete(bfd);
+		UNSET_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE);
+	}
+
 	/* only signal clients when going from non-down->down state */
 	if (old_state != PTM_BFD_DOWN)
 		ptm_bfd_notify(bfd, PTM_BFD_DOWN);
@@ -913,9 +919,17 @@ void sbfd_echo_recvtimer_cb(struct event *t)
 	switch (bs->ses_state) {
 	case PTM_BFD_INIT:
 	case PTM_BFD_UP:
-		ptm_sbfd_echo_sess_dn(bs, BD_PATH_DOWN);
+		ptm_sbfd_echo_sess_dn(bs, BD_ECHO_DETECT_FAILED);
 		break;
 	case PTM_BFD_DOWN:
+		if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
+			zlog_info("%s:  Wait for the offloaded bfd to be down.  bfd: [%s]  bfd'state is %s",
+				  __func__, bs_to_string(bs),
+				  state_list[bs->ses_state].str);
+			sbfd_echo_hwoffloadtimer_delete(bs);
+			UNSET_FLAG(bs->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE);
+			sbfd_echo_recvtimer_update(bs);
+		}
 		break;
 	}
 }
