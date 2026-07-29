@@ -2006,6 +2006,10 @@ const char *bs_to_string(const struct bfd_session *bs)
 	bool is_mhop = CHECK_FLAG(bs->flags, BFD_SESS_FLAG_MH);
 
 	pos = snprintf(buf, sizeof(buf), "mhop:%s", is_mhop ? "yes" : "no");
+	pos += snprintf(buf + pos, sizeof(buf) - pos, " local-discr:%u",
+			bs->discrs.my_discr);
+	pos += snprintf(buf + pos, sizeof(buf) - pos, " remote-discr:%u",
+			bs->discrs.remote_discr);
 	pos += snprintf(buf + pos, sizeof(buf) - pos, " peer:%s",
 			inet_ntop(bs->key.family, &bs->key.peer, addr_buf,
 				  sizeof(addr_buf)));

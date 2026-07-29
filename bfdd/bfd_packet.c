@@ -1286,13 +1286,15 @@ int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
 	*my_discr = ntohl(bep->my_discr);
 	if (*my_discr == 0) {
 		cp_debug(false, &peer, &local, ifindex, vrfid,
-			 "echo packet discriminator (zero)");
+			 "echo packet local discriminator (zero),remote discriminator (%u)",
+			 ntohl(bep->remote_discr));
 	}
 
 	*remote_discr = ntohl(bep->remote_discr);
 	if (*remote_discr == 0) {
 		cp_debug(false, &peer, &local, ifindex, vrfid,
-			 "echo packet discriminator (zero)");
+			 "echo packet remote discriminator (zero),local discriminator (%u)",
+			 ntohl(bep->my_discr));
 	}
 
 	return 0;
@@ -2103,7 +2105,8 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 
 			inet_ntop(AF_INET6, seg_num > 0 ? segment_list : (&bfd->key.peer), dst,
 				  sizeof(dst));
-			zlog_err("sbfd echo send failed, bfd_name:%s, dst:%s, errno:%s",
+			zlog_err("sbfd echo send failed, local-discr:%u,remote-discr:%u,bfd_name:%s,dst:%s,errno:%s",
+				 bfd->discrs.my_discr, bfd->discrs.remote_discr,
 				 bfd->bfd_name, dst, safe_strerror(errno));
 		}
 
@@ -2115,7 +2118,8 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 		char dst[INET6_ADDRSTRLEN] = { 0 };
 
 		inet_ntop(AF_INET6, seg_num > 0 ? segment_list : (&bfd->key.peer), dst, sizeof(dst));
-		zlog_warn("sbfd echo send success, bfd_name:%s, dst:%s, previous tx_fail_pkt:%d",
+		zlog_warn("sbfd echo send success, local-discr:%u,remote-discr:%u,bfd_name:%s,dst:%s,previous tx_fail_pkt:%d",
+			  bfd->discrs.my_discr, bfd->discrs.remote_discr,
 			  bfd->bfd_name, dst, (int)bfd->stats.tx_fail_pkt);
 	}
 	bfd->stats.tx_fail_pkt = 0;
@@ -2195,6 +2199,10 @@ void sbfd_echo_hw_offload_delay_cb(struct event *t)
 
 	bs->echo_hw_xmt_TO = bs->timers.desired_min_echo_tx;
 	bs->echo_hw_detect_TO = bs->detect_mult * bs->echo_hw_xmt_TO;
+
+	zlog_info("start offload hw, local-discr:%u, remote-discr:%u, bfd_name:%s, echo_hw_xmt_TO:%" PRIu64 ", echo_hw_detect_TO:%" PRIu64,
+		  bs->discrs.my_discr, bs->discrs.remote_discr, bs->bfd_name,
+		  bs->echo_hw_xmt_TO, bs->echo_hw_detect_TO);
 
 	sbfd_echo_state_handler(bs, PTM_BFD_UP);
 	bfd_fpm_peer_sendmsg(bs, true);
