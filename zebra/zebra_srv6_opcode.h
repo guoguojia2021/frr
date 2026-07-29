@@ -80,6 +80,11 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
  */
 void zebra_srv6_opcode_vrf_enable(struct vrf *vrf);
 
+/* Retry install of end-x SIDs whose outgoing interface just showed up (called
+ * from the interface add/up paths).
+ */
+void zebra_srv6_opcode_ifp_up(struct interface *ifp);
+
 /* Delete a non-end-x SID (matched by full SID value). */
 int zebra_srv6_opcode_del(struct srv6_locator *locator,
 			  const struct in6_addr *sid_value, char *err,

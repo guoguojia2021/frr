@@ -129,21 +129,34 @@ opcode_sid_endx_lookup(const struct srv6_locator *locator,
 	return NULL;
 }
 
-/* Lookup end-x SID by ifname only (per-interface uniqueness). */
+/*
+ * ECMP member conflict check, 8.2.2 semantics: within the same
+ * (locator, SID value), a member is rejected when either its interface or its
+ * nexthop is already taken by another member. Different SIDs may freely share
+ * interfaces.
+ */
 static struct zebra_srv6_opcode_sid *
-opcode_sid_endx_lookup_by_ifname(const char *ifname)
+opcode_sid_endx_member_conflict(const struct srv6_locator *locator,
+				const struct in6_addr *sid_value,
+				const char *ifname,
+				const struct ipaddr *nexthop)
 {
 	struct listnode *node;
 	struct zebra_srv6_opcode_sid *osid;
 
-	if (!g_opcode_sids || !ifname)
+	if (!g_opcode_sids || !ifname || !nexthop)
 		return NULL;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->locator != locator)
+			continue;
 		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
 			continue;
+		if (!IPV6_ADDR_SAME(&osid->value, sid_value))
+			continue;
 		if (strncmp(osid->endx_ifname, ifname,
-			    sizeof(osid->endx_ifname)) == 0)
+			    sizeof(osid->endx_ifname)) == 0 ||
+		    !ipaddr_cmp(&osid->endx_nexthop, nexthop))
 			return osid;
 	}
 	return NULL;
@@ -268,6 +281,117 @@ zebra_srv6_opcode_get_sm_sid_for_request(const char *locator_name,
 /* Route install / uninstall                                          */
 /* ------------------------------------------------------------------ */
 
+/*
+ * Build the seg6local context shared by every SID of a locator.
+ */
+static void opcode_sid_ctx_format(const struct zebra_srv6_opcode_sid *osid,
+				  struct seg6local_context *ctx)
+{
+	ctx->block_len = osid->locator->block_bits_length;
+	ctx->node_len = osid->locator->node_bits_length;
+	ctx->function_len = osid->locator->function_bits_length;
+	ctx->argument_len = osid->locator->argument_bits_length;
+}
+
+/*
+ * Install (or refresh) the route of an End.X SID.
+ *
+ * Every configured member of the SID becomes one nexthop of a single route, so
+ * that a re-install after a member was added or removed replaces the whole
+ * nexthop set at once. Members whose interface is not known yet are skipped;
+ * zebra_srv6_opcode_ifp_up() retries once the interface shows up.
+ */
+static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
+				     const struct in6_addr *sid_value,
+				     uint16_t prefixlen)
+{
+	struct nexthop_group *ng;
+	struct route_entry *re;
+	struct zebra_vrf *zvrf;
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+	struct prefix p = {};
+	uint32_t members = 0;
+	int ret;
+
+	zvrf = zebra_vrf_lookup_by_id(VRF_DEFAULT);
+	if (!zvrf || !g_opcode_sids)
+		return -1;
+
+	ng = nexthop_group_new();
+	if (!ng)
+		return -1;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		struct seg6local_context ctx = {};
+		struct nexthop *nexthop;
+		struct interface *ifp;
+
+		if (osid->locator != locator)
+			continue;
+		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+			continue;
+		if (!IPV6_ADDR_SAME(&osid->value, sid_value))
+			continue;
+
+		ifp = if_lookup_by_name(osid->endx_ifname, VRF_DEFAULT);
+		if (!ifp) {
+			osid->installed = false;
+			continue;
+		}
+
+		opcode_sid_ctx_format(osid, &ctx);
+
+		nexthop = nexthop_new();
+		nexthop->vrf_id = VRF_DEFAULT;
+		nexthop->ifindex = ifp->ifindex;
+		if (IS_IPADDR_V4(&osid->endx_nexthop)) {
+			nexthop->type = NEXTHOP_TYPE_IPV4_IFINDEX;
+			nexthop->gate.ipv4 = osid->endx_nexthop.ipaddr_v4;
+			ctx.nh4 = osid->endx_nexthop.ipaddr_v4;
+		} else {
+			nexthop->type = NEXTHOP_TYPE_IPV6_IFINDEX;
+			nexthop->gate.ipv6 = osid->endx_nexthop.ipaddr_v6;
+			ctx.nh6 = osid->endx_nexthop.ipaddr_v6;
+		}
+		nexthop_add_srv6_seg6local(nexthop, ZEBRA_SEG6_LOCAL_ACTION_END_X,
+					   &ctx);
+		nexthop_group_add_sorted(ng, nexthop);
+		osid->installed = true;
+		members++;
+	}
+
+	p.family = AF_INET6;
+	p.prefixlen = prefixlen;
+	p.u.prefix6 = *sid_value;
+
+	/* No usable member left: withdraw the route entirely. */
+	if (!members) {
+		nexthop_group_delete(&ng);
+		rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC,
+			   0,
+			   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE |
+				   ZEBRA_FLAG_FIB_BYPASS,
+			   &p, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
+		return 0;
+	}
+
+	re = zebra_rib_route_entry_new(VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
+				       ZEBRA_FLAG_ALLOW_RECURSION |
+					       ZEBRA_FLAG_LOCAL_SID_ROUTE |
+					       ZEBRA_FLAG_FIB_BYPASS,
+				       0, zvrf->table_id, 0, 0, 0, 0);
+	if (!re) {
+		nexthop_group_delete(&ng);
+		return -1;
+	}
+
+	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p, NULL, re, ng, false);
+	nexthop_group_delete(&ng);
+
+	return (ret < 0) ? -1 : 0;
+}
+
 static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 {
 	struct prefix p = {};
@@ -313,10 +437,9 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		break;
 	}
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X:
-		/* end-x is currently CLI-tracked only; do not install yet.
-		 * Datapath wiring lands in a follow-up iteration.
-		 */
-		return 0;
+		/* All members of this SID share one route; rebuild it as a whole. */
+		return opcode_sid_endx_reinstall(osid->locator, &osid->value,
+						 osid->prefixlen);
 	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_T:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
@@ -345,6 +468,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	ctx.block_len = osid->locator->block_bits_length;
 	ctx.node_len = osid->locator->node_bits_length;
 	ctx.function_len = osid->locator->function_bits_length;
+	ctx.argument_len = osid->locator->argument_bits_length;
 
 	nexthop.type = NEXTHOP_TYPE_IFINDEX;
 	nexthop.ifindex = ifp->ifindex;
@@ -359,7 +483,8 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	 */
 	re = zebra_rib_route_entry_new(VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
 				       ZEBRA_FLAG_ALLOW_RECURSION |
-					       ZEBRA_FLAG_LOCAL_SID_ROUTE,
+					       ZEBRA_FLAG_LOCAL_SID_ROUTE |
+					       ZEBRA_FLAG_FIB_BYPASS,
 				       0, zvrf->table_id, 0, 0, 0, 0);
 	if (!re) {
 		nexthop_del_srv6_seg6local(&nexthop);
@@ -393,8 +518,15 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 	p.prefixlen = osid->prefixlen;
 	p.u.prefix6 = osid->value;
 
+	/*
+	 * Drops the whole route, including the other members when this is an
+	 * End.X SID. Callers that only retire one member (see
+	 * zebra_srv6_opcode_endx_del) must unlink it first and then rebuild the
+	 * route from the remaining members instead of calling this.
+	 */
 	rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
-		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE,
+		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE |
+			   ZEBRA_FLAG_FIB_BYPASS,
 		   &p, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
 
 	osid->installed = false;
@@ -530,10 +662,10 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 	}
 
 	if (is_endx) {
-		if (opcode_sid_endx_lookup_by_ifname(endx_ifname)) {
+		if (opcode_sid_endx_member_conflict(locator, sid_value,
+						    endx_ifname, endx_nexthop)) {
 			snprintf(err, err_sz,
-				 "end-x SID on interface %s already configured, "
-				 "please delete it first",
+				 "endx ifName %s and nexthop is already exist.",
 				 endx_ifname);
 			return -1;
 		}
@@ -605,9 +737,18 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 			return 0;
 	}
 
-	/* end-x is currently CLI-tracked only; skip SID Manager + install. */
-	if (is_endx)
+	/*
+	 * End.X keeps out of the SID Manager: all ECMP members of a SID share
+	 * one SID value while each carries a distinct srv6_sid_ctx, so an
+	 * explicit allocation would fail from the second member on. Install the
+	 * route directly instead.
+	 */
+	if (is_endx) {
+		if (opcode_sid_install(osid) < 0)
+			zlog_warn("%s: route install failed for SID %pI6 under locator %s",
+				  __func__, &osid->value, locator->name);
 		return 0;
+	}
 
 	/* Register the SID with the SID Manager (explicit allocation). */
 	{
@@ -655,7 +796,31 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 
 	osid = opcode_sid_lookup(locator, sid_value);
 	if (!osid) {
+		struct listnode *node, *nnode;
+		struct zebra_srv6_opcode_sid *member;
+		bool found = false;
 		char buf[INET6_ADDRSTRLEN];
+
+		/*
+		 * "no opcode WORD" on an End.X SID drops every ECMP member at
+		 * once (opcode_sid_lookup deliberately skips End.X entries).
+		 * The first uninstalled member withdraws the shared route.
+		 */
+		for (ALL_LIST_ELEMENTS(g_opcode_sids, node, nnode, member)) {
+			if (member->locator != locator)
+				continue;
+			if (member->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+				continue;
+			if (!IPV6_ADDR_SAME(&member->value, sid_value))
+				continue;
+
+			opcode_sid_uninstall(member);
+			listnode_delete(g_opcode_sids, member);
+			opcode_sid_free(member);
+			found = true;
+		}
+		if (found)
+			return 0;
 
 		inet_ntop(AF_INET6, sid_value, buf, sizeof(buf));
 		snprintf(err, err_sz,
@@ -698,9 +863,17 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
 		return -1;
 	}
 
-	/* end-x is not installed in RIB yet; just unlink. */
-	listnode_delete(g_opcode_sids, osid);
-	opcode_sid_free(osid);
+	/*
+	 * Unlink first, then rebuild the route from the members that are left:
+	 * the route is withdrawn only when this was the last one.
+	 */
+	{
+		uint16_t prefixlen = osid->prefixlen;
+
+		listnode_delete(g_opcode_sids, osid);
+		opcode_sid_free(osid);
+		opcode_sid_endx_reinstall(locator, sid_value, prefixlen);
+	}
 	return 0;
 }
 
@@ -749,6 +922,35 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 				  __func__, &osid->value, osid->vrfname);
 
 		opcode_sid_notify_allocated(osid);
+	}
+}
+
+void zebra_srv6_opcode_ifp_up(struct interface *ifp)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !ifp)
+		return;
+
+	/*
+	 * An end-x SID configured before its interface existed could not be
+	 * installed; retry now. Members of the same SID share one route, so
+	 * rebuilding once per pending member is idempotent.
+	 */
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->installed)
+			continue;
+		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+			continue;
+		if (strncmp(osid->endx_ifname, ifp->name,
+			    sizeof(osid->endx_ifname)) != 0)
+			continue;
+
+		if (opcode_sid_endx_reinstall(osid->locator, &osid->value,
+					      osid->prefixlen) < 0)
+			zlog_warn("%s: retry install still failing for end-x SID %pI6 (iface %s)",
+				  __func__, &osid->value, osid->endx_ifname);
 	}
 }
 

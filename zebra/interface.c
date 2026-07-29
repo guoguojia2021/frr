@@ -37,6 +37,7 @@
 #include "zebra/zebra_evpn_mh.h"
 #include "zebra/zebra_trace.h"
 #include "zebra/zebra_db.h"
+#include "zebra/zebra_srv6_opcode.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZINFO, "Zebra Interface Information");
 
@@ -583,6 +584,9 @@ void if_add_update(struct interface *ifp)
 				   ifp->name, ifp->vrf->name, ifp->vrf->vrf_id,
 				   ifp->ifindex);
 	}
+
+	/* An end-x SID may have been configured before this interface existed. */
+	zebra_srv6_opcode_ifp_up(ifp);
 }
 
 /* Install connected routes corresponding to an interface. */
@@ -978,6 +982,9 @@ void if_up(struct interface *ifp, bool install_connected)
 	event_ignore_late_timer(zif->speed_update);
 
 	if_addr_wakeup(ifp);
+
+	/* An end-x SID may be waiting for this interface to become usable. */
+	zebra_srv6_opcode_ifp_up(ifp);
 
 	rib_update_handle_vrf_all(RIB_UPDATE_KERNEL, ZEBRA_ROUTE_KERNEL);
 }
