@@ -549,7 +549,7 @@ void ptm_sbfd_init_reset(struct bfd_session *bfd)
 }
 void ptm_sbfd_echo_reset(struct bfd_session *bfd)
 {
-	bfd->echo_xmt_TO = SBFD_ECHO_DEF_SLOWTX;
+	bfd->echo_xmt_TO = bfd->allow_offload ? SBFD_ECHO_DEF_SLOWTX : BFD_DEF_SLOWTX;
 	bfd->echo_detect_TO = 0;
 	ptm_sbfd_echo_xmt_TO(bfd);
 }
@@ -1726,13 +1726,7 @@ void bs_set_slow_timers(struct bfd_session *bs)
 	bs->xmt_TO = BFD_DEF_SLOWTX;
 
 	/* add for sbfd-echo slow connection  */
-	if (BFD_MODE_TYPE_SBFD_ECHO == bs->bfd_mode) {
-		bs->echo_xmt_TO = SBFD_ECHO_DEF_SLOWTX;
-		bs->timers.desired_min_echo_tx = BFD_DEFDESIREDMINTX;
-		bs->timers.required_min_echo_rx = BFD_DEFDESIREDMINTX;
-		bs->peer_profile.min_echo_rx = BFD_DEFDESIREDMINTX;
-		bs->peer_profile.min_echo_tx = BFD_DEFDESIREDMINTX;
-	}
+	bs->echo_xmt_TO = bs->allow_offload ? SBFD_ECHO_DEF_SLOWTX : BFD_DEF_SLOWTX;
 }
 
 void bfd_set_echo(struct bfd_session *bs, bool echo)
