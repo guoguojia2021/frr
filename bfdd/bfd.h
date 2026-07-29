@@ -258,9 +258,10 @@ enum bfd_session_flags {
 };
 
 enum bfd_mode_type {
-	BFD_MODE_TYPE_BFD = 0,
-	BFD_MODE_TYPE_SBFD_ECHO = 1,
-	BFD_MODE_TYPE_SBFD_INIT = 2,
+	BFD_MODE_TYPE_NONE = 0,
+	BFD_MODE_TYPE_BFD = 1,
+	BFD_MODE_TYPE_SBFD_ECHO = 2,
+	BFD_MODE_TYPE_SBFD_INIT = 3,
 };
 
 /*

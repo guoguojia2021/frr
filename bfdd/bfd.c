@@ -376,7 +376,8 @@ int bfd_session_enable(struct bfd_session *bs)
 			   bs->flags);
 	}
 
-	if (bs->bfd_mode == BFD_MODE_TYPE_BFD && !CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO)) {
+	if (bs->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO && bs->bfd_mode != BFD_MODE_TYPE_SBFD_INIT &&
+	    !CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO)) {
 		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local))) {
 			if (bglobal.debug_peer_event) {
 				char addr_buf[INET6_ADDRSTRLEN] = {0};
@@ -625,7 +626,8 @@ void ptm_bfd_echo_start(struct bfd_session *bfd)
 static bool ptm_bfd_validate_frc(struct bfd_session *bfd)
 {
 	if (bglobal.bg_enable_frc == true) {
-		if (bfd->bfd_mode == BFD_MODE_TYPE_BFD &&
+		if (bfd->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO &&
+		    bfd->bfd_mode != BFD_MODE_TYPE_SBFD_INIT &&
 		    !CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_MH) &&
 		    !CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_ECHO))
 			return true;
@@ -725,7 +727,7 @@ void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	UNSET_FLAG(bfd->flags, BFD_SESS_FLAG_MAC_SET);
 	memset(bfd->peer_hw_addr, 0, sizeof(bfd->peer_hw_addr));
 	/* reset local address ,it might has been be changed after bfd is up*/
-	if (bfd->bfd_mode == BFD_MODE_TYPE_BFD)
+	if (bfd->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO && bfd->bfd_mode != BFD_MODE_TYPE_SBFD_INIT)
 		memset(&bfd->local_address, 0, sizeof(bfd->local_address));
 
 	/* reset RTT */
@@ -1021,10 +1023,10 @@ struct bfd_session *bfd_session_new(enum bfd_mode_type mode)
 	bs->timers.desired_min_echo_tx = BFD_DEF_DES_MIN_ECHO_TX;
 	bs->detect_mult = BFD_DEFDETECTMULT;
 	bs->mh_ttl = BFD_DEF_MHOP_TTL;
-	if (mode == BFD_MODE_TYPE_BFD)
-		bs->ses_state = PTM_BFD_DOWN;
-	else
+	if (mode == BFD_MODE_TYPE_SBFD_ECHO || mode == BFD_MODE_TYPE_SBFD_INIT)
 		bs->ses_state = PTM_BFD_INIT;
+	else
+		bs->ses_state = PTM_BFD_DOWN;
 
 	/* Initiate connection with slow timers. */
 	bs_set_slow_timers(bs);
@@ -1153,7 +1155,7 @@ struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc)
 	}
 
 	/* Get BFD session storage with its defaults. */
-	bfd = bfd_session_new(BFD_MODE_TYPE_BFD);
+	bfd = bfd_session_new(BFD_MODE_TYPE_NONE);
 
 	/*
 	 * Store interface/VRF name in case we need to delay session
