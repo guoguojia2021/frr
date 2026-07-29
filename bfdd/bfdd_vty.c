@@ -30,9 +30,32 @@
 #define LOCAL_INTF_STR "Configure local interface name to use\n"
 #define DETAIL_STR "BFD detail information\n"
 
+#define SESSION_NAME_WIDE_INDEX 0
+#define PEER_ADDR_WIDE_INDEX 1
+#define LOCAL_ADDR_WIDE_INDEX 2
+#define ENCAP_DIP_WIDE_INDEX 3
+#define ENCAP_SIP_WIDE_INDEX 4
+
+#define SESSION_NAME_WIDE_MIN 8
+#define PEER_ADDR_WIDE_MIN 11
+#define LOCAL_ADDR_WIDE_MIN 12
+#define ENCAP_DIP_WIDE_MIN 8
+#define ENCAP_SIP_WIDE_MIN 8
+
 /*
  * Prototypes
  */
+struct bfd_session_statistic {
+	unsigned long all_session_count;
+	unsigned long up_session_count;
+	unsigned long down_session_count;
+	unsigned long init_session_count;
+	unsigned long admin_down_session_count;
+};
+static void
+update_session_statistic(const struct bfd_session *bs,
+			 struct bfd_session_statistic *session_statistic);
+static void _get_display_peer_brief_wide(struct hash_bucket *hb, void *arg);
 static int bfd_configure_peer(struct bfd_peer_cfg *bpc, bool mhop,
 			      const struct sockaddr_any *peer,
 			      const struct sockaddr_any *local,
@@ -416,6 +439,8 @@ struct bfd_vrf_tuple {
 	struct json_object *jo;
 	const char *bfdname;
 	bool detail;
+	struct bfd_session_statistic session_statistic;
+	uint32_t *max_wide_list;
 };
 
 static void _display_peer_iter(struct hash_bucket *hb, void *arg)
@@ -798,25 +823,71 @@ static void _clear_peer_counter(struct bfd_session *bs)
 	bs->stats.tx_echo_pkt = 0;
 }
 
-static void _display_peer_brief(struct vty *vty, struct bfd_session *bs)
+static void
+update_session_statistic(const struct bfd_session *bs,
+			 struct bfd_session_statistic *session_statistic)
+{
+	session_statistic->all_session_count++;
+	switch (bs->ses_state) {
+	case PTM_BFD_ADM_DOWN:
+		session_statistic->admin_down_session_count++;
+		break;
+	case PTM_BFD_DOWN:
+		session_statistic->down_session_count++;
+		break;
+	case PTM_BFD_INIT:
+		session_statistic->init_session_count++;
+		break;
+	case PTM_BFD_UP:
+		session_statistic->up_session_count++;
+		break;
+	default:
+		break;
+	}
+}
+
+static void _display_peer_brief(struct vty *vty, struct bfd_session *bs,
+				struct bfd_vrf_tuple *bvt)
 {
 	char addr_buf[INET6_ADDRSTRLEN];
+	const char *buf = "N/A";
 
-	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_MH)) {
-		vty_out(vty, "%-10u", bs->discrs.my_discr);
-		inet_ntop(bs->key.family, &bs->key.local, addr_buf, sizeof(addr_buf));
-		vty_out(vty, " %-40s", addr_buf);
-		inet_ntop(bs->key.family, &bs->key.peer, addr_buf, sizeof(addr_buf));
-		vty_out(vty, " %-40s", addr_buf);
-		vty_out(vty, "%-15s\n", state_list[bs->ses_state].str);
+	vty_out(vty, "%s", strlen(bs->bfd_name) == 0 ? buf : bs->bfd_name);
+	if (strlen(bs->bfd_name) == 0) {
+		vty_out(vty, "%*s", (int)(bvt->max_wide_list[SESSION_NAME_WIDE_INDEX] - 1), " ");
 	} else {
-		vty_out(vty, "%-10u", bs->discrs.my_discr);
-		vty_out(vty, " %-40s", satostr(&bs->local_address));
-		inet_ntop(bs->key.family, &bs->key.peer, addr_buf, sizeof(addr_buf));
-		vty_out(vty, " %-40s", addr_buf);
-
-		vty_out(vty, "%-15s\n", state_list[bs->ses_state].str);
+		vty_out(vty, "%*s",
+			(int)(bvt->max_wide_list[SESSION_NAME_WIDE_INDEX] - strlen(bs->bfd_name) + 2),
+			" ");
 	}
+	vty_out(vty, "%-13u", bs->discrs.my_discr);
+	vty_out(vty, "%-11s", bfd_mode_type_to_string(bs->bfd_mode));
+	inet_ntop(bs->key.family, &bs->key.peer, addr_buf, sizeof(addr_buf));
+	vty_out(vty, "%s", addr_buf);
+	vty_out(vty, "%*s", (int)(bvt->max_wide_list[PEER_ADDR_WIDE_INDEX] - strlen(addr_buf) + 2),
+		" ");
+	inet_ntop(bs->key.family, &bs->key.local, addr_buf, sizeof(addr_buf));
+	vty_out(vty, "%s", addr_buf);
+	vty_out(vty, "%*s", (int)(bvt->max_wide_list[LOCAL_ADDR_WIDE_INDEX] - strlen(addr_buf) + 2),
+		" ");
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
+		char *list = sbfd_sidlist_to_string(bs->seg_list, bs->segnum);
+
+		vty_out(vty, "%s", list);
+		vty_out(vty, "%*s",
+			(int)(bvt->max_wide_list[ENCAP_DIP_WIDE_INDEX] - strlen(list) + 2), " ");
+		inet_ntop(AF_INET6, &bs->out_sip6, addr_buf, sizeof(addr_buf));
+		vty_out(vty, "%s", addr_buf);
+		vty_out(vty, "%*s",
+			(int)(bvt->max_wide_list[ENCAP_SIP_WIDE_INDEX] - strlen(addr_buf) + 2), " ");
+	} else {
+		vty_out(vty, "%s", buf);
+		vty_out(vty, "%*s", (int)(bvt->max_wide_list[ENCAP_DIP_WIDE_INDEX] - 1), " ");
+		vty_out(vty, "%s", buf);
+		vty_out(vty, "%*s", (int)(bvt->max_wide_list[ENCAP_SIP_WIDE_INDEX] - 1), " ");
+	}
+	vty_out(vty, "%-8s\n", state_list[bs->ses_state].str);
+	update_session_statistic(bs, &bvt->session_statistic);
 }
 
 static void _display_peer_brief_iter(struct hash_bucket *hb, void *arg)
@@ -835,31 +906,90 @@ static void _display_peer_brief_iter(struct hash_bucket *hb, void *arg)
 		return;
 	}
 
-	_display_peer_brief(vty, bs);
+	_display_peer_brief(vty, bs, bvt);
+}
+
+static void _get_display_peer_brief_wide(struct hash_bucket *hb, void *arg)
+{
+	struct bfd_vrf_tuple *bvt = arg;
+	struct bfd_session *bs = hb->data;
+	char addr_buf[INET6_ADDRSTRLEN];
+
+	if (!bvt)
+		return;
+
+	if (bvt->vrfname) {
+		if (!bs->key.vrfname[0] ||
+		    !strmatch(bs->key.vrfname, bvt->vrfname))
+			return;
+	}
+
+	if (bvt->max_wide_list[SESSION_NAME_WIDE_INDEX] < strlen(bs->bfd_name))
+		bvt->max_wide_list[SESSION_NAME_WIDE_INDEX] = strlen(bs->bfd_name);
+
+	inet_ntop(bs->key.family, &bs->key.peer, addr_buf, sizeof(addr_buf));
+	if (bvt->max_wide_list[PEER_ADDR_WIDE_INDEX] < strlen(addr_buf))
+		bvt->max_wide_list[PEER_ADDR_WIDE_INDEX] = strlen(addr_buf);
+
+	inet_ntop(bs->key.family, &bs->key.local, addr_buf, sizeof(addr_buf));
+	if (bvt->max_wide_list[LOCAL_ADDR_WIDE_INDEX] < strlen(addr_buf))
+		bvt->max_wide_list[LOCAL_ADDR_WIDE_INDEX] = strlen(addr_buf);
+
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
+		char *list = sbfd_sidlist_to_string(bs->seg_list, bs->segnum);
+
+		if (bvt->max_wide_list[ENCAP_DIP_WIDE_INDEX] < strlen(list))
+			bvt->max_wide_list[ENCAP_DIP_WIDE_INDEX] = strlen(list);
+
+		inet_ntop(AF_INET6, &bs->out_sip6, addr_buf, sizeof(addr_buf));
+		if (bvt->max_wide_list[ENCAP_SIP_WIDE_INDEX] < strlen(addr_buf))
+			bvt->max_wide_list[ENCAP_SIP_WIDE_INDEX] = strlen(addr_buf);
+	}
 }
 
 static void _display_peers_brief(struct vty *vty, const char *vrfname, bool use_json)
 {
 	struct json_object *jo;
 	struct bfd_vrf_tuple bvt = {0};
+	uint32_t max_wide_list[5] = {SESSION_NAME_WIDE_MIN,
+				     PEER_ADDR_WIDE_MIN,
+				     LOCAL_ADDR_WIDE_MIN,
+				     ENCAP_DIP_WIDE_MIN,
+				     ENCAP_SIP_WIDE_MIN};
 
 	bvt.vrfname = vrfname;
+	bvt.max_wide_list = max_wide_list;
 
 	if (!use_json) {
 		bvt.vty = vty;
+		bfd_id_iterate(_get_display_peer_brief_wide, &bvt);
 
-		vty_out(vty, "Session count: %lu\n", bfd_get_session_count());
-		vty_out(vty, "%-10s", "SessionId");
-		vty_out(vty, " %-40s", "LocalAddress");
-		vty_out(vty, " %-40s", "PeerAddress");
-		vty_out(vty, "%-15s\n", "Status");
-
-		vty_out(vty, "%-10s", "=========");
-		vty_out(vty, " %-40s", "============");
-		vty_out(vty, " %-40s", "===========");
-		vty_out(vty, "%-15s\n", "======");
+		vty_out(vty, "%s", "SessName");
+		vty_out(vty, "%*s", bvt.max_wide_list[SESSION_NAME_WIDE_INDEX] - SESSION_NAME_WIDE_MIN + 2, " ");
+		vty_out(vty, "%-13s", "SessId");
+		vty_out(vty, "%-11s", "Mode");
+		vty_out(vty, "%s", "PeerAddress");
+		vty_out(vty, "%*s", bvt.max_wide_list[PEER_ADDR_WIDE_INDEX] - PEER_ADDR_WIDE_MIN + 2, " ");
+		vty_out(vty, "%s", "LocalAddress");
+		vty_out(vty, "%*s", bvt.max_wide_list[LOCAL_ADDR_WIDE_INDEX] - LOCAL_ADDR_WIDE_MIN + 2, " ");
+		vty_out(vty, "%s", "EncapDIP");
+		vty_out(vty, "%*s", bvt.max_wide_list[ENCAP_DIP_WIDE_INDEX] - ENCAP_DIP_WIDE_MIN + 2, " ");
+		vty_out(vty, "%s", "EncapSIP");
+		vty_out(vty, "%*s", bvt.max_wide_list[ENCAP_SIP_WIDE_INDEX] - ENCAP_SIP_WIDE_MIN + 2, " ");
+		vty_out(vty, "%-8s\n", "Status");
 
 		bfd_id_iterate(_display_peer_brief_iter, &bvt);
+
+		vty_out(vty, "\nAll session count: %lu\n",
+			bvt.session_statistic.all_session_count);
+		vty_out(vty, "Up session count: %lu\n",
+			bvt.session_statistic.up_session_count);
+		vty_out(vty, "Down session count: %lu\n",
+			bvt.session_statistic.down_session_count);
+		vty_out(vty, "Init session count: %lu\n",
+			bvt.session_statistic.init_session_count);
+		vty_out(vty, "Admin down session count: %lu\n",
+			bvt.session_statistic.admin_down_session_count);
 		return;
 	}
 
@@ -968,10 +1098,11 @@ void _display_rtt(uint32_t *min, uint32_t *avg, uint32_t *max,
  * Show commands.
  */
 DEFPY(bfd_show_by_bfdname, bfd_show_by_bfdname_cmd,
-      "show bfd [vrf NAME$vrf_name] name BFDNAME$bfdname [json] [detail]",
+      "show bfd [vrf NAME$vrf_name] peer name BFDNAME$bfdname [json] [detail]",
       SHOW_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
+	  "BFD peers status\n"
 	  "Specify bfd session name\n"
 	  "bfd session name\n"
 	  JSON_STR DETAIL_STR)
@@ -988,10 +1119,11 @@ DEFPY(bfd_show_by_bfdname, bfd_show_by_bfdname_cmd,
 }
 
 DEFPY(bfd_show_counters_by_bfdname, bfd_show_counters_by_bfdname_cmd,
-      "show bfd [vrf NAME$vrf_name] name BFDNAME$bfdname counters [json]",
+      "show bfd [vrf NAME$vrf_name] peer name BFDNAME$bfdname counters [json]",
       SHOW_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
+	  "BFD peers status\n"
 	  "Specify bfd session name\n"
 	  "bfd session name\n"
       "Show BFD peer counters information\n"
@@ -1003,10 +1135,11 @@ DEFPY(bfd_show_counters_by_bfdname, bfd_show_counters_by_bfdname_cmd,
 }
 
 DEFPY(bfd_clear_counters_by_bfdname, bfd_clear_counters_by_bfdname_cmd,
-      "clear bfd [vrf NAME$vrfname] name BFDNAME$bfdname counters",
+      "clear bfd [vrf NAME$vrfname] peer name BFDNAME$bfdname counters",
       CLEAR_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
+	  "BFD peers status\n"
 	  "Specify bfd session name\n"
 	  "bfd session name\n"
 	  "clear BFD peer counters information\n")
