@@ -309,6 +309,9 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 					&out_sip6);
 				memcpy(&bs->out_sip6, &out_sip6.sa_sin6.sin6_addr,
 				       sizeof(struct in6_addr));
+
+				if (bs->segnum > 2)
+					bs->allow_offload = false;
 			}
 
 			if (bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
