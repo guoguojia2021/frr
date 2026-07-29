@@ -133,11 +133,11 @@ static void _ptm_bfd_session_del(struct bfd_session *bs, uint8_t diag)
 		zlog_debug("session-delete: %s", bs_to_string(bs));
 
 	/* Change state and notify peer. */
-	bs->ses_state = PTM_BFD_DOWN;
-	bs->local_diag = diag;
+	//bs->ses_state = PTM_BFD_DOWN;
+	//bs->local_diag = diag;
 
-	if (bs->bfd_mode == BFD_MODE_TYPE_BFD)
-		ptm_bfd_snd(bs, 0);
+	//if (bs->bfd_mode == BFD_MODE_TYPE_BFD)
+	//	ptm_bfd_snd(bs, 0);
 
 	/* Session reached refcount == 0, lets delete it. */
 	if (bs->refcount == 0) {
