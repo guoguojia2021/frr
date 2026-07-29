@@ -381,6 +381,24 @@ int bfd_session_enable(struct bfd_session *bs)
 
 	if (bs->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO && bs->bfd_mode != BFD_MODE_TYPE_SBFD_INIT &&
 	    !CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO)) {
+		if (ifp && !memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local))) {
+			char ifip[INET6_ADDRSTRLEN] = {0};
+			struct sockaddr_any lsa;
+
+			get_ip_by_interface(ifp->name, vrf->name, bs->key.family, ifip);
+			if (strtosa(ifip, &lsa) == 0) {
+				switch (bs->key.family) {
+				case AF_INET:
+					memcpy(&bs->key.local, &lsa.sa_sin.sin_addr,
+					       sizeof(lsa.sa_sin.sin_addr));
+					break;
+				case AF_INET6:
+					memcpy(&bs->key.local, &lsa.sa_sin6.sin6_addr,
+					       sizeof(lsa.sa_sin6.sin6_addr));
+					break;
+				}
+			}
+		}
 		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local))) {
 			if (bglobal.debug_peer_event) {
 				char addr_buf[INET6_ADDRSTRLEN] = {0};

@@ -19,7 +19,7 @@
 /*
  * Helpers.
  */
-static void get_ip_by_interface(const char *ifname, const char *vrfname, int family, char *ifip)
+void get_ip_by_interface(const char *ifname, const char *vrfname, int family, char *ifip)
 {
 	char intfip[INET6_ADDRSTRLEN];
 	const struct interface *interface;
@@ -57,7 +57,6 @@ static void bfd_session_get_key(bool mhop, const struct lyd_node *dnode,
 				struct bfd_key *bk)
 {
 	const char *ifname = NULL, *vrfname = NULL;
-	char ifip[INET6_ADDRSTRLEN] = { 0 };
 	struct sockaddr_any psa, lsa;
 
 	/* Required destination parameter. */
@@ -74,12 +73,6 @@ static void bfd_session_get_key(bool mhop, const struct lyd_node *dnode,
 		ifname = yang_dnode_get_string(dnode, "interface");
 		if (strcmp(ifname, "*") == 0)
 			ifname = NULL;
-
-		if (ifname != NULL && !yang_dnode_exists(dnode, "source-addr") &&
-		    psa.sa_sin.sin_family != 0) {
-			get_ip_by_interface(ifname, vrfname, psa.sa_sin.sin_family, ifip);
-			strtosa(ifip, &lsa);
-		}
 	}
 
 	/* Generate the corresponding key. */
