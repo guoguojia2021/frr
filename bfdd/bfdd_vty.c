@@ -116,14 +116,15 @@ static void _display_peer_header(struct vty *vty, struct bfd_session *bs)
 		inet_ntop(bs->key.family, &bs->key.peer, addr_buf,
 			  sizeof(addr_buf)));
 
-	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT)
-		vty_out(vty, " bfd-mode %s", bfd_mode_type_to_string(bs->bfd_mode));
-
 	if (bs->bfd_name[0])
 		vty_out(vty, " name %s", bs->bfd_name);
 
 	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_MH))
 		vty_out(vty, " multihop");
+
+	if (bs->bfd_mode == BFD_MODE_TYPE_BFD || bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO ||
+	    bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT)
+		vty_out(vty, " mode %s", bfd_mode_type_to_string(bs->bfd_mode));
 
 	if (memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local)))
 		vty_out(vty, " local-address %s",
@@ -967,7 +968,7 @@ void _display_rtt(uint32_t *min, uint32_t *avg, uint32_t *max,
  * Show commands.
  */
 DEFPY(bfd_show_by_bfdname, bfd_show_by_bfdname_cmd,
-      "show bfd [vrf NAME$vrf_name] bfd-name BFDNAME$bfdname [json] [detail]",
+      "show bfd [vrf NAME$vrf_name] name BFDNAME$bfdname [json] [detail]",
       SHOW_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
@@ -987,7 +988,7 @@ DEFPY(bfd_show_by_bfdname, bfd_show_by_bfdname_cmd,
 }
 
 DEFPY(bfd_show_counters_by_bfdname, bfd_show_counters_by_bfdname_cmd,
-      "show bfd [vrf NAME$vrf_name] bfd-name BFDNAME$bfdname counters [json]",
+      "show bfd [vrf NAME$vrf_name] name BFDNAME$bfdname counters [json]",
       SHOW_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
@@ -1002,7 +1003,7 @@ DEFPY(bfd_show_counters_by_bfdname, bfd_show_counters_by_bfdname_cmd,
 }
 
 DEFPY(bfd_clear_counters_by_bfdname, bfd_clear_counters_by_bfdname_cmd,
-      "clear bfd [vrf NAME$vrfname] bfd-name BFDNAME$bfdname counters",
+      "clear bfd [vrf NAME$vrfname] name BFDNAME$bfdname counters",
       CLEAR_STR
       "Bidirection Forwarding Detection\n"
       VRF_CMD_HELP_STR
