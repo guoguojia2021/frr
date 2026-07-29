@@ -2505,7 +2505,7 @@ DEFUNSH(VTYSH_BFDD, bfd_peer_enter, bfd_peer_enter_cmd,
 }
 
 DEFUNSH(VTYSH_BFDD, sbfd_echo_peer_enter, sbfd_echo_peer_enter_cmd,
-	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME [multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
+	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME [multihop$multihop] local-address <A.B.C.D|X:X::X:X> [outer-dest-address <A.B.C.D|X:X::X:X>] [vrf NAME] srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
 	"Configure peer\n"
 	"IPv4 peer address\n"
 	"IPv6 peer address\n"
@@ -2517,6 +2517,9 @@ DEFUNSH(VTYSH_BFDD, sbfd_echo_peer_enter, sbfd_echo_peer_enter_cmd,
 	"Configure local\n"
 	"IPv4 local address\n"
 	"IPv6 local address\n"
+	"Configure outer dst address\n"
+	"IPv4 outer dest address\n"
+	"IPv6 outer dest address\n"
 	"Configure VRF\n"
 	"Configure VRF name\n"
 	"Configure source ipv6 address for srv6 encap\n"

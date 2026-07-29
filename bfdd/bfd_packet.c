@@ -68,7 +68,8 @@ int _ptm_sbfd_init_send(struct bfd_session *bs, const void *data, size_t datalen
 #ifdef BFD_LINUX
 static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t family,
 				struct in6_addr *out_sip, struct in6_addr *sip,
-				struct in6_addr *dip, uint16_t src_port, uint16_t dst_port,
+				struct in6_addr *dip, struct sockaddr_any *outer_dip,
+				uint16_t src_port, uint16_t dst_port,
 				uint8_t seg_num, struct in6_addr *segment_list);
 static ssize_t bfd_recv_ipv4_fp(int sd, uint8_t *msgbuf, size_t msgbuflen, uint8_t *ttl,
 				ifindex_t *ifindex, struct sockaddr_any *local,
@@ -2039,7 +2040,7 @@ int _ptm_sbfd_init_send(struct bfd_session *bfd, const void *data, size_t datale
 
 	/*SBFD Control pkt dst port should be 7784, src port can be any but NOT 7784 according to RFC7881 */
 	if (bp_raw_sbfd_red_send(sd, (uint8_t *)data, datalen, bfd->key.family, &bfd->out_sip6,
-				 &local, &peer,
+				 &local, &peer, NULL,
 				 CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_MH) ? BFD_DEF_MHOP_DEST_PORT
 									  : BFD_DEFDESTPORT,
 				 BFD_DEF_SBFD_DEST_PORT, seg_num, segment_list) < 0) {
@@ -2095,8 +2096,8 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 
 	/*SBFD echo pkt dst port should use BFD Echo port 3785, src port can be any according to RFC7881*/
 	if (bp_raw_sbfd_red_send(sd, (uint8_t *)data, datalen, bfd->key.family, &bfd->out_sip6,
-				 &local, &peer, BFD_DEF_ECHO_PORT, BFD_DEF_ECHO_PORT, seg_num,
-				 segment_list) < 0) {
+				 &local, &peer, &bfd->outer_dip, BFD_DEF_ECHO_PORT,
+				 BFD_DEF_ECHO_PORT, seg_num, segment_list) < 0) {
 		if (bfd->stats.tx_fail_pkt <= 1) {
 			char dst[INET6_ADDRSTRLEN] = { 0 };
 
@@ -2556,26 +2557,33 @@ int bp_sbfd_socket(const struct vrf *vrf)
 #ifdef BFD_LINUX
 static void bp_sbfd_encap_srh_ip6h_red(struct ip6_hdr *srh_ip6h, struct in6_addr *sip,
 				       struct in6_addr *dip, uint8_t seg_num, size_t datalen,
-				       uint16_t family)
+				       uint16_t family, uint16_t outer_family)
 {
+	int len = 0;
+	uint16_t pkt_family = outer_family == AF_UNSPEC ? family : outer_family;
+
+	if (outer_family != AF_UNSPEC)
+		len = (outer_family == AF_INET6) ? sizeof(struct ip6_hdr) : sizeof(struct ip);
+
 	/* SRH IPv6 Header */
 	srh_ip6h->ip6_flow = (BFD_TOS_VAL << 20);
 	srh_ip6h->ip6_vfc = 6 << 4;
 
 	if (seg_num == 1) {
 		if (family == AF_INET6) {
-			srh_ip6h->ip6_plen =
-				htons(sizeof(struct ip6_hdr) + sizeof(struct udphdr) + datalen);
-			srh_ip6h->ip6_nxt = IPPROTO_IPV6;
+			srh_ip6h->ip6_plen = htons(len + sizeof(struct ip6_hdr) +
+						   sizeof(struct udphdr) + datalen);
 		} else {
 			srh_ip6h->ip6_plen =
-				htons(sizeof(struct ip) + sizeof(struct udphdr) + datalen);
-			srh_ip6h->ip6_nxt = IPPROTO_IPIP;
+				htons(len + sizeof(struct ip) + sizeof(struct udphdr) + datalen);
 		}
 
+		srh_ip6h->ip6_nxt = (pkt_family == AF_INET6) ? IPPROTO_IPV6 : IPPROTO_IPIP;
 	} else {
-		srh_ip6h->ip6_plen = htons(sizeof(struct ip6_hdr) + sizeof(struct udphdr) +
-					   sizeof(struct ipv6_sr_hdr) +
+		srh_ip6h->ip6_plen = htons(len +
+					   (family == AF_INET6 ? sizeof(struct ip6_hdr)
+							       : sizeof(struct ip)) +
+					   sizeof(struct udphdr) + sizeof(struct ipv6_sr_hdr) +
 					   sizeof(struct in6_addr) * (seg_num - 1) + datalen);
 		srh_ip6h->ip6_nxt = IPPROTO_ROUTING;
 	}
@@ -2586,10 +2594,14 @@ static void bp_sbfd_encap_srh_ip6h_red(struct ip6_hdr *srh_ip6h, struct in6_addr
 }
 
 static void bp_sbfd_encap_srh_rth_red(struct ipv6_sr_hdr *srv6h, struct in6_addr *segment_list,
-				      uint8_t seg_num)
+				      uint8_t seg_num, uint16_t family)
 {
 	//caller should make sure: seg_num > 1
-	srv6h->nexthdr = IPPROTO_IPV6;
+	if (family == AF_INET)
+		srv6h->nexthdr = IPPROTO_IPIP;
+	else
+		srv6h->nexthdr = IPPROTO_IPV6;
+
 	srv6h->hdrlen =
 		GET_RTH_HDR_LEN(RTH_BASE_HEADER_LEN + sizeof(struct in6_addr) * (seg_num - 1));
 	srv6h->type = IPV6_SRCRT_TYPE_4;
@@ -2632,6 +2644,42 @@ static void bp_sbfd_encap_inner_iph(struct ip *iph, struct in6_addr *sip, struct
 	memcpy(&iph->ip_dst, dip, sizeof(iph->ip_dst));
 }
 
+static void bp_sbfd_encap_outer_iph(struct ip *iph, struct in_addr *dip, uint16_t family,
+				    size_t datalen)
+{
+	/* IPv4 Header */
+	iph->ip_v = 4;
+	iph->ip_hl = 5;
+	iph->ip_tos = BFD_TOS_VAL;
+	iph->ip_len = htons(sizeof(struct ip) +
+			    (family == AF_INET ? sizeof(struct ip) : sizeof(struct ip6_hdr)) +
+			    sizeof(struct udphdr) + datalen);
+	iph->ip_id = (uint16_t)frr_weak_random();
+	iph->ip_ttl = BFD_TTL_VAL;
+	iph->ip_p = (family == AF_INET6) ? IPPROTO_IPV6 : IPPROTO_IPIP;
+	iph->ip_sum = 0;
+	memcpy(&iph->ip_src, dip, sizeof(iph->ip_src));
+	memcpy(&iph->ip_dst, dip, sizeof(iph->ip_dst));
+}
+
+static void bp_sbfd_encap_outer_ip6h(struct ip6_hdr *srh_ip6h, struct in6_addr *dip,
+				     uint16_t family, size_t datalen)
+{
+	/* IPv6 Header */
+	srh_ip6h->ip6_flow = (BFD_TOS_VAL << 20);
+	srh_ip6h->ip6_vfc = 6 << 4;
+
+	srh_ip6h->ip6_plen = htons((family == AF_INET ? sizeof(struct ip)
+						      : sizeof(struct ip6_hdr)) +
+				   sizeof(struct udphdr) + datalen);
+
+	srh_ip6h->ip6_nxt = (family == AF_INET6) ? IPPROTO_IPV6 : IPPROTO_IPIP;
+	srh_ip6h->ip6_hlim = BFD_TTL_VAL;
+
+	memcpy(&(srh_ip6h->ip6_src), dip, sizeof(struct in6_addr));
+	memcpy(&(srh_ip6h->ip6_dst), dip, sizeof(struct in6_addr));
+}
+
 static void bp_sbfd_encap_udp6(struct udphdr *udph, struct ip6_hdr *ip6h, uint16_t src_port,
 			       uint16_t dst_port, uint8_t *payload, int payloadlen)
 {
@@ -2669,7 +2717,8 @@ static void bp_sbfd_encap_udp4(struct udphdr *udph, struct ip *iph, uint16_t src
  */
 static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t family,
 				struct in6_addr *out_sip, struct in6_addr *sip,
-				struct in6_addr *dip, uint16_t src_port, uint16_t dst_port,
+				struct in6_addr *dip, struct sockaddr_any *outer_dip,
+				uint16_t src_port, uint16_t dst_port,
 				uint8_t seg_num, struct in6_addr *segment_list)
 {
 	static uint8_t sendbuf[BUF_SIZ];
@@ -2688,6 +2737,10 @@ static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t 
 	struct ipaddr out_sip_addr = { 0 };
 	struct sockaddr_in6 dst_sin6 = { 0 };
 	char buf_addr[INET6_ADDRSTRLEN] = { 0 };
+	uint16_t outer_family = AF_UNSPEC;
+
+	if (outer_dip && outer_dip->sa_sin.sin_family != AF_UNSPEC)
+		outer_family = outer_dip->sa_sin.sin_family;
 
 	memset(sendbuf, 0, sizeof(sendbuf));
 	int total_len = 0;
@@ -2698,7 +2751,7 @@ static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t 
 
 		srh_ip6h = (struct ip6_hdr *)(sendbuf + total_len);
 		bp_sbfd_encap_srh_ip6h_red(srh_ip6h, &out_sip_addr.ipaddr_v6, &segment_list[0],
-					   seg_num, datalen, family);
+					   seg_num, datalen, family, outer_family);
 		total_len += sizeof(struct ip6_hdr);
 
 		memcpy(&dst_sin6.sin6_addr, &segment_list[0], sizeof(struct in6_addr));
@@ -2707,8 +2760,23 @@ static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t 
 	//case with srh header
 	if (seg_num > 1) {
 		psrv6h = (struct ipv6_sr_hdr *)(sendbuf + total_len);
-		bp_sbfd_encap_srh_rth_red(psrv6h, segment_list, seg_num);
+		bp_sbfd_encap_srh_rth_red(psrv6h, segment_list, seg_num,
+					  outer_family == AF_UNSPEC ? family : outer_family);
 		total_len += sizeof(struct ipv6_sr_hdr) + sizeof(struct in6_addr) * (seg_num - 1);
+	}
+
+	if (outer_family != AF_UNSPEC) {
+		if (outer_family == AF_INET6) {
+			ip6h = (struct ip6_hdr *)(sendbuf + total_len);
+			bp_sbfd_encap_outer_ip6h(ip6h, &outer_dip->sa_sin6.sin6_addr, family,
+						 datalen);
+			total_len += sizeof(struct ip6_hdr);
+		} else {
+			iph = (struct ip *)(sendbuf + total_len);
+			bp_sbfd_encap_outer_iph(iph, &outer_dip->sa_sin.sin_addr, family, datalen);
+			iph->ip_sum = in_cksum((const void *)iph, sizeof(struct ip));
+			total_len += sizeof(struct ip);
+		}
 	}
 
 	if (family == AF_INET6) {

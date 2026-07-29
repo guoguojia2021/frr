@@ -542,6 +542,11 @@ module frr-bfdd {
             description "IP address of the peer";
           }
 
+          leaf outer-dest-addr {
+            type inet:ip-address;
+            description "outer dest IP address for echo packet";
+          }
+
           leaf bfd-name {
             type string;
             default "";

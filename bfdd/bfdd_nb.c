@@ -531,6 +531,13 @@ const struct frr_yang_module_info frr_bfdd_info = {
 			}
 		},
 		{
+			.xpath = "/frr-bfdd:bfdd/bfd/sessions/sbfd-echo/outer-dest-addr",
+			.cbs = {
+				.modify = bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_modify,
+				.destroy = bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_destroy,
+			}
+		},
+		{
 			.xpath = "/frr-bfdd:bfdd/bfd/sessions/sbfd-echo/srv6-source-ipv6",
 			.cbs = {
 				.modify = bfdd_bfd_sessions_sbfd_srv6_source_ipv6_modify,

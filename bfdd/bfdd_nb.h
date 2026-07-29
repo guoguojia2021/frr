@@ -117,6 +117,8 @@ int bfdd_bfd_sessions_sbfd_echo_destroy(struct nb_cb_destroy_args *args);
 int bfdd_bfd_sessions_sbfd_echo_dest_addr_modify(struct nb_cb_modify_args *args);
 int bfdd_bfd_sessions_sbfd_echo_mode_modify(struct nb_cb_modify_args *args);
 int bfdd_bfd_sessions_sbfd_echo_dest_addr_destroy(struct nb_cb_destroy_args *args);
+int bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_modify(struct nb_cb_modify_args *args);
+int bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_destroy(struct nb_cb_destroy_args *args);
 int bfdd_bfd_sessions_sbfd_srv6_source_ipv6_modify(struct nb_cb_modify_args *args);
 int bfdd_bfd_sessions_sbfd_srv6_source_ipv6_destroy(struct nb_cb_destroy_args *args);
 int bfdd_bfd_sessions_sbfd_init_remote_discr_modify(struct nb_cb_modify_args *args);

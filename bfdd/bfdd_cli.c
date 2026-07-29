@@ -256,7 +256,8 @@ DEFPY_YANG(
 DEFPY_YANG_NOSH(
 	sbfd_echo_peer_enter, sbfd_echo_peer_enter_cmd,
 	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
+	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> \
+	[outer-dest-address <A.B.C.D|X:X::X:X>$outer_dest_address] [vrf NAME] \
 	srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
 	PEER_STR
 	PEER_IPV4_STR
@@ -269,6 +270,9 @@ DEFPY_YANG_NOSH(
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
+	"Configure outer dst address\n"
+	"IPv4 outer dest address\n"
+	"IPv6 outer dest address\n"
 	VRF_STR
 	VRF_NAME_STR
 	"Configure source ipv6 address for srv6 encap\n"
@@ -308,6 +312,12 @@ DEFPY_YANG_NOSH(
 		data_idx += 1;
 	}
 
+	if (outer_dest_address_str) {
+		snprintf(xpath_sl, sizeof(xpath_sl), "%s/outer-dest-addr", xpath);
+		nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, outer_dest_address_str);
+		data_idx += 2;
+	}
+
 	for (int i = data_idx; i < argc; i++) {
 		snprintf(xpath_sl, sizeof(xpath_sl), "%s/srv6-encap-data", xpath);
 		nb_cli_enqueue_change(vty, xpath_sl, NB_OP_CREATE, argv[i]->arg);
@@ -330,7 +340,8 @@ DEFPY_YANG_NOSH(
 DEFPY_YANG(
 	sbfd_echo_no_peer, sbfd_echo_no_peer_cmd,
 	"no peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
+	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> \
+	[outer-dest-address <A.B.C.D|X:X::X:X>$outer_dest_address] [vrf NAME] \
 	srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
 	NO_STR
 	PEER_STR
@@ -344,6 +355,9 @@ DEFPY_YANG(
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
+	"Configure outer dst address\n"
+	"IPv4 outer dest address\n"
+	"IPv6 outer dest address\n"
 	VRF_STR
 	VRF_NAME_STR
 	"Configure source ipv6 address for srv6 encap\n"
@@ -692,6 +706,10 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 		if (yang_dnode_exists(dnode, "source-addr"))
 			vty_out(vty, " local-address %s",
 				yang_dnode_get_string(dnode, "source-addr"));
+
+		if (yang_dnode_exists(dnode, "outer-dest-addr"))
+			vty_out(vty, " outer-dest-address %s",
+				yang_dnode_get_string(dnode, "outer-dest-addr"));
 
 		if (strcmp(vrf, VRF_DEFAULT_NAME))
 			vty_out(vty, " vrf %s", vrf);
