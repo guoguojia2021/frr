@@ -2093,7 +2093,7 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 
 	sd = bfd->sock;
 
-	local = bfd->key.local;
+	local = bfd->inner_sip;
 	peer = bfd->key.peer;
 
 	/*SBFD echo pkt dst port should use BFD Echo port 3785, src port can be any according to RFC7881*/

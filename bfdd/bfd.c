@@ -88,6 +88,30 @@ static void bfd_profile_set_default(struct bfd_profile *bp)
 	bp->min_tx = BFD_DEFDESIREDMINTX;
 }
 
+static void sbfd_generate_packet_inner_sip(struct bfd_session *bs)
+{
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
+		memcpy(&bs->inner_sip, &bs->key.local, sizeof(struct in6_addr));
+		return;
+	}
+
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
+		//create packet inner sip for sbfd_echo
+		//1) for ipv4, inner sip = original sip + lower 16bits of my_discr
+		//2) for ipv6, inner sip = original sip + my_discr
+		memcpy(&bs->inner_sip, &bs->key.local, sizeof(struct in6_addr));
+		if (bs->key.family == AF_INET) {
+			bs->inner_sip.s6_addr16[1] = htons(0xFFFF & bs->discrs.my_discr);
+			return;
+		}
+
+		if (bs->key.family == AF_INET6) {
+			bs->inner_sip.s6_addr32[3] = htonl(bs->discrs.my_discr);
+			return;
+		}
+	}
+}
+
 struct bfd_profile *bfd_profile_new(const char *name)
 {
 	struct bfd_profile *bp;
@@ -373,6 +397,8 @@ int bfd_session_enable(struct bfd_session *bs)
 			zlog_err("bp_peer_srh_socketv6 error");
 			return 0;
 		}
+
+		sbfd_generate_packet_inner_sip(bs);
 	} else if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_IPV6) == 0) {
 		psock = bp_peer_socket(bs);
 		if (psock == -1) {
