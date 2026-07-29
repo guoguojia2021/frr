@@ -244,7 +244,7 @@ static void srte_policy_detail_display(struct srte_policy *policy,
 
 		RB_FOREACH_SAFE (candidate, srte_candidate_pref_head,
 				 &cpath_group->candidate_paths, safe_cp) {
-			char binding_bfd[64] = "-";
+			char binding_bfd[BFD_NAME_SIZE + 1] = "-";
 
 			if (candidate->bfd_name[0])
 				snprintf(binding_bfd, sizeof(binding_bfd), "%s",
