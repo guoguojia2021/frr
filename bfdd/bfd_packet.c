@@ -57,7 +57,7 @@ ssize_t bfd_recv_ipv6(int sd, uint8_t *msgbuf, size_t msgbuflen, uint8_t *ttl,
 int bp_udp_send(int sd, uint8_t ttl, uint8_t *data, size_t datalen,
 		struct sockaddr *to, socklen_t tolen);
 int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
-		   uint32_t *my_discr, uint64_t *my_rtt);
+		   uint32_t *my_discr, uint32_t *remote_discr);
 static int ptm_bfd_reflector_process_init_packet(struct bfd_vrf_global *bvrf, int s);
 int _ptm_sbfd_init_send(struct bfd_session *bs, const void *data, size_t datalen);
 
@@ -215,7 +215,6 @@ void ptm_bfd_echo_fp_snd(struct bfd_session *bfd)
 	struct iphdr *iph;
 	struct bfd_echo_pkt *beph;
 	static char sendbuff[100];
-	struct timeval time_sent;
 
 	if (!bvrf)
 		return;
@@ -267,11 +266,6 @@ void ptm_bfd_echo_fp_snd(struct bfd_session *bfd)
 	beph->ver = BFD_ECHO_VERSION;
 	beph->len = BFD_ECHO_PKT_LEN;
 	beph->my_discr = htonl(bfd->discrs.my_discr);
-
-	/* RTT calculation: add starting time in packet */
-	monotime(&time_sent);
-	beph->time_sent_sec = htobe64(time_sent.tv_sec);
-	beph->time_sent_usec = htobe64(time_sent.tv_usec);
 
 	total_len += sizeof(struct bfd_echo_pkt);
 	uh->len =
@@ -352,20 +346,23 @@ static int ptm_bfd_process_echo_pkt(struct bfd_vrf_global *bvrf, int s)
 {
 	struct bfd_session *bfd;
 	uint32_t my_discr = 0;
-	uint64_t my_rtt = 0;
+	uint32_t remote_discr = 0;
 	uint8_t ttl = 0;
 
 	/* Receive and parse echo packet. */
-	if (bp_bfd_echo_in(bvrf, s, &ttl, &my_discr, &my_rtt) == -1)
+	if (bp_bfd_echo_in(bvrf, s, &ttl, &my_discr, &remote_discr) == -1)
 		return 0;
 
 	/* Your discriminator not zero - use it to find session */
-	bfd = bfd_id_lookup(my_discr);
+	bfd = bfd_id_lookup(remote_discr);
 	if (bfd == NULL) {
-		if (bglobal.debug_network)
-			zlog_debug("echo-packet: no matching session (id:%u)",
-				   my_discr);
-		return -1;
+		bfd = bfd_id_lookup(my_discr);
+		if (bfd == NULL) {
+			if (bglobal.debug_network)
+				zlog_debug("echo-packet: no matching session (id:%u)",
+					   my_discr);
+			return -1;
+		}
 	}
 
 	if (!CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_ECHO_ACTIVE)) {
@@ -373,16 +370,6 @@ static int ptm_bfd_process_echo_pkt(struct bfd_vrf_global *bvrf, int s)
 			zlog_debug("echo-packet: echo disabled [%s] (id:%u)",
 				   bs_to_string(bfd), my_discr);
 		return -1;
-	}
-
-	/* RTT Calculation: add current RTT to samples */
-	if (my_rtt != 0) {
-		bfd->rtt[bfd->rtt_index] = my_rtt;
-		bfd->rtt_index++;
-		if (bfd->rtt_index >= BFD_RTT_SAMPLE)
-			bfd->rtt_index = 0;
-		if (bfd->rtt_valid < BFD_RTT_SAMPLE)
-			bfd->rtt_valid++;
 	}
 
 	bfd->stats.rx_echo_pkt++;
@@ -1184,7 +1171,7 @@ void bfd_recv_cb(struct event *t)
  * Returns -1 on error or loopback or 0 on success.
  */
 int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
-		   uint32_t *my_discr, uint64_t *my_rtt)
+		   uint32_t *my_discr, uint32_t *remote_discr)
 {
 	struct bfd_echo_pkt *bep;
 	ssize_t rlen;
@@ -1271,20 +1258,14 @@ int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
 	*my_discr = ntohl(bep->my_discr);
 	if (*my_discr == 0) {
 		cp_debug(false, &peer, &local, ifindex, vrfid,
-			 "invalid echo packet discriminator (zero)");
-		return -1;
+			 "echo packet discriminator (zero)");
 	}
 
-#ifdef BFD_LINUX
-	/* RTT Calculation: determine RTT time of IPv4 echo pkt */
-	if (sd == bvrf->bg_echo) {
-		struct timeval time_sent = {0, 0};
-
-		time_sent.tv_sec = be64toh(bep->time_sent_sec);
-		time_sent.tv_usec = be64toh(bep->time_sent_usec);
-		*my_rtt = monotime_since(&time_sent, NULL);
+	*remote_discr = ntohl(bep->remote_discr);
+	if (*remote_discr == 0) {
+		cp_debug(false, &peer, &local, ifindex, vrfid,
+			 "echo packet discriminator (zero)");
 	}
-#endif
 
 	return 0;
 }
@@ -2136,7 +2117,8 @@ void ptm_sbfd_echo_snd(struct bfd_session *bfd)
 	memset(&bep, 0, sizeof(bep));
 	BFD_SETVER(bep.ver, BFD_ECHO_VERSION);
 	bep.len = BFD_ECHO_PKT_LEN;
-	bep.my_discr = htonl(bfd->discrs.my_discr);
+	/* adapt cisco hw bfd echo pkt format */
+	bep.remote_discr = htonl(bfd->discrs.my_discr);
 
 	if (_ptm_sbfd_echo_send(bfd, &bep, BFD_ECHO_PKT_LEN) != 0)
 		return;

@@ -157,13 +157,14 @@ struct bfd_echo_pkt {
 		uint32_t byteFields;
 		struct {
 			uint8_t ver;
+			uint8_t flags;
+			uint8_t detect_mult;
 			uint8_t len;
-			uint16_t reserved;
 		};
 	};
 	uint32_t my_discr;
-	uint64_t time_sent_sec;
-	uint64_t time_sent_usec;
+	uint32_t remote_discr;
+	uint8_t pad[12];
 };
 
 /* Macros for manipulating control packets */
