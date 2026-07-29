@@ -704,8 +704,8 @@ void ptm_sbfd_init_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	/* Slow down the control packets, the connection is down. */
 	bs_set_slow_timers(bfd);
 
-	/* only signal clients when going from up->down state */
-	if (old_state == PTM_BFD_UP)
+	/* only signal clients when going from non-down->down state */
+	if (old_state != PTM_BFD_DOWN)
 		ptm_bfd_notify(bfd, PTM_BFD_DOWN);
 
 	/* Stop attempting to transmit or expect control packets if passive. */
@@ -735,8 +735,8 @@ void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	bfd->polling = 0;
 	bfd->demand_mode = 0;
 	monotime(&bfd->downtime);
-	/* only signal clients when going from up->down state */
-	if (old_state == PTM_BFD_UP)
+	/* only signal clients when going from non-down->down state */
+	if (old_state != PTM_BFD_DOWN)
 		ptm_bfd_notify(bfd, PTM_BFD_DOWN);
 
 	ptm_sbfd_echo_reset(bfd);
@@ -937,7 +937,10 @@ struct bfd_session *bfd_session_new(enum bfd_mode_type mode)
 	bs->timers.desired_min_echo_tx = BFD_DEF_DES_MIN_ECHO_TX;
 	bs->detect_mult = BFD_DEFDETECTMULT;
 	bs->mh_ttl = BFD_DEF_MHOP_TTL;
-	bs->ses_state = PTM_BFD_DOWN;
+	if (mode == BFD_MODE_TYPE_BFD)
+		bs->ses_state = PTM_BFD_DOWN;
+	else
+		bs->ses_state = PTM_BFD_INIT;
 
 	/* Initiate connection with slow timers. */
 	bs_set_slow_timers(bs);
@@ -1419,6 +1422,27 @@ static void sbfd_down_handler(struct bfd_session *bs, int nstate)
 	}
 }
 
+static void sbfd_init_handler(struct bfd_session *bs, int nstate)
+{
+	switch (nstate) {
+	case PTM_BFD_ADM_DOWN:
+	case PTM_BFD_DOWN:
+		if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO)
+			ptm_sbfd_echo_sess_dn(bs, BD_PATH_DOWN);
+		else
+			ptm_sbfd_init_sess_dn(bs, BD_PATH_DOWN);
+		break;
+	case PTM_BFD_UP:
+		ptm_sbfd_sess_up(bs);
+		break;
+
+	default:
+		if (bglobal.debug_peer_event)
+			zlog_err("state-change: unhandled sbfd state: %d", nstate);
+		break;
+	}
+}
+
 static void bs_init_handler(struct bfd_session *bs, int nstate)
 {
 	switch (nstate) {
@@ -1537,6 +1561,9 @@ void sbfd_echo_state_handler(struct bfd_session *bs, int nstate)
 	case PTM_BFD_ADM_DOWN:
 		// bs_admin_down_handler(bs, nstate);
 		break;
+	case PTM_BFD_INIT:
+		sbfd_init_handler(bs, nstate);
+		break;
 	case PTM_BFD_DOWN:
 		sbfd_down_handler(bs, nstate);
 		break;
@@ -1562,6 +1589,9 @@ void sbfd_initiator_state_handler(struct bfd_session *bs, int nstate)
 	switch (bs->ses_state) {
 	case PTM_BFD_ADM_DOWN:
 		// bs_admin_down_handler(bs, nstate);
+		break;
+	case PTM_BFD_INIT:
+		sbfd_init_handler(bs, nstate);
 		break;
 	case PTM_BFD_DOWN:
 		sbfd_down_handler(bs, nstate);
