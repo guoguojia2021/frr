@@ -15,6 +15,7 @@
 #include "lib/bfd.h"
 
 #include "bfd.h"
+#include "bfd_db.h"
 
 /*
  * Data structures
@@ -183,6 +184,8 @@ int ptm_bfd_notify(struct bfd_session *bs, uint8_t notify_state)
 	struct stream *msg;
 
 	bs->stats.znotification++;
+
+	bfd_Db_SetSessStatus(bs);
 
 	/*
 	 * Message format:
