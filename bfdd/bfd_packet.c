@@ -2359,6 +2359,7 @@ static uint16_t udp6_checksum(struct ip6_hdr iphdr, struct udphdr udp_hdr, uint8
 	char *ptr;
 	int chksumlen = 0;
 	int i;
+	uint16_t chksum = 0;
 
 	ptr = &buf[0]; // ptr points to beginning of buffer buf
 
@@ -2426,7 +2427,12 @@ static uint16_t udp6_checksum(struct ip6_hdr iphdr, struct udphdr udp_hdr, uint8
 		chksumlen++;
 	}
 
-	return checksum((uint16_t *)buf, chksumlen);
+	// ipv6 udp checksum can not be zero, if checksum calc to zero, change it to 0xFFFF
+	chksum = checksum((uint16_t *)buf, chksumlen);
+	if (chksum == 0)
+		chksum = ~chksum;
+
+	return chksum;
 }
 
 // Build IPv4 UDP pseudo-header and call checksum function.
