@@ -5243,6 +5243,8 @@ int rib_add_multipath(afi_t afi, safi_t safi, struct prefix *p,
 
 		if (RIB_SYSTEM_ROUTE(re))
 			SET_FLAG(nhe.flags, NEXTHOP_GROUP_INITIAL_DELAY_INSTALL);
+		if (CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE))
+			SET_FLAG(nhe.flags, NEXTHOP_GROUP_FIB_BYPASS);
 	} else if (re->nhe_id > 0) {
 		nhe.id = re->nhe_id;
 		SET_FLAG(nhe.flags, NEXTHOP_GROUP_RECEIVED_FROM_EXTERNAL);

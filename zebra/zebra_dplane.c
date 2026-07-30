@@ -3819,6 +3819,7 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 {
 	struct zebra_vrf *zvrf = NULL;
 	struct zebra_ns *zns = NULL;
+	uint32_t flags = 0;
 	int ret = EINVAL;
 
 	if (!ctx || !nhe)
@@ -3839,7 +3840,10 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 		ctx->u.rinfo.nhe.pic_nhe_id = 0;
 
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS))
-		dplane_ctx_set_flags(ctx, ZEBRA_FLAG_KERNEL_BYPASS);
+		SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS))
+		SET_FLAG(flags, ZEBRA_FLAG_FIB_BYPASS);
+	dplane_ctx_set_flags(ctx, flags);
 
 	nexthop_group_copy(&(ctx->u.rinfo.nhe.ng), &(nhe->nhg));
 

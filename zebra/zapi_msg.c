@@ -2355,6 +2355,8 @@ static void zread_route_add(ZAPI_HANDLER_ARGS)
 		zebra_nhe_init(&nhe, afi, ng->nexthop);
 		nhe.nhg.nexthop = ng->nexthop;
 		nhe.backup_info = bnhg;
+		if (CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE))
+			SET_FLAG(nhe.flags, NEXTHOP_GROUP_FIB_BYPASS);
 		n = zebra_nhe_copy(&nhe, 0);
 	}
 	ret = rib_add_multipath_nhe(afi, api.safi, &api.prefix, src_p, re, n,
