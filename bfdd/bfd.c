@@ -223,7 +223,7 @@ void bfd_session_apply(struct bfd_session *bs)
 	}
 
 	/* Toggle 'passive-mode' if default value. */
-	if (bs->bfd_mode == BFD_MODE_TYPE_BFD) {
+	if (bs->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO && bs->bfd_mode != BFD_MODE_TYPE_SBFD_INIT) {
 		if (bs->peer_profile.passive == false)
 			bfd_set_passive_mode(bs, bp->passive);
 		else
