@@ -166,6 +166,13 @@ static int nftnl_rule_add_filters(struct nftnl_rule *rule, struct zebra_pbr_ipta
     struct nftnl_expr *expr;
 
     if (nft->filter_bm & MATCH_PROTOCOL_SET) {
+        /* bgpd maps icmpv6(58) to icmp(1) internally for icmp port-slot packing;
+         * restore the real next-header value at the nft encoding boundary so the
+         * kernel rule matches actual icmpv6 packets. */
+        uint8_t protocol = nft->protocol;
+        if (nft->family == AF_INET6 && protocol == IPPROTO_ICMP)
+            protocol = IPPROTO_ICMPV6;
+
         expr = nftnl_expr_alloc("meta");
         if (!expr) return -1;
         // load L4 protocol or L6 NextHeader to register 4
@@ -173,7 +180,7 @@ static int nftnl_rule_add_filters(struct nftnl_rule *rule, struct zebra_pbr_ipta
         nftnl_expr_set_u32(expr, NFTNL_EXPR_META_DREG, NFT_REG_4);
         nftnl_rule_add_expr(rule, expr);
 
-        expr = create_cmp_expr(NFT_REG_4, NFT_CMP_EQ, &nft->protocol, 1);
+        expr = create_cmp_expr(NFT_REG_4, NFT_CMP_EQ, &protocol, 1);
         if (!expr) return -1;
         nftnl_rule_add_expr(rule, expr);
     }
@@ -385,8 +392,11 @@ static void calculate_ipv6_range(const struct prefix *p,
  */
 static void concat_port_to_key(struct zebra_pbr_ipset_entry *nfse, uint8_t *key_start, uint8_t *key_end, int offset, int ip_len)
 {
-    if (nfse->filter_bm & MATCH_ICMP_SET)
+    if (nfse->proto == IPPROTO_ICMP)
     {
+        /* icmp type travels in src_port_min, code in dst_port_min (bgpd
+         * packing; icmpv6 was mapped to icmp there). Pack [type, code] to
+         * mirror the first 2 bytes of the icmp header that the rule reads. */
         uint16_t icmp = htons((nfse->src_port_min << 8) | nfse->dst_port_min);
         memcpy(key_start + offset, &icmp, PORT_INDEX_LEN);
         memcpy(key_end + offset, &icmp, PORT_INDEX_LEN);
