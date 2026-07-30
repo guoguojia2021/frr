@@ -125,7 +125,6 @@ COPY --chown=frr:frr . /home/frr/frr/
 
 RUN cd ~/frr && \
     ./bootstrap.sh && \
-    CPPFLAGS="-DHAVE_REDIS" \
     ./configure \
        --prefix=/usr \
        --sysconfdir=/etc \
