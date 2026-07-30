@@ -29,7 +29,7 @@
         "receive-interval": 250,
         "remote-detect-multiplier": 3,
         "remote-diagnostic": "ok",
-        "remote-echo-receive-interval": 50,
+        "remote-echo-receive-interval": 300,
         "remote-id": "*",
         "remote-receive-interval": 1000,
         "remote-transmit-interval": 1000,
