@@ -399,7 +399,8 @@ int bfd_session_enable(struct bfd_session *bs)
 				}
 			}
 		}
-		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local))) {
+		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local)) &&
+		    !CHECK_FLAG(bs->flags, BFD_SESS_FLAG_CONFIG)) {
 			if (bglobal.debug_peer_event) {
 				char addr_buf[INET6_ADDRSTRLEN] = {0};
 
@@ -480,6 +481,13 @@ int bfd_session_enable(struct bfd_session *bs)
 	}
 	/* initialize RTT */
 	bfd_rtt_init(bs);
+
+	/*
+	 * Echo sockets are shared per VRF and only created here or at VRF
+	 * enable time, which happens before any session exists.
+	 */
+	if (CHECK_FLAG(bs->flags, BFD_SESS_FLAG_ECHO) && bs->vrf && bs->vrf->info)
+		bfd_vrf_toggle_echo(bs->vrf->info);
 
 	return 0;
 }
