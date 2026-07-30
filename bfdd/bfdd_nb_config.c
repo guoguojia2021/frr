@@ -407,6 +407,8 @@ static int bfd_session_destroy(enum nb_event event, const struct lyd_node *dnode
 
 		if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bfd_mode == BFD_MODE_TYPE_SBFD_INIT)
 			ptm_bfd_notify(bs, PTM_BFD_DEL);
+		else
+			ptm_bfd_notify(bs, PTM_BFD_DOWN);
 
 		if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO && bs->sbfd_echo_hw_offload_delay)
 			EVENT_OFF(bs->sbfd_echo_hw_offload_delay);

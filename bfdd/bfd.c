@@ -400,7 +400,7 @@ int bfd_session_enable(struct bfd_session *bs)
 			}
 		}
 		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local)) &&
-		    !CHECK_FLAG(bs->flags, BFD_SESS_FLAG_CONFIG)) {
+		    bs->key.ifname[0]) {
 			if (bglobal.debug_peer_event) {
 				char addr_buf[INET6_ADDRSTRLEN] = {0};
 
