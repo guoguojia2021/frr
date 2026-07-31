@@ -705,12 +705,21 @@ void ls_edge_connect_to(struct ls_ted *ted, struct ls_edge *edge)
 	dst = ls_find_edge_by_destination(ted, edge->attributes);
 	/* attach the destination edge to the vertex */
 	if (dst) {
-		listnode_add_sort_nodup(vertex->incoming_edges, dst);
-		dst->destination = vertex;
+		/* Only wire Edges that are not connected yet. Overwriting a
+		 * non-NULL destination would leave a stale pointer in the old
+		 * vertex's incoming_edges list, which turns into a
+		 * use-after-free once the Edge is deleted.
+		 */
+		if (dst->destination == NULL) {
+			listnode_add_sort_nodup(vertex->incoming_edges, dst);
+			dst->destination = vertex;
+		}
 		/* and destination vertex to this edge */
-		vertex = dst->source;
-		listnode_add_sort_nodup(vertex->incoming_edges, edge);
-		edge->destination = vertex;
+		if (edge->destination == NULL) {
+			vertex = dst->source;
+			listnode_add_sort_nodup(vertex->incoming_edges, edge);
+			edge->destination = vertex;
+		}
 	}
 }
 
