@@ -1257,7 +1257,8 @@ static bool bgp_zebra_use_nhop_weighted(struct bgp *bgp, struct attr *attr,
 
 static void bgp_zebra_announce_parse_nexthop(
 	struct bgp_path_info *info, const struct prefix *p, struct bgp *bgp,
-	struct zapi_route *api, unsigned int *valid_nh_count, afi_t afi,
+	struct peer *peer, struct zapi_route *api,
+	unsigned int *valid_nh_count, afi_t afi,
 	safi_t safi, uint32_t *nhg_id, uint32_t *metric, route_tag_t *tag,
 	bool *allow_recursion)
 {
@@ -1500,6 +1501,13 @@ static void bgp_zebra_announce_parse_nexthop(
 			}
 
 			api_nh->seg_num = 1;
+			if (peer && peer->connection &&
+			    peer->connection->status == Established &&
+			    peer->connection->su_local &&
+			    peer->connection->su_local->sa.sa_family == AF_INET6)
+				memcpy(&api_nh->seg6_src,
+				       &peer->connection->su_local->sin6.sin6_addr,
+				       sizeof(api_nh->seg6_src));
 			SET_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SEG6);
 		}
 
@@ -1642,7 +1650,7 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 	/* Metric is currently based on the best-path only */
 	metric = info->attr->med;
 
-	bgp_zebra_announce_parse_nexthop(info, p, bgp, &api, &valid_nh_count,
+	bgp_zebra_announce_parse_nexthop(info, p, bgp, peer, &api, &valid_nh_count,
 					 table->afi, table->safi, &nhg_id,
 					 &metric, &tag, &allow_recursion);
 
