@@ -1007,7 +1007,8 @@ static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 	/* Message flags. */
 	if (color)
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE);
-	if (policy->status == ZEBRA_SR_POLICY_UP)
+	if (policy->type == ZEBRA_SR_POLICY_TYPE_SRV6 &&
+	    policy->status == ZEBRA_SR_POLICY_UP)
 		SET_FLAG(message, backup ? ZAPI_MESSAGE_SRTE_BACKUP_VALID
 					 : ZAPI_MESSAGE_SRTE_PRIMARY_VALID);
 	stream_putl(s, message);
