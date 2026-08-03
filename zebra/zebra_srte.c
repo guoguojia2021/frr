@@ -988,7 +988,7 @@ zebra_srv6_policy_down_update_pic_nhe(struct zebra_sr_policy *policy)
 
 static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 						struct zserv *client,
-						uint32_t color)
+						uint32_t color, bool backup)
 {
 	const struct zebra_nhlfe *nhlfe;
 	struct stream *s;
@@ -1007,6 +1007,9 @@ static int zebra_sr_policy_notify_update_client(struct zebra_sr_policy *policy,
 	/* Message flags. */
 	if (color)
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE);
+	if (policy->status == ZEBRA_SR_POLICY_UP)
+		SET_FLAG(message, backup ? ZAPI_MESSAGE_SRTE_BACKUP_VALID
+					 : ZAPI_MESSAGE_SRTE_PRIMARY_VALID);
 	stream_putl(s, message);
 
 	stream_putw(s, SAFI_UNICAST);
@@ -1135,7 +1138,8 @@ static int zebra_sr_policy_notify_rnh_cb(struct rnh *rnh, void *arg)
 	for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
 		if (policy->status == ZEBRA_SR_POLICY_UP)
 			zebra_sr_policy_notify_update_client(policy, client,
-							     rnh->srte_color);
+							     rnh->srte_color,
+							     false);
 		else
 			zebra_send_rnh_update(rnh, client, ctx->vrf_id);
 	}
@@ -1173,7 +1177,7 @@ static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 		for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
 			if (policy->status == ZEBRA_SR_POLICY_UP)
 				zebra_sr_policy_notify_update_client(policy,
-					client, policy->color);
+					client, policy->color, false);
 			else
 				/* Fallback to the IGP shortest path. */
 				zebra_send_rnh_update(rnh, client,
@@ -1185,7 +1189,7 @@ static void zebra_sr_policy_notify_update(struct zebra_sr_policy *policy)
 		for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
 			if (policy->status == ZEBRA_SR_POLICY_UP)
 				zebra_sr_policy_notify_update_client(policy,
-					client, policy->color);
+					client, policy->color, true);
 			else
 				/* Fallback to the IGP shortest path. */
 				zebra_send_rnh_update(rnh, client,
