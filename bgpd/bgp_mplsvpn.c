@@ -1904,9 +1904,10 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 		struct srv6_locator *locator =
 			from_bgp->vpn_policy[afi].tovpn_sid_locator;
 
-		encode_label(
-			from_bgp->vpn_policy[afi].tovpn_sid_transpose_label,
-			&label);
+		if (from_bgp->vpn_policy[afi].tovpn_sid_transpose_label)
+			encode_label(from_bgp->vpn_policy[afi]
+					     .tovpn_sid_transpose_label,
+				     &label);
 		static_attr.srv6_l3vpn = XCALLOC(MTYPE_BGP_SRV6_L3VPN,
 				sizeof(struct bgp_attr_srv6_l3vpn));
 		static_attr.srv6_l3vpn->sid_flags = 0x00;
@@ -1946,7 +1947,9 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 	} else if (from_bgp->tovpn_sid_locator) {
 		struct srv6_locator *locator = from_bgp->tovpn_sid_locator;
 
-		encode_label(from_bgp->tovpn_sid_transpose_label, &label);
+		if (from_bgp->tovpn_sid_transpose_label)
+			encode_label(from_bgp->tovpn_sid_transpose_label,
+				     &label);
 		static_attr.srv6_l3vpn =
 			XCALLOC(MTYPE_BGP_SRV6_L3VPN,
 				sizeof(struct bgp_attr_srv6_l3vpn));

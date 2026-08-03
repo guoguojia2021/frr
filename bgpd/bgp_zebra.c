@@ -3743,12 +3743,17 @@ static int bgp_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 				  (struct prefix *)&tmp_prefix))
 			return -1;
 
-		/* Get label */
+		/* Get label. A function part wider than the 20-bit label cannot
+		 * be transposed (RFC 9252 section #4), so leave the label unset
+		 * and advertise the SID in full instead.
+		 */
 		uint8_t func_len = use_locator->function_bits_length;
-		uint8_t shift_len = BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH -
-				    func_len;
+		int label = 0;
 
-		int label = sid_func << shift_len;
+		if (func_len <= BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH)
+			label = sid_func
+				<< (BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH -
+				    func_len);
 
 		/* Un-export VPN to VRF routes */
 		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp,
