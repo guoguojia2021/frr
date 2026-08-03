@@ -319,9 +319,22 @@ void zebra_free_rnh(struct rnh *rnh)
 {
 	struct zebra_vrf *zvrf;
 	struct route_table *table;
+	struct route_table *srte_table = NULL;
+	struct route_table *backup_srte_table;
 
 	zebra_rnh_remove_from_routing_table(rnh);
-	zebra_rnh_remove_from_srte_table(rnh);
+	if (rnh->srte_color && rnh->policy) {
+		srte_table = rnh->policy->node->table;
+		zebra_rnh_remove_from_srte_table(rnh);
+		zebra_free_sr_table(srte_table);
+	}
+	if (rnh->srte_backup_color && rnh->backup_policy) {
+		backup_srte_table = rnh->backup_policy->node->table;
+		if (!srte_table)
+			zebra_rnh_remove_from_srte_table(rnh);
+		if (backup_srte_table != srte_table)
+			zebra_free_sr_table(backup_srte_table);
+	}
 	rnh->flags |= ZEBRA_NHT_DELETED;
 	list_delete(&rnh->client_list);
 	list_delete(&rnh->zebra_pseudowire_list);
