@@ -1850,7 +1850,12 @@ static struct nexthop *nexthop_from_zapi(const struct zapi_nexthop *api_nh,
 	}
 	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL))
 		SET_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL);
-	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SEG6)) {
+	/* RVIP (remote overlay nexthop) marks SRv6-TE tunnel nexthops so their
+	 * nexthop groups bypass kernel programming. Plain SRv6 L3VPN nexthops
+	 * (SEG6 without SRV6_TUNNEL) must keep normal kernel handling.
+	 */
+	if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SEG6) &&
+	    CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL)) {
 		SET_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_SRV6_RVIP);
 	}
 

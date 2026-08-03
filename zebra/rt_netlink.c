@@ -2141,6 +2141,37 @@ static bool _netlink_route_build_singlepath(const struct prefix *p,
 		rtmsg->rtm_flags |= RTNH_F_ONLINK;
 
 	if (is_route_v4_over_v6(rtmsg->rtm_family, nexthop->type)) {
+		/*
+		 * SRv6-encap nexthops: the kernel accepts a real IPv6 gateway
+		 * for AF_INET routes carrying RTA_ENCAP(seg6); the 169.254.0.1
+		 * placeholder used for other 5549 routes would break the
+		 * tunnel's underlay resolution.
+		 */
+		if (nexthop->nh_srv6 && nexthop->nh_srv6->seg6_segs &&
+		    nexthop->nh_srv6->seg6_segs->num_segs &&
+		    !sid_zero(nexthop->nh_srv6->seg6_segs)) {
+			/* ONLINK: the underlay gateway may live in another
+			 * VRF (e.g. VPN nexthop in the default VRF while the
+			 * route sits in a vrf table); skip the kernel's
+			 * gateway-reachability validation.
+			 */
+			rtmsg->rtm_flags |= RTNH_F_ONLINK;
+			if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY,
+					 &nexthop->gate.ipv6, 16))
+				return false;
+			if (!nl_attr_put32(nlmsg, req_size, RTA_OIF,
+					   nexthop->ifindex))
+				return false;
+
+			if (cmd == RTM_NEWROUTE) {
+				if (!_netlink_route_encode_nexthop_src(
+					    nexthop, AF_INET, nlmsg, req_size,
+					    bytelen))
+					return false;
+			}
+			return true;
+		}
+
 		rtmsg->rtm_flags |= RTNH_F_ONLINK;
 		if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY, &ipv4_ll, 4))
 			return false;
@@ -2329,6 +2360,29 @@ static bool _netlink_route_build_multipath(const struct prefix *p,
 		rtnh->rtnh_flags |= RTNH_F_ONLINK;
 
 	if (is_route_v4_over_v6(rtmsg->rtm_family, nexthop->type)) {
+		/* SRv6-encap nexthops: use the real IPv6 gateway, see the
+		 * singlepath variant for details.
+		 */
+		if (nexthop->nh_srv6 && nexthop->nh_srv6->seg6_segs &&
+		    nexthop->nh_srv6->seg6_segs->num_segs &&
+		    !sid_zero(nexthop->nh_srv6->seg6_segs)) {
+			rtnh->rtnh_flags |= RTNH_F_ONLINK;
+			if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY,
+					 &nexthop->gate.ipv6, 16))
+				return false;
+			rtnh->rtnh_ifindex = nexthop->ifindex;
+			if (nexthop->weight)
+				rtnh->rtnh_hops = nexthop->weight - 1;
+
+			if (nexthop->rmap_src.ipv4.s_addr != INADDR_ANY)
+				*src = &nexthop->rmap_src;
+			else if (nexthop->src.ipv4.s_addr != INADDR_ANY)
+				*src = &nexthop->src;
+
+			nl_attr_rtnh_end(nlmsg, rtnh);
+			return true;
+		}
+
 		rtnh->rtnh_flags |= RTNH_F_ONLINK;
 		if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY, &ipv4_ll, 4))
 			return false;
@@ -2549,6 +2603,25 @@ static bool nexthop_set_src(const struct nexthop *nexthop, int family,
 }
 
 /*
+ * Kernel nexthop objects cannot carry SRv6 segment-list encapsulation;
+ * routes whose nexthops carry seg6 segs must fall back to inline multipath
+ * encoding so the encap is attached to the route message itself.
+ */
+static bool dplane_ctx_nhg_has_seg6(const struct zebra_dplane_ctx *ctx)
+{
+	const struct nexthop *nh;
+
+	for (ALL_NEXTHOPS_PTR(dplane_ctx_get_ng(ctx), nh)) {
+		if (nh->nh_srv6 && nh->nh_srv6->seg6_segs &&
+		    nh->nh_srv6->seg6_segs->num_segs &&
+		    !sid_zero(nh->nh_srv6->seg6_segs))
+			return true;
+	}
+
+	return false;
+}
+
+/*
  * Routing table change via netlink interface, using a dataplane context object
  *
  * Returns -1 on failure, 0 when the msg doesn't fit entirely in the buffer
@@ -2743,7 +2816,8 @@ ssize_t netlink_route_multipath_msg_encode(int cmd, struct zebra_dplane_ctx *ctx
 
 	if ((!fpm && kernel_nexthops_supported() &&
 	     (!proto_nexthops_only() || is_proto_nhg(dplane_ctx_get_nhe_id(ctx), 0)) &&
-	     (!src_p || !src_p->prefixlen)) ||
+	     (!src_p || !src_p->prefixlen) &&
+	     !dplane_ctx_nhg_has_seg6(ctx)) ||
 	    (fpm && force_nhg)) {
 		/* Kernel supports nexthop objects */
 		if (IS_ZEBRA_DEBUG_KERNEL)

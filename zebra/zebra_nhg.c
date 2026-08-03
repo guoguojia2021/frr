@@ -3312,8 +3312,12 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 	nexthops_free(nexthop->resolved);
 	nexthop->resolved = NULL;
 
-	/* SRv6 BE nexthops already carry encapsulation info, no need to resolve */
-	if (nexthop->nh_srv6)
+	/* SRv6 BE nexthops already carry encapsulation info. While an external
+	 * dataplane (FPM) is attached they bypass the kernel and need no
+	 * resolution; without FPM, resolve normally so the route can be
+	 * programmed into the kernel with a proper outgoing interface.
+	 */
+	if (nexthop->nh_srv6 && zebra_dplane_fpm_is_connected())
 		return 1;
 	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
 		return 1;
