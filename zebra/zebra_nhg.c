@@ -456,6 +456,8 @@ void zebra_nhg_srv6_release(struct nhg_hash_entry *nhe)
 
 #define SRV6_INSTALL_MAX_DEPTH 16
 
+static bool zebra_nhg_srv6_set_valid_if_active(struct nhg_hash_entry *nhe);
+
 static void zebra_nhg_srv6_install_kernel_depth(struct nhg_hash_entry *nhe,
 						int depth)
 {
@@ -467,6 +469,15 @@ static void zebra_nhg_srv6_install_kernel_depth(struct nhg_hash_entry *nhe,
 			 "%s: recursion depth %d exceeded for NHE %u, possible cycle",
 			 __func__, depth, nhe->id);
 		return;
+	}
+
+	/* Walk the SRv6 segment tree and toggle NEXTHOP_GROUP_VALID
+	 * flag where appropriate.
+	 */
+	if (zebra_nhg_srv6_set_valid_if_active(nhe)) {
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: valid flag set for srv6 nh %pNG", __func__,
+				   nhe);
 	}
 
 	/* Make sure all SRv6 depends are installed/queued */
@@ -1920,6 +1931,36 @@ void zebra_nhg_srv6_check_valid(struct nhg_hash_entry *nhe)
 		zebra_nhg_srv6_set_valid(nhe);
 	else
 		zebra_nhg_srv6_set_invalid(nhe);
+}
+
+/* Helper function called after resolution to walk SRv6 segment rb trees
+ * and toggle the NEXTHOP_GROUP_VALID flag if the segment
+ * is active on singleton SRv6 NHEs.
+ */
+static bool zebra_nhg_srv6_set_valid_if_active(struct nhg_hash_entry *nhe)
+{
+	struct nhg_connected *rb_node_dep = NULL;
+	bool valid = false;
+
+	if (!zebra_nhg_srv6_depends_is_empty(nhe)) {
+		/* Is at least one SRv6 depend valid? */
+		frr_each(nhg_connected_tree, &nhe->nhg_srv6_depends, rb_node_dep) {
+			if (zebra_nhg_srv6_set_valid_if_active(rb_node_dep->nhe))
+				valid = true;
+		}
+
+		goto done;
+	}
+
+	/* should be fully resolved SRv6 singleton at this point */
+	if (CHECK_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_ACTIVE))
+		valid = true;
+
+done:
+	if (valid)
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_VALID);
+
+	return valid;
 }
 
 static void zebra_nhg_release_all_deps(struct nhg_hash_entry *nhe)
@@ -4453,8 +4494,12 @@ backups_done:
 		 * dropped and it was generated in that function
 		 * (refcnt of 0) then we know we can clean it up
 		 */
-		if (remove && remove != new_nhe && remove != re->nhe && remove->refcnt == 0)
-			zebra_nhg_handle_uninstall(remove);
+		if (remove && remove != new_nhe && remove != re->nhe && remove->refcnt == 0) {
+			if (CHECK_FLAG(remove->flags, NEXTHOP_GROUP_SEGMENTLIST))
+				zebra_nhg_srv6_handle_uninstall(remove);
+			else
+				zebra_nhg_handle_uninstall(remove);
+		}
 
 		route_entry_update_nhe(re, new_nhe);
 	}
@@ -4463,15 +4508,22 @@ backups_done:
 	/* Walk the NHE depends tree and toggle NEXTHOP_GROUP_VALID
 	 * flag where appropriate.
 	 */
-	if (curr_active)
-		zebra_nhg_set_valid_if_active(re->nhe);
+	if (curr_active) {
+		if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
+			zebra_nhg_srv6_set_valid_if_active(re->nhe);
+		else
+			zebra_nhg_set_valid_if_active(re->nhe);
+	}
 
 	/*
 	 * Do not need the old / copied nhe anymore since it
 	 * was either copied over into a new nhe or not
 	 * used at all.
 	 */
-	zebra_nhg_free(curr_nhe);
+	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
+		zebra_nhg_srv6_free(curr_nhe);
+	else
+		zebra_nhg_free(curr_nhe);
 	return curr_active;
 }
 
