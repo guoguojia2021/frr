@@ -16,8 +16,10 @@
 #include "zebra/zserv.h"
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_srv6.h"
+#include "zebra/zebra_dplane.h"
 #include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_errors.h"
+#include "zebra/zebra_srte.h"
 #include "zebra/ge_netlink.h"
 
 #include <stdio.h>
@@ -124,6 +126,57 @@ void srv6_manager_get_locator_call(struct srv6_locator **locator,
 				   const char *locator_name)
 {
 	hook_call(srv6_manager_get_locator, locator, client, locator_name);
+}
+
+int srv6_sidlist_install(struct zebra_srv6_sidlist *sid_list)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *existing;
+
+	existing = srv6_sidlist_lookup(sid_list->sidlist_name_);
+	if (existing)
+		listnode_delete(srv6->sidlists, existing);
+
+	listnode_add(srv6->sidlists, sid_list);
+	dplane_sidlist_add(sid_list);
+	return 0;
+}
+
+void srv6_sidlist_uninstall(struct zebra_srv6_sidlist *sid_list)
+{
+	srv6_sidlist_uninstall_by_name(sid_list->sidlist_name_);
+}
+
+void srv6_sidlist_uninstall_by_name(const char *name)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *existing;
+
+	existing = srv6_sidlist_lookup(name);
+	if (!existing)
+		return;
+
+	dplane_sidlist_delete(existing);
+	listnode_delete(srv6->sidlists, existing);
+}
+
+struct zebra_srv6_sidlist *srv6_sidlist_lookup(const char *name)
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *sid_list;
+	struct listnode *node;
+
+	for (ALL_LIST_ELEMENTS_RO(srv6->sidlists, node, sid_list))
+		if (strncmp(sid_list->sidlist_name_, name,
+			    SRV6_SEGMENTLIST_NAME_MAX_LENGTH) == 0)
+			return sid_list;
+
+	return NULL;
+}
+
+static void delete_zebra_srv6_sidlist(void *val)
+{
+	zebra_srv6_sidlist_free((struct zebra_srv6_sidlist *)val);
 }
 
 static int zebra_srv6_cleanup(struct zserv *client)
@@ -758,6 +811,10 @@ struct zebra_srv6 *zebra_srv6_get_default(void)
 		/* Init list to store SRv6 SID blocks */
 		srv6.sid_blocks = list_new();
 		srv6.sid_blocks->del = delete_zebra_srv6_sid_block;
+
+		/* Init list to store SRv6 SID lists */
+		srv6.sidlists = list_new();
+		srv6.sidlists->del = delete_zebra_srv6_sidlist;
 	}
 	return &srv6;
 }

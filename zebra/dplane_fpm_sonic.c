@@ -216,6 +216,8 @@ struct fpm_nl_ctx {
 	struct event *t_ribwalk;
 	struct event *t_rmacreset;
 	struct event *t_rmacwalk;
+	struct event *t_sidlistreset;
+	struct event *t_sidlistwalk;
 
 	/* Statistic counters. */
 	struct {
@@ -278,6 +280,8 @@ enum fpm_nl_events {
 	FNE_RIB_FINISHED,
 	/* RMAC walk finished. */
 	FNE_RMAC_FINISHED,
+	/* SID list walk finished. */
+	FNE_SIDLIST_FINISHED,
 };
 
 #define FPM_RECONNECT(fnc)                                                     \
@@ -301,6 +305,8 @@ static void fpm_rib_send(struct event *t);
 static void fpm_rib_reset(struct event *t);
 static void fpm_rmac_send(struct event *t);
 static void fpm_rmac_reset(struct event *t);
+static void fpm_sidlist_send(struct event *t);
+static void fpm_sidlist_reset(struct event *t);
 
 /*
  * CLI.
@@ -588,6 +594,8 @@ static void fpm_reconnect(struct fpm_nl_ctx *fnc)
 	event_cancel_async(zrouter.master, &fnc->t_ribwalk, NULL);
 	event_cancel_async(zrouter.master, &fnc->t_rmacreset, NULL);
 	event_cancel_async(zrouter.master, &fnc->t_rmacwalk, NULL);
+	event_cancel_async(zrouter.master, &fnc->t_sidlistreset, NULL);
+	event_cancel_async(zrouter.master, &fnc->t_sidlistwalk, NULL);
 
 	/*
 	 * Grab the lock to empty the streams (data plane might try to
@@ -2903,9 +2911,9 @@ static void fpm_lsp_send(struct event *t)
 	if (fla.complete) {
 		WALK_FINISH(fnc, FNE_LSP_FINISHED);
 
-		/* Now move onto routes */
-		event_add_timer(zrouter.master, fpm_nhg_reset, fnc, 0,
-				 &fnc->t_nhgreset);
+		/* Now move onto sidlists */
+		event_add_timer(zrouter.master, fpm_sidlist_reset, fnc, 0,
+				 &fnc->t_sidlistreset);
 	} else {
 		/* Didn't finish - reschedule LSP walk */
 		event_add_timer(zrouter.master, fpm_lsp_send, fnc, 0,
@@ -3174,6 +3182,66 @@ static void fpm_lsp_reset(struct event *t)
 	event_add_event(zrouter.master, fpm_lsp_send, fnc, 0, &fnc->t_lspwalk);
 }
 
+/*
+ * SID list walk/send functions.
+ */
+static void fpm_sidlist_reset(struct event *t)
+{
+	struct fpm_nl_ctx *fnc = EVENT_ARG(t);
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *sid_list;
+	struct listnode *node;
+
+	for (ALL_LIST_ELEMENTS_RO(srv6->sidlists, node, sid_list))
+		UNSET_FLAG(sid_list->flags, SIDLIST_FLAG_FPM);
+
+	/* Schedule next step: send sidlists */
+	event_add_event(zrouter.master, fpm_sidlist_send, fnc, 0,
+			&fnc->t_sidlistwalk);
+}
+
+static void fpm_sidlist_send(struct event *t)
+{
+	struct fpm_nl_ctx *fnc = EVENT_ARG(t);
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *sid_list;
+	struct listnode *node;
+	struct zebra_dplane_ctx *ctx;
+	bool complete = true;
+
+	ctx = dplane_ctx_alloc();
+
+	for (ALL_LIST_ELEMENTS_RO(srv6->sidlists, node, sid_list)) {
+		if (CHECK_FLAG(sid_list->flags, SIDLIST_FLAG_FPM))
+			continue;
+
+		dplane_ctx_reset(ctx);
+		dplane_ctx_sidlist_init(ctx, DPLANE_OP_SID_LIST_INSTALL,
+					sid_list);
+
+		if (fpm_nl_enqueue(fnc, ctx) == -1) {
+			complete = false;
+			break;
+		}
+
+		SET_FLAG(sid_list->flags, SIDLIST_FLAG_FPM);
+	}
+
+	dplane_ctx_fini(&ctx);
+
+	if (complete) {
+		WALK_FINISH(fnc, FNE_SIDLIST_FINISHED);
+
+		/* Now move onto next hop groups */
+		event_add_timer(zrouter.master, fpm_nhg_reset, fnc, 0,
+				 &fnc->t_nhgreset);
+	} else {
+		/* Didn't finish - reschedule sidlist walk */
+		event_add_timer(zrouter.master, fpm_sidlist_send, fnc, 0,
+				 &fnc->t_sidlistwalk);
+	}
+}
+
 /**
  * Resets the RIB FPM flags so we send all routes again.
  */
@@ -3370,6 +3438,10 @@ static void fpm_process_event(struct event *t)
 		if (IS_ZEBRA_DEBUG_FPM)
 			zlog_debug("%s: LSP walk finished", __func__);
 		break;
+	case FNE_SIDLIST_FINISHED:
+		if (IS_ZEBRA_DEBUG_FPM)
+			zlog_debug("%s: SID list walk finished", __func__);
+		break;
 	}
 }
 
@@ -3419,6 +3491,8 @@ static int fpm_nl_finish_early(struct fpm_nl_ctx *fnc)
 	EVENT_OFF(fnc->t_ribwalk);
 	EVENT_OFF(fnc->t_rmacreset);
 	EVENT_OFF(fnc->t_rmacwalk);
+	EVENT_OFF(fnc->t_sidlistreset);
+	EVENT_OFF(fnc->t_sidlistwalk);
 	EVENT_OFF(fnc->t_event);
 	EVENT_OFF(fnc->t_nhg);
 	event_cancel_async(fnc->fthread->master, &fnc->t_read, NULL);

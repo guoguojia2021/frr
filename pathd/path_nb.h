@@ -21,6 +21,7 @@ pathd_srte_segment_list_lookup_entry(struct nb_cb_lookup_entry_args *args);
 
 int pathd_srte_segment_list_segment_create(struct nb_cb_create_args *args);
 int pathd_srte_segment_list_segment_destroy(struct nb_cb_destroy_args *args);
+void sidlist_apply_changes(struct nb_cb_apply_finish_args *args);
 int pathd_srte_segment_list_protocol_origin_modify(
 	struct nb_cb_modify_args *args);
 int pathd_srte_segment_list_originator_modify(struct nb_cb_modify_args *args);

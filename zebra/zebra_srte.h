@@ -12,6 +12,7 @@
 #include "lib/srte.h"
 #include "lib/hash.h"
 #include "zebra/rib.h"
+#include "zebra/zebra_srv6.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -81,6 +82,9 @@ int zebra_sr_policy_validate(struct zebra_sr_policy *policy,
 int zebra_sr_policy_bsid_install(struct zebra_sr_policy *policy);
 void zebra_sr_policy_bsid_uninstall(struct zebra_sr_policy *policy,
 				    mpls_label_t old_bsid);
+int zebra_srv6_sidlist_install(struct zapi_srv6_sidlist *sidlist);
+void zebra_srv6_sidlist_uninstall(struct zapi_srv6_sidlist *sidlist);
+void zebra_srv6_sidlist_free(struct zebra_srv6_sidlist *sid_list);
 void zebra_srte_init(void);
 int zebra_sr_policy_label_update(mpls_label_t label,
 				 enum zebra_sr_policy_update_label_mode mode);

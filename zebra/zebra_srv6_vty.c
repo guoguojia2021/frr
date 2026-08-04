@@ -261,6 +261,43 @@ DEFUN (show_srv6_tunnel,
 	return CMD_SUCCESS;
 }
 
+DEFUN (show_srv6_sidlist,
+       show_srv6_sidlist_cmd,
+       "show sr-te sidlist",
+       SHOW_STR
+       "SR-TE info\n"
+       "SID list info\n")
+{
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+	struct zebra_srv6_sidlist *sid_list;
+	struct listnode *node;
+	char sid_str[IPADDR_STRING_SIZE];
+
+	if (list_isempty(srv6->sidlists)) {
+		vty_out(vty, "No SRv6 SID lists configured\n");
+		return CMD_SUCCESS;
+	}
+
+	vty_out(vty, "%-40s %s\n", "Sidlist Name", "Segment Count");
+	vty_out(vty, "%-40s %s\n", "--------------------", "--------------");
+
+	for (ALL_LIST_ELEMENTS_RO(srv6->sidlists, node, sid_list)) {
+		vty_out(vty, "%-40s %u\n", sid_list->sidlist_name_,
+			sid_list->segment_count_);
+
+		vty_out(vty, "  %-8s %s\n", "Index", "SID Value");
+		for (uint32_t i = 0; i < sid_list->segment_count_; i++) {
+			ipaddr2str(&sid_list->segments_[i].srv6_sid_value_,
+				   sid_str, sizeof(sid_str));
+			vty_out(vty, "  %-8u %s\n",
+				sid_list->segments_[i].index_, sid_str);
+		}
+		vty_out(vty, "\n");
+	}
+
+	return CMD_SUCCESS;
+}
+
 static const char *sr_policy_status_short(enum zebra_sr_policy_status status)
 {
 	switch (status) {
@@ -1916,4 +1953,5 @@ void zebra_srv6_vty_init(void)
 	install_element(VIEW_NODE, &show_srv6_manager_cmd);
 	install_element(VIEW_NODE, &show_srv6_tunnel_cmd);
 	install_element(VIEW_NODE, &show_srv6_tunnel_nht_cmd);
+	install_element(VIEW_NODE, &show_srv6_sidlist_cmd);
 }

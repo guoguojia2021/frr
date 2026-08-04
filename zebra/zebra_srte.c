@@ -22,6 +22,7 @@
 #include "zebra/zebra_srv6.h"
 
 DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_SR_POLICY, "SR Policy");
+DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_SRV6_SIDLIST, "Zebra Srv6 SidList");
 
 struct hash *srte_table_hash;
 
@@ -1353,6 +1354,46 @@ void zebra_sr_policy_bsid_uninstall(struct zebra_sr_policy *policy,
 	struct zapi_srte_tunnel *zt = &policy->segment_list;
 
 	mpls_lsp_uninstall_all_vrf(policy->zvrf, zt->type, old_bsid);
+}
+
+static struct zebra_srv6_sidlist *
+zebra_srv6_sidlist_from_zapi(struct zapi_srv6_sidlist *sidlist)
+{
+	struct zebra_srv6_sidlist *sid_list;
+
+	sid_list = XCALLOC(MTYPE_ZEBRA_SRV6_SIDLIST,
+			   sizeof(struct zebra_srv6_sidlist));
+	strlcpy(sid_list->sidlist_name_, sidlist->sidlist_name,
+		sizeof(sid_list->sidlist_name_));
+	sid_list->segment_count_ = sidlist->segment_count;
+
+	for (uint32_t i = 0; i < sidlist->segment_count; i++) {
+		sid_list->segments_[i].index_ = sidlist->segments[i].index;
+		sid_list->segments_[i].srv6_sid_value_ =
+			sidlist->segments[i].srv6_sid_value;
+	}
+
+	return sid_list;
+}
+
+void zebra_srv6_sidlist_free(struct zebra_srv6_sidlist *sid_list)
+{
+	XFREE(MTYPE_ZEBRA_SRV6_SIDLIST, sid_list);
+}
+
+int zebra_srv6_sidlist_install(struct zapi_srv6_sidlist *sidlist)
+{
+	struct zebra_srv6_sidlist *sid_list;
+
+	sid_list = zebra_srv6_sidlist_from_zapi(sidlist);
+	srv6_sidlist_install(sid_list);
+
+	return 0;
+}
+
+void zebra_srv6_sidlist_uninstall(struct zapi_srv6_sidlist *sidlist)
+{
+	srv6_sidlist_uninstall_by_name(sidlist->sidlist_name);
 }
 
 int zebra_sr_policy_label_update(mpls_label_t label,

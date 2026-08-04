@@ -18,6 +18,7 @@
 #include "zebra/zserv.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_nhg.h"
+#include "zebra/zebra_srv6.h"
 #include "zebra/ge_netlink.h"
 
 #ifdef __cplusplus
@@ -361,6 +362,7 @@ void dplane_ctx_set_op(struct zebra_dplane_ctx *ctx, enum dplane_op_e op);
 const char *dplane_op2str(enum dplane_op_e op);
 
 const struct prefix *dplane_ctx_get_dest(const struct zebra_dplane_ctx *ctx);
+const struct zebra_srv6_sidlist *dplane_ctx_get_sidlist(const struct zebra_dplane_ctx *ctx);
 void dplane_ctx_set_dest(struct zebra_dplane_ctx *ctx,
 			 const struct prefix *dest);
 const char *dplane_ctx_get_ifname(const struct zebra_dplane_ctx *ctx);
@@ -641,6 +643,11 @@ const struct nh_grp *
 dplane_ctx_get_nhe_nh_grp(const struct zebra_dplane_ctx *ctx);
 uint16_t dplane_ctx_get_nhe_nh_grp_count(const struct zebra_dplane_ctx *ctx);
 
+/* Accessors for SID list information */
+
+int dplane_ctx_sidlist_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
+			   struct zebra_srv6_sidlist *sid_list);
+
 /* Accessors for LSP information */
 
 /* Init the internal LSP data struct - necessary before adding to it.
@@ -906,6 +913,13 @@ enum zebra_dplane_result dplane_nexthop_delete(struct nhg_hash_entry *nhe);
 enum zebra_dplane_result dplane_pic_context_add(struct nhg_hash_entry *nhe);
 enum zebra_dplane_result dplane_pic_context_update(struct nhg_hash_entry *nhe);
 enum zebra_dplane_result dplane_pic_context_delete(struct nhg_hash_entry *nhe);
+
+/*
+ * Enqueue sid list change operations for the dataplane.
+ */
+enum zebra_dplane_result dplane_sidlist_add(struct zebra_srv6_sidlist *sid_list);
+enum zebra_dplane_result dplane_sidlist_update(struct zebra_srv6_sidlist *sid_list);
+enum zebra_dplane_result dplane_sidlist_delete(struct zebra_srv6_sidlist *sid_list);
 
 /*
  * Enqueue LSP change operations for the dataplane.

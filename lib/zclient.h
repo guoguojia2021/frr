@@ -73,6 +73,8 @@ typedef uint16_t zebra_size_t;
 #define ZEBRA_FEC_REGISTER_LABEL          0x1
 #define ZEBRA_FEC_REGISTER_LABEL_INDEX    0x2
 
+#define ZEBRA_SID_INDEX_MAX_NUM 8
+
 /* Client capabilities */
 enum zserv_client_capabilities {
 	ZEBRA_CLIENT_GR_CAPABILITIES = 1,
@@ -251,6 +253,8 @@ typedef enum {
 	ZEBRA_SRV6_ENCAP_SOURCE_ADD,
 	ZEBRA_SRV6_ENCAP_SOURCE_DEL,
 	ZEBRA_SRV6_ENCAP_SOURCE_GET,
+	ZEBRA_SRV6_SIDLIST_SET,
+	ZEBRA_SRV6_SIDLIST_DELETE,
 } zebra_message_types_t;
 /* Zebra message types. Please update the corresponding
  * command_types array with any changes!
@@ -714,6 +718,19 @@ enum zapi_srte_segment_sid_type {
 	ZAPI_SRTE_SEGMENT_SID_TYPE_UNDEFINED = 0,
 	ZAPI_SRTE_SEGMENT_SID_TYPE_V6 = 1,
 	ZAPI_SRTE_SEGMENT_SID_TYPE_MPLS = 2,
+};
+
+struct zapi_srte_segment_entry {
+	uint32_t index;
+	enum zapi_srte_segment_sid_type sid_type;
+	mpls_label_t sid_value;
+	struct ipaddr srv6_sid_value;
+};
+
+struct zapi_srv6_sidlist {
+	char sidlist_name[SRTE_SEGMENTLIST_NAME_MAX_LENGTH];
+	uint32_t segment_count;
+	struct zapi_srte_segment_entry segments[ZEBRA_SID_INDEX_MAX_NUM];
 };
 
 struct zapi_srv6_active_sidlist {
@@ -1241,6 +1258,14 @@ extern int zapi_srv6_policy_encode(struct stream *s, int cmd,
 extern int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp);
 extern int zapi_sr_policy_notify_status_decode(struct stream *s,
 					       struct zapi_sr_policy *zp);
+
+extern enum zclient_send_status zebra_send_srv6_sidlist(struct zclient *zclient,
+							int cmd,
+							struct zapi_srv6_sidlist *sidlist);
+extern int zapi_srv6_sidlist_encode(struct stream *s, int cmd,
+				   struct zapi_srv6_sidlist *sidlist);
+extern int zapi_srv6_sidlist_decode(struct stream *s,
+				   struct zapi_srv6_sidlist *sidlist);
 
 /* SRv6 encapsulation source address notification. */
 struct zapi_srv6_encap_source_info {

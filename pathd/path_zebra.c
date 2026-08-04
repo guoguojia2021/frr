@@ -447,6 +447,42 @@ void path_zebra_delete_srv6_policy(struct srte_policy *policy)
 	(void)zebra_send_sr_policy(zclient, ZEBRA_SRV6_POLICY_DELETE, &zp);
 }
 
+static void path_zebra_send_srv6_sidlist(int cmd,
+					 struct srte_segment_list *segment_list)
+{
+	struct zapi_srv6_sidlist sidlist = {};
+	struct srte_segment_entry *segment;
+
+	strlcpy(sidlist.sidlist_name, segment_list->name,
+		sizeof(sidlist.sidlist_name));
+
+	RB_FOREACH (segment, srte_segment_entry_head, &segment_list->segments) {
+		if (sidlist.segment_count >= ZEBRA_SID_INDEX_MAX_NUM) {
+			zlog_warn("SR-TE segment-list %s: segment count exceeds max (%d), truncating",
+				  segment_list->name, ZEBRA_SID_INDEX_MAX_NUM);
+			break;
+		}
+		sidlist.segments[sidlist.segment_count].index = segment->index;
+		sidlist.segments[sidlist.segment_count].sid_type =
+			(enum zapi_srte_segment_sid_type)segment->sid_type;
+		sidlist.segments[sidlist.segment_count].srv6_sid_value =
+			segment->srv6_sid_value;
+		sidlist.segment_count++;
+	}
+
+	(void)zebra_send_srv6_sidlist(zclient, cmd, &sidlist);
+}
+
+void path_zebra_add_srv6_sidlist(struct srte_segment_list *segment_list)
+{
+	path_zebra_send_srv6_sidlist(ZEBRA_SRV6_SIDLIST_SET, segment_list);
+}
+
+void path_zebra_delete_srv6_sidlist(struct srte_segment_list *segment_list)
+{
+	path_zebra_send_srv6_sidlist(ZEBRA_SRV6_SIDLIST_DELETE, segment_list);
+}
+
 /**
  * Allocates a label from Zebra's label manager.
  *

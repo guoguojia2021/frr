@@ -214,6 +214,9 @@ struct zebra_srv6 {
 
 	/* SRv6 SID blocks */
 	struct list *sid_blocks;
+
+	/* SRv6 SID lists */
+	struct list *sidlists;
 };
 
 #define SRV6_SEGMENTLIST_NAME_MAX_LENGTH 64
@@ -228,6 +231,8 @@ struct zebra_srv6_sidlist {
 	char sidlist_name_[SRV6_SEGMENTLIST_NAME_MAX_LENGTH];
 	uint32_t segment_count_;
 	struct zebra_srv6_segment_entry segments_[SRV6_SID_INDEX_MAX_NUM];
+	uint8_t flags;
+#define SIDLIST_FLAG_FPM (1 << 0)
 };
 
 /* declare hooks for the basic API, so that it can be specialized or served
@@ -263,6 +268,11 @@ DECLARE_HOOK(srv6_manager_get_locator,
 	     (struct srv6_locator **locator, struct zserv *client,
 	      const char *locator_name),
 	     (locator, client, locator_name));
+
+int srv6_sidlist_install(struct zebra_srv6_sidlist *sid_list);
+void srv6_sidlist_uninstall(struct zebra_srv6_sidlist *sid_list);
+void srv6_sidlist_uninstall_by_name(const char *name);
+struct zebra_srv6_sidlist *srv6_sidlist_lookup(const char *name);
 
 extern void zebra_srv6_locator_add(struct srv6_locator *locator);
 extern void zebra_srv6_locator_delete(struct srv6_locator *locator);

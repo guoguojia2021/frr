@@ -45,6 +45,7 @@ const struct frr_yang_module_info frr_pathd_info = {
 				.cli_show = cli_show_srte_segment_list,
 				.cli_show_end = cli_show_srte_segment_list_end,
 				.destroy = pathd_srte_segment_list_destroy,
+				.apply_finish = sidlist_apply_changes,
 				.get_next = pathd_srte_segment_list_get_next,
 				.get_keys = pathd_srte_segment_list_get_keys,
 				.lookup_entry = pathd_srte_segment_list_lookup_entry,
