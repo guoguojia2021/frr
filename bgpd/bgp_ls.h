@@ -80,6 +80,12 @@ extern bool bgp_ls_register(struct bgp *bgp);
 extern bool bgp_ls_unregister(struct bgp *bgp);
 extern bool bgp_ls_is_registered(struct bgp *bgp);
 
+/* BGP-LS post-config hook registration */
+extern void bgp_ls_hooks_register(void);
+
+/* BGP-LS re-registration on zebra reconnect */
+extern void bgp_ls_zebra_connected(struct bgp *bgp);
+
 /* BGP-LS NLRI lookup helpers */
 extern struct bgp_dest *bgp_ls_lookup_nlri_by_str(struct bgp *bgp, const char *nlri_str);
 

@@ -9521,6 +9521,9 @@ void bgp_init(unsigned short instance)
 	/* Init zebra. */
 	bgp_zebra_init(bm->master, instance);
 
+	/* Register BGP-LS post-config hook for re-registration after reload. */
+	bgp_ls_hooks_register();
+
 #ifdef ENABLE_BGP_VNC
 	vnc_zebra_init(bm->master);
 #endif

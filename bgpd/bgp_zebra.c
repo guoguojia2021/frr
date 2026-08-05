@@ -57,6 +57,7 @@
 #include "bgpd/bgp_community.h"
 #include "bgpd/bgp_lcommunity.h"
 #include "lib/link_state.h"
+#include "bgpd/bgp_ls.h"
 #include "bgpd/bgp_ls_ted.h"
 
 /* All information about zebra. */
@@ -3360,6 +3361,12 @@ static void bgp_zebra_connected(struct zclient *zclient)
 		return;
 
 	bgp_zebra_instance_register(bgp);
+
+	/* Re-register BGP-LS with zebra if needed */
+	bgp_ls_zebra_connected(bgp);
+
+	/* tell label pool that zebra is connected */
+	bgp_lp_event_zebra_up();
 
 	/* TODO - What if we have peers and networks configured, do we have to
 	 * kick-start them?

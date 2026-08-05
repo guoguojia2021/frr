@@ -17,6 +17,7 @@
 #include "bgpd/bgp_route.h"
 #include "bgpd/bgp_errors.h"
 #include "bgpd/bgp_zebra.h"
+#include "libfrr.h"
 #define UNKNOWN LS_UNKNOWN
 #include "lib/link_state.h"
 #undef UNKNOWN
@@ -823,6 +824,47 @@ bool bgp_ls_register(struct bgp *bgp)
 	zlog_info("BGP-LS: Registered with Link State database for BGP instance %s",
 		  bgp->name_pretty);
 	return true;
+}
+
+static int bgp_ls_post_config(struct event_loop *tm)
+{
+	struct bgp *bgp = bgp_get_default();
+
+	if (!bgp || !bgp->ls_info)
+		return 0;
+
+	if (bgp_afi_safi_peer_exists(bgp, AFI_BGP_LS, SAFI_BGP_LS) &&
+	    !bgp_ls_is_registered(bgp)) {
+		zlog_info("BGP-LS: Post-config: BGP-LS peers active but not registered, registering now");
+		if (!bgp_ls_register(bgp))
+			zlog_err("BGP-LS: Post-config: Failed to register with link-state database");
+	}
+
+	return 0;
+}
+
+void bgp_ls_hooks_register(void)
+{
+	hook_register(frr_config_post, bgp_ls_post_config);
+}
+
+void bgp_ls_zebra_connected(struct bgp *bgp)
+{
+	if (!bgp || !bgp->ls_info)
+		return;
+
+	if (!bgp_afi_safi_peer_exists(bgp, AFI_BGP_LS, SAFI_BGP_LS))
+		return;
+
+	if (bgp_ls_is_registered(bgp)) {
+		if (ls_register(zclient, false) != 0)
+			zlog_warn("BGP-LS: Failed to re-register with link-state database on zebra reconnect");
+		else
+			ls_request_sync(zclient);
+	} else {
+		zlog_info("BGP-LS: Zebra reconnected, registering now");
+		bgp_ls_register(bgp);
+	}
 }
 
 /*
