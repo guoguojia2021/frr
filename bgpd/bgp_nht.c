@@ -674,17 +674,18 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED);
 	}
 
-	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE))
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE)) {
 		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
 
-	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID))
-		SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
-	else
-		UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
-	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_BACKUP_VALID))
-		SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
-	else
-		UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
+		if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID))
+			SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+		else
+			UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
+		if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_BACKUP_VALID))
+			SET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
+		else
+			UNSET_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID);
+	}
 
 	if (import_check && (nhr->type == ZEBRA_ROUTE_BGP ||
 			     !prefix_same(&bnc->prefix, &nhr->prefix))) {
@@ -1550,8 +1551,8 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 					: false;
 		} else if (safi == SAFI_MPLS_VPN &&
 			   path->sub_type != BGP_ROUTE_IMPORTED) {
-			/* avoid not redistributing mpls vpn routes */
-			bnc_is_valid_nexthop = true;
+			bnc_is_valid_nexthop =
+				bgp_isvalid_nexthop(bnc) ? true : false;
 		} else {
 			/* mpls-vpn routes with BGP_ROUTE_IMPORTED subtype */
 			if (bgp_update_martian_nexthop(
@@ -1680,7 +1681,8 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		if (path_valid != bnc_is_valid_nexthop)
 			hook_call(bgp_nht_path_update, bgp_path, path, bnc_is_valid_nexthop);
 
-		if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED) ||
+		if (path_valid != bnc_is_valid_nexthop ||
+		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED) ||
 		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED) ||
 		    (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
 		     !path->attr->srv6_l3vpn && !path->attr->srv6_vpn))
