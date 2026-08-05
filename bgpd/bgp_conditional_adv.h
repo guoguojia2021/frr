@@ -59,6 +59,8 @@ extern void bgp_trackroute_adv_disable(struct peer *peer, afi_t afi,
 					safi_t safi,
 					struct bgp_filter *filter);
 extern void bgp_notify_condition_peer(struct bgp_nexthop_cache *bnc);
+extern bool bgp_conditional_adv_trackroute_replay(struct peer *peer, afi_t afi,
+						  safi_t safi);
 
 #ifdef __cplusplus
 }

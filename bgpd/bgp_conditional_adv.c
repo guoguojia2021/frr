@@ -650,6 +650,38 @@ void bgp_notify_condition_peer(struct bgp_nexthop_cache *bnc)
 	RESET_FLAG(bnc->change_flags);
 }
 
+/* Re-apply track-route conditional advertisement for a peer.
+ *
+ * Track-route mode is driven solely by nexthop tracking events, and those
+ * events are dropped for peers that are not established yet. The regular
+ * announcement cannot make up for it either, since the advertised prefixes
+ * are normally denied by the outbound policy. So replay it whenever the peer
+ * has just finished announcing its table.
+ *
+ * Returns true when the table was walked.
+ */
+bool bgp_conditional_adv_trackroute_replay(struct peer *peer, afi_t afi,
+					   safi_t safi)
+{
+	struct bgp_filter *filter = &peer->filter[afi][safi];
+	struct bgp_table *table;
+
+	if (!filter->advmap.condition_nexthop || !filter->advmap.amap)
+		return false;
+
+	if (filter->advmap.update_type != UPDATE_TYPE_ADVERTISE)
+		return false;
+
+	table = peer->bgp->rib[afi][safi];
+	if (!table)
+		return false;
+
+	bgp_conditional_adv_routes(peer, afi, safi, table, filter->advmap.amap,
+				   UPDATE_TYPE_ADVERTISE);
+
+	return true;
+}
+
 static void peer_advertise_map_trackroute_update(struct peer *peer, afi_t afi,
 						 safi_t safi,
 						 const char *amap_name,

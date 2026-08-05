@@ -35,6 +35,7 @@
 #include "bgpd/bgp_updgrp.h"
 #include "bgpd/bgp_advertise.h"
 #include "bgpd/bgp_addpath.h"
+#include "bgpd/bgp_conditional_adv.h"
 
 
 /********************
@@ -926,6 +927,7 @@ void subgroup_announce_route(struct update_subgroup *subgrp)
 	struct bgp_dest *dest;
 	struct bgp_table *table;
 	struct peer *onlypeer;
+	struct peer_af *paf;
 
 	if (update_subgroup_needs_refresh(subgrp)) {
 		update_subgroup_set_needs_refresh(subgrp, 0);
@@ -953,6 +955,20 @@ void subgroup_announce_route(struct update_subgroup *subgrp)
 				continue;
 			subgroup_announce_table(subgrp, table);
 		}
+
+	/* Track-route conditional advertisement is only driven by nexthop
+	 * tracking events, and those are dropped for peers that are not
+	 * established. Replay it after the table has been announced, since
+	 * the announcement above denies the conditional prefixes.
+	 *
+	 * adj-out is shared by the whole subgroup and its peers share the same
+	 * advertise-map and advertisement state, so one replay is enough.
+	 */
+	SUBGRP_FOREACH_PEER (subgrp, paf)
+		if (bgp_conditional_adv_trackroute_replay(PAF_PEER(paf),
+							  SUBGRP_AFI(subgrp),
+							  SUBGRP_SAFI(subgrp)))
+			break;
 }
 
 void subgroup_default_originate(struct update_subgroup *subgrp, bool withdraw)
