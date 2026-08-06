@@ -1551,8 +1551,12 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 					: false;
 		} else if (safi == SAFI_MPLS_VPN &&
 			   path->sub_type != BGP_ROUTE_IMPORTED) {
-			bnc_is_valid_nexthop =
-				bgp_isvalid_nexthop(bnc) ? true : false;
+			if (path->attr->srv6_l3vpn || path->attr->srv6_vpn)
+				bnc_is_valid_nexthop =
+					bgp_isvalid_nexthop(bnc) ? true : false;
+			else
+				/* avoid not redistributing mpls vpn routes */
+				bnc_is_valid_nexthop = true;
 		} else {
 			/* mpls-vpn routes with BGP_ROUTE_IMPORTED subtype */
 			if (bgp_update_martian_nexthop(
