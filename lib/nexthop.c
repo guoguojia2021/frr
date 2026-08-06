@@ -992,21 +992,6 @@ void nexthop_copy_no_context(struct nexthop *copy,
 	strlcpy(copy->sidlist_name, nexthop->sidlist_name, sizeof(copy->sidlist_name));
 	copy->my_discriminator = nexthop->my_discriminator;
 	copy->rparent = rparent;
-
-	if (nexthop->nh_srv6) {
-		if (nexthop->nh_srv6->seg6local_action !=
-		    ZEBRA_SEG6_LOCAL_ACTION_UNSPEC)
-			nexthop_add_srv6_seg6local(copy,
-				nexthop->nh_srv6->seg6local_action,
-				&nexthop->nh_srv6->seg6local_ctx);
-		if (nexthop->nh_srv6->seg6_segs &&
-		    nexthop->nh_srv6->seg6_segs->num_segs &&
-		    !sid_zero(nexthop->nh_srv6->seg6_segs))
-			nexthop_add_srv6_seg6(copy,
-					      &nexthop->nh_srv6->seg6_segs->seg[0],
-					      nexthop->nh_srv6->seg6_segs->num_segs,
-					      &nexthop->seg6_src);
-	}
 }
 
 struct nexthop *nexthop_dup_no_context(const struct nexthop *nexthop,

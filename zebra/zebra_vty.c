@@ -490,17 +490,21 @@ static void show_nexthop_detail_helper(struct vty *vty,
 		seg6local_context2str(buf, sizeof(buf),
 				      &nexthop->nh_srv6->seg6local_ctx,
 				      nexthop->nh_srv6->seg6local_action);
-		vty_out(vty, ", seg6local %s %s", seg6local_action2str(
-			nexthop->nh_srv6->seg6local_action), buf);
-
+		if (nexthop->nh_srv6->seg6local_action !=
+		    ZEBRA_SEG6_LOCAL_ACTION_UNSPEC)
+			vty_out(vty, ", seg6local %s %s",
+				seg6local_action2str(
+					nexthop->nh_srv6->seg6local_action),
+				buf);
 		if (nexthop->nh_srv6->seg6_segs &&
-		    nexthop->nh_srv6->seg6_segs->num_segs > 0)
+		    nexthop->nh_srv6->seg6_segs->num_segs > 0 &&
+		    IPV6_ADDR_CMP(&nexthop->nh_srv6->seg6_segs->seg[0],
+				  &in6addr_any)) {
 			inet_ntop(AF_INET6,
 				  &nexthop->nh_srv6->seg6_segs->seg[0], buf,
 				  sizeof(buf));
-		else
-			buf[0] = '\0';
-		vty_out(vty, ", seg6 %s", buf);
+			vty_out(vty, ", seg6 %s", buf);
+		}
 	}
 
 	if (nexthop->weight)
