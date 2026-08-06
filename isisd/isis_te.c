@@ -338,7 +338,6 @@ void isis_link_params_update_asla(struct isis_circuit *circuit,
 void isis_link_params_update(struct isis_circuit *circuit,
 			     struct interface *ifp)
 {
-	int i;
 	struct prefix_ipv4 *addr;
 	struct prefix_ipv6 *addr6;
 	struct isis_ext_subtlvs *ext;
@@ -418,6 +417,13 @@ void isis_link_params_update(struct isis_circuit *circuit,
 		 * not the link-local IPv6 address.
 		 */
 
+		/*
+		 * Bandwidth sub-TLVs disabled: do not advertise Maximum
+		 * Bandwidth, Maximum Reservable Bandwidth, or Unreserved
+		 * Bandwidth in ISIS LSP. Only edge, node and prefix info
+		 * are relevant for BGP-LS distribution.
+		 */
+#if 0
 		if (IS_PARAM_SET(ifp->link_params, LP_MAX_BW)) {
 			ext->max_bw = ifp->link_params->max_bw;
 			SET_SUBTLV(ext, EXT_MAX_BW);
@@ -437,6 +443,10 @@ void isis_link_params_update(struct isis_circuit *circuit,
 			SET_SUBTLV(ext, EXT_UNRSV_BW);
 		} else
 			UNSET_SUBTLV(ext, EXT_UNRSV_BW);
+#endif
+		UNSET_SUBTLV(ext, EXT_MAX_BW);
+		UNSET_SUBTLV(ext, EXT_MAX_RSV_BW);
+		UNSET_SUBTLV(ext, EXT_UNRSV_BW);
 
 		if (IS_PARAM_SET(ifp->link_params, LP_TE_METRIC)) {
 			ext->te_metric = ifp->link_params->te_metric;
