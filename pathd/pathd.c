@@ -2076,6 +2076,17 @@ bool is_refcounter_retain(struct srte_segment_list *segment_list)
 	return (segment_list->refcount > 0);
 }
 
+bool srte_segment_list_has_srv6(struct srte_segment_list *segment_list)
+{
+	struct srte_segment_entry *segment;
+
+	RB_FOREACH (segment, srte_segment_entry_head, &segment_list->segments) {
+		if (segment->sid_type == SRTE_SEGMENT_SID_TYPE_V6)
+			return true;
+	}
+	return false;
+}
+
 static void cpath_status_up_handle(struct srte_candidate *candidate)
 {
 	switch (candidate->detect_status) {

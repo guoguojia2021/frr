@@ -662,6 +662,7 @@ void refcounter_init(struct srte_segment_list *segment_list);
 void refcounter_increase(struct srte_segment_list *segment_list);
 void refcounter_decrease(struct srte_segment_list *segment_list);
 bool is_refcounter_retain(struct srte_segment_list *segment_list);
+bool srte_segment_list_has_srv6(struct srte_segment_list *segment_list);
 
 /* SBFD related helpers (pathd.c). */
 void srv6_refresh_policy_state(struct srte_policy *policy);
