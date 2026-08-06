@@ -1551,7 +1551,12 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 					: false;
 		} else if (safi == SAFI_MPLS_VPN &&
 			   path->sub_type != BGP_ROUTE_IMPORTED) {
-			if (path->attr->srv6_l3vpn || path->attr->srv6_vpn)
+			if ((path->attr->srv6_l3vpn || path->attr->srv6_vpn) &&
+			    (bnc->srte_color_flag || bnc->srte_backup_color_flag))
+				/* SR-TE steered SRv6 service routes track BNC
+				 * state so "bgp bestpath nexthop-resolved
+				 * tunnel" has something to override.
+				 */
 				bnc_is_valid_nexthop =
 					bgp_isvalid_nexthop(bnc) ? true : false;
 			else
