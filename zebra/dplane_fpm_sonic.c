@@ -181,6 +181,7 @@ struct fpm_nl_ctx {
 	bool disabled;
 	bool connecting;
 	bool use_nhg;
+	bool use_route_replace;
 	struct sockaddr_storage addr;
 
 	/* data plane buffers. */
@@ -2511,7 +2512,8 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 		 * Local SID updates are overwrites on the receiver side; a
 		 * DEL+NEW pair would tear the SAI entry down and rebuild it.
 		 */
-		if (op == DPLANE_OP_ROUTE_UPDATE && is_localsid)
+		if (op == DPLANE_OP_ROUTE_UPDATE &&
+		    (is_localsid || fnc->use_route_replace))
 			goto localsid_install;
 
 		nexthop = dplane_ctx_get_ng(ctx)->nexthop;
@@ -2579,7 +2581,8 @@ localsid_install:
 		} else {
 			rv = netlink_route_multipath_msg_encode(
 				RTM_NEWROUTE, ctx, &nl_buf[nl_buf_len],
-				sizeof(nl_buf) - nl_buf_len, true, fnc->use_nhg, false);
+				sizeof(nl_buf) - nl_buf_len, true, fnc->use_nhg,
+				fnc->use_route_replace);
 			if (rv <= 0) {
 				zlog_err(
 					"%s: netlink_route_multipath_msg_encode failed",
@@ -3466,6 +3469,7 @@ static int fpm_nl_start(struct zebra_dplane_provider *prov)
 
 	/* Set default values. */
 	fnc->use_nhg = true;
+	fnc->use_route_replace = true;
 
 	return 0;
 }
