@@ -1844,9 +1844,23 @@ static void isis_spf_loop(struct isis_spftree *spftree,
 		case VTYPE_NONPSEUDO_TE_IS:
 		case VTYPE_ES:
 		case VTYPE_IPREACH_TE:
-		case VTYPE_IP6REACH_INTERNAL:
-		case VTYPE_IP6REACH_EXTERNAL:
 			break;
+		case VTYPE_IP6REACH_INTERNAL: {
+			struct isis_vertex *alt;
+			alt = isis_find_vertex(&spftree->paths, &vertex->N,
+					       VTYPE_IP6REACH_EXTERNAL);
+			if (alt && alt->d_N < vertex->d_N)
+				continue;
+			break;
+		}
+		case VTYPE_IP6REACH_EXTERNAL: {
+			struct isis_vertex *alt;
+			alt = isis_find_vertex(&spftree->paths, &vertex->N,
+					       VTYPE_IP6REACH_INTERNAL);
+			if (alt && alt->d_N <= vertex->d_N)
+				continue;
+			break;
+		}
 		}
 
 		spf_path_process(spftree, vertex);
@@ -2256,6 +2270,20 @@ static void isis_print_paths(struct vty *vty, struct isis_vertex_queue *queue,
 	ttable_rowseps(tt, 0, BOTTOM, true, '-');
 
 	for (ALL_QUEUE_ELEMENTS_RO(queue, node, vertex)) {
+		struct isis_vertex *alt;
+		if (vertex->type == VTYPE_IP6REACH_EXTERNAL) {
+			alt = isis_find_vertex(queue, &vertex->N,
+					       VTYPE_IP6REACH_INTERNAL);
+			if (alt && alt->d_N <= vertex->d_N)
+				continue;
+		}
+		if (vertex->type == VTYPE_IP6REACH_INTERNAL) {
+			alt = isis_find_vertex(queue, &vertex->N,
+					       VTYPE_IP6REACH_EXTERNAL);
+			if (alt && alt->d_N < vertex->d_N)
+				continue;
+		}
+
 		if (VTYPE_IS(vertex->type)
 		    && memcmp(vertex->N.id, root_sysid, ISIS_SYS_ID_LEN) == 0) {
 			/* display here */

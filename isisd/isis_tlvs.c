@@ -4761,13 +4761,14 @@ static void format_item_ipv6_reach(uint16_t mtid, struct isis_item *i,
 		}
 	} else {
 		sbuf_push(buf, indent,
-			  "%sIPv6 Reachability: %s (Metric: %u)%s%s",
+			  "%sIPv6 Reachability: %s (Metric: %u)%s",
 			  (mtid == ISIS_MT_IPV4_UNICAST) ? "" : "MT ",
 			  prefix2str(&r->prefix, prefixbuf, sizeof(prefixbuf)),
-			  r->metric, r->down ? " Down" : "",
-			  r->external ? " External" : "");
+			  r->metric, r->down ? " Down" : "");
 		if (mtid != ISIS_MT_IPV4_UNICAST)
 			sbuf_push(buf, 0, " %s", isis_mtid2str(mtid));
+		if (r->external)
+			sbuf_push(buf, 0, " (external)");
 		sbuf_push(buf, 0, "\n");
 
 		if (r->subtlvs) {
@@ -8551,6 +8552,7 @@ void isis_tlvs_add_ipv6_reach(struct isis_tlvs *tlvs, uint16_t mtid,
 	struct isis_ipv6_reach *r = XCALLOC(MTYPE_ISIS_TLV, sizeof(*r));
 
 	r->metric = metric;
+	r->external = external;
 	memcpy(&r->prefix, dest, sizeof(*dest));
 	apply_mask_ipv6(&r->prefix);
 	if (pcfgs) {

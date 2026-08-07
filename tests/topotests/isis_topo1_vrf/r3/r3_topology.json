@@ -2,7 +2,7 @@
     {
         "area": "1",
         "algorithm": 0,
-        "level-1":  {
+        "level-1": {
             "ipv4-paths": [
                 {
                     "vertex": "r3"
@@ -76,7 +76,7 @@
                     "interface": "r3-eth1",
                     "nextHop": "r5",
                     "parent": "r5(4)",
-                    "type": "IP6 internal",
+                    "type": "IP6 external",
                     "vertex": "2001:db8:2:2::/64"
                 },
                 {
@@ -91,12 +91,12 @@
                     "interface": "r3-eth1",
                     "nextHop": "r5",
                     "parent": "r4(4)",
-                    "type": "IP6 internal",
+                    "type": "IP6 external",
                     "vertex": "2001:db8:1:2::/64"
                 }
             ]
         },
-        "level-2":  {
+        "level-2": {
             "ipv4-paths": [
                 {
                     "vertex": "r3"
