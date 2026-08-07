@@ -448,11 +448,14 @@ void isis_link_params_update(struct isis_circuit *circuit,
 		UNSET_SUBTLV(ext, EXT_MAX_RSV_BW);
 		UNSET_SUBTLV(ext, EXT_UNRSV_BW);
 
+#if 0
 		if (IS_PARAM_SET(ifp->link_params, LP_TE_METRIC)) {
 			ext->te_metric = ifp->link_params->te_metric;
 			SET_SUBTLV(ext, EXT_TE_METRIC);
 		} else
 			UNSET_SUBTLV(ext, EXT_TE_METRIC);
+#endif
+		UNSET_SUBTLV(ext, EXT_TE_METRIC);
 
 		/* TE metric extensions */
 		if (IS_PARAM_SET(ifp->link_params, LP_DELAY)) {
