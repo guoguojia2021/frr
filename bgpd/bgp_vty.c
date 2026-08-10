@@ -123,7 +123,7 @@ FRR_CFG_DEFAULT_BOOL(BGP_DYNAMIC_CAPABILITY,
 );
 FRR_CFG_DEFAULT_BOOL(BGP_ENFORCE_FIRST_AS,
 	{ .val_bool = false, .match_version = "< 9.1", },
-	{ .val_bool = true },
+	{ .val_bool = false },
 );
 FRR_CFG_DEFAULT_BOOL(BGP_RR_ALLOW_OUTBOUND_POLICY,
 	{ .val_bool = false },
