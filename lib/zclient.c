@@ -1325,6 +1325,45 @@ stream_failure:
 	return -1;
 }
 
+int zapi_srv6_locator_sid_encode(struct stream *s,
+				 const struct srv6_locator_sid *sid)
+{
+	stream_putw(s, strlen(sid->locator_name));
+	stream_put(s, sid->locator_name, strlen(sid->locator_name));
+	stream_put(s, &sid->value, sizeof(sid->value));
+	stream_putl(s, sid->behavior);
+	stream_putl(s, sid->vrf_id);
+	stream_putl(s, sid->func);
+	stream_putl(s, sid->wide_func);
+	return 0;
+}
+
+int zapi_srv6_locator_sid_decode(struct stream *s,
+				 struct srv6_locator_sid *sid)
+{
+	uint16_t len = 0;
+	uint32_t behavior = 0;
+
+	/* STREAM_GET does not NUL-terminate the name. */
+	memset(sid, 0, sizeof(*sid));
+
+	STREAM_GETW(s, len);
+	if (len >= SRV6_LOCNAME_SIZE)
+		goto stream_failure;
+
+	STREAM_GET(sid->locator_name, s, len);
+	STREAM_GET(&sid->value, s, sizeof(sid->value));
+	STREAM_GETL(s, behavior);
+	sid->behavior = behavior;
+	STREAM_GETL(s, sid->vrf_id);
+	STREAM_GETL(s, sid->func);
+	STREAM_GETL(s, sid->wide_func);
+	return 0;
+
+stream_failure:
+	return -1;
+}
+
 static int zapi_nhg_encode(struct stream *s, int cmd, struct zapi_nhg *api_nhg)
 {
 	int i;

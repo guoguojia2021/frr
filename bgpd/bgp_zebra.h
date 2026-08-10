@@ -121,6 +121,11 @@ extern int bgp_zebra_stale_timer_update(struct bgp *bgp);
 extern int bgp_zebra_srv6_manager_get_locator_chunk(const char *name);
 extern int bgp_zebra_srv6_manager_release_locator_chunk(const char *name);
 extern int bgp_zebra_srv6_manager_get_locator(const char *name);
+/* alibgp: give this instance its own copy of a locator, asking zebra only if
+ * it is not cached yet. Prefer this over the raw get_locator() when binding an
+ * instance, so a VRF that binds late still learns the locator geometry.
+ */
+extern void bgp_zebra_srv6_locator_bind(const char *name);
 /* alibgp: static_only=true asks zebra to return only an
  * opcode-configured SID for the ctx (no dynamic auto-alloc).
  */
@@ -129,6 +134,16 @@ extern bool bgp_zebra_request_srv6_sid(const struct srv6_sid_ctx *ctx,
 				       const char *locator_name,
 				       uint32_t *sid_func, bool static_only);
 extern void bgp_zebra_release_srv6_sid(const struct srv6_sid_ctx *ctx);
+
+/*
+ * alibgp: resolve a static ("opcode"-configured) SID from the cache zebra
+ * pushes over ZEBRA_SRV6_LOCATOR_SID_ADD/DEL. Purely local, so unlike
+ * bgp_zebra_request_srv6_sid() it emits no ZAPI traffic and triggers no
+ * SID_NOTIFY. Returns NULL when zebra has no such opcode configured.
+ */
+extern const struct srv6_locator_sid *
+bgp_srv6_static_sid_lookup(const char *locator_name, vrf_id_t vrf_id,
+			   enum seg6local_action_t behavior);
 
 extern void bgp_zebra_send_nexthop_label(int cmd, mpls_label_t label,
 					 ifindex_t index, vrf_id_t vrfid,

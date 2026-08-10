@@ -909,21 +909,32 @@ void ensure_vrf_tovpn_sid_per_vrf(struct bgp *bgp_vpn, struct bgp *bgp_vrf)
 	}
 }
 
-/* alibgp 8.2.2-style static SID: bgp_vrf bound to a zebra-configured
- * locator via "srv6-locator WORD". Asks zebra for the opcode SID
- * matching (locator, vrf, END_DT46); zebra returns it only if an opcode
- * is configured (no dynamic fallback). The returned SID is notified
- * back via the normal SID_NOTIFY ZAPI path and stored under
- * bgp_vrf->tovpn_sid by bgp_zebra_srv6_sid_notify().
+/*
+ * alibgp 8.2.2-style static SID: bgp_vrf bound to a zebra-configured locator
+ * via "srv6-locator WORD".
+ *
+ * Resolution is purely local, against the (locator, vrf, END_DT46) entries
+ * zebra pushes over ZEBRA_SRV6_LOCATOR_SID_ADD/DEL. That matters: the previous
+ * implementation issued an asynchronous GET_SRV6_SID, and the SID_NOTIFY reply
+ * landed in a handler that re-evaluated every VRF, which re-issued one request
+ * per VRF -- a self-sustaining O(VRFs^2) ZAPI storm. Emitting nothing here is
+ * what breaks that cycle.
  */
 void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf)
 {
 	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
-	struct in6_addr tovpn_sid = {};
-	struct srv6_sid_ctx ctx = {};
-	uint32_t sid_func;
+	const struct srv6_locator_sid *z;
+	struct bgp *bgp_vpn = bgp_get_default();
+	struct srv6_locator *locator;
+	struct in6_addr *tovpn_sid;
+	uint32_t label = 0;
+	uint8_t func_len;
 
 	if (bgp_vrf->srv6_vrf_locator_name[0] == '\0')
+		return;
+
+	/* sid_register() needs it, and VPN export is meaningless without it. */
+	if (!bgp_vpn)
 		return;
 
 	/* skip when tovpn sid is already allocated on vrf instance */
@@ -932,21 +943,84 @@ void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf)
 
 	if (bgp_vrf->vrf_id == VRF_UNKNOWN) {
 		if (debug)
-			zlog_debug("%s: vrf %s: vrf_id not set, defer srv6-locator request",
+			zlog_debug("%s: vrf %s: vrf_id not set, defer srv6-locator resolution",
 				   __func__, bgp_vrf->name_pretty);
 		return;
 	}
 
-	ctx.vrf_id = bgp_vrf->vrf_id;
-	ctx.behavior = ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
-	if (!bgp_zebra_request_srv6_sid(&ctx, &tovpn_sid,
-					bgp_vrf->srv6_vrf_locator_name,
-					&sid_func, true)) {
-		zlog_warn("%s: no static opcode SID configured for vrf %s under locator %s; VPN routes from this vrf will be advertised without SRv6 service SID",
-			  __func__, bgp_vrf->name_pretty,
-			  bgp_vrf->srv6_vrf_locator_name);
+	/* Locator geometry arrives with ZEBRA_SRV6_LOCATOR_ADD. */
+	if (!bgp_vrf->srv6_locator) {
+		if (debug)
+			zlog_debug("%s: vrf %s: locator %s not learned yet",
+				   __func__, bgp_vrf->name_pretty,
+				   bgp_vrf->srv6_vrf_locator_name);
 		return;
 	}
+
+	z = bgp_srv6_static_sid_lookup(bgp_vrf->srv6_vrf_locator_name,
+				       bgp_vrf->vrf_id,
+				       ZEBRA_SEG6_LOCAL_ACTION_END_DT46);
+	if (!z) {
+		/*
+		 * Debug, not a warning: a VRF whose opcode is simply not
+		 * configured reaches this on every leak event, and at scale the
+		 * log itself becomes the problem.
+		 */
+		if (debug)
+			zlog_debug("%s: vrf %s: no static opcode SID under locator %s; VPN routes advertised without SRv6 service SID",
+				   __func__, bgp_vrf->name_pretty,
+				   bgp_vrf->srv6_vrf_locator_name);
+		return;
+	}
+
+	/*
+	 * A function part wider than the 20-bit label cannot be transposed
+	 * (RFC 9252 section #4), so leave the label unset and advertise the SID
+	 * in full instead.
+	 */
+	func_len = bgp_vrf->srv6_locator->function_bits_length;
+	if (func_len <= BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH)
+		label = z->func << (BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH -
+				    func_len);
+
+	tovpn_sid = XCALLOC(MTYPE_BGP_SRV6_SID, sizeof(struct in6_addr));
+	*tovpn_sid = z->value;
+
+	locator = srv6_locator_alloc(bgp_vrf->srv6_locator->name);
+	srv6_locator_copy(locator, bgp_vrf->srv6_locator);
+
+	srv6_locator_free(bgp_vrf->tovpn_sid_locator);
+
+	bgp_vrf->tovpn_sid = tovpn_sid;
+	bgp_vrf->tovpn_sid_locator = locator;
+	bgp_vrf->tovpn_sid_transpose_label = label;
+
+	sid_register(bgp_vpn, tovpn_sid, bgp_vrf->srv6_vrf_locator_name);
+
+	if (debug)
+		zlog_debug("%s: vrf %s: resolved static SID %pI6 from locator %s",
+			   __func__, bgp_vrf->name_pretty, tovpn_sid,
+			   bgp_vrf->srv6_vrf_locator_name);
+}
+
+/*
+ * Drop a static-locator SID. No bgp_zebra_release_srv6_sid() here: zebra's
+ * opcode config owns the SID, bgpd never allocated it.
+ */
+void delete_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf)
+{
+	struct bgp *bgp_vpn = bgp_get_default();
+
+	if (!bgp_vrf->tovpn_sid)
+		return;
+
+	/* sid_unregister() dereferences it without checking. */
+	if (bgp_vpn)
+		sid_unregister(bgp_vpn, bgp_vrf->tovpn_sid);
+	XFREE(MTYPE_BGP_SRV6_SID, bgp_vrf->tovpn_sid);
+	srv6_locator_free(bgp_vrf->tovpn_sid_locator);
+	bgp_vrf->tovpn_sid_locator = NULL;
+	bgp_vrf->tovpn_sid_transpose_label = 0;
 }
 
 void ensure_vrf_tovpn_sid(struct bgp *bgp_vpn, struct bgp *bgp_vrf, afi_t afi)
@@ -1053,6 +1127,15 @@ void delete_vrf_tovpn_sid_per_vrf(struct bgp *bgp_vpn, struct bgp *bgp_vrf)
 
 void delete_vrf_tovpn_sid(struct bgp *bgp_vpn, struct bgp *bgp_vrf, afi_t afi)
 {
+	/*
+	 * Static-locator mode: the SID belongs to zebra's opcode config, so it
+	 * must not go through the per-af/per-vrf paths that release it.
+	 */
+	if (bgp_vrf->srv6_vrf_locator_name[0] != '\0') {
+		delete_vrf_tovpn_sid_static_locator(bgp_vrf);
+		return;
+	}
+
 	delete_vrf_tovpn_sid_per_af(bgp_vpn, bgp_vrf, afi);
 	delete_vrf_tovpn_sid_per_vrf(bgp_vpn, bgp_vrf);
 }

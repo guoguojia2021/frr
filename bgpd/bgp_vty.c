@@ -10911,6 +10911,14 @@ DEFPY (bgp_vrf_srv6_locator,
 		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
 				   bgp_get_default(), bgp);
 
+		/*
+		 * Drop the locally resolved SID while we still know it came
+		 * from a static locator. Once the name is cleared the generic
+		 * teardown would try to release it back to zebra, which never
+		 * handed it out in the first place.
+		 */
+		delete_vrf_tovpn_sid_static_locator(bgp);
+
 		bgp->srv6_vrf_locator_name[0] = '\0';
 
 		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP,
@@ -10962,13 +10970,21 @@ DEFPY (bgp_vrf_srv6_locator,
 	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_get_default(),
 			   bgp);
 
+	/*
+	 * Rebinding to a different locator: drop the SID resolved from the old
+	 * one, otherwise the resolver sees tovpn_sid already set and keeps
+	 * advertising it.
+	 */
+	delete_vrf_tovpn_sid_static_locator(bgp);
+
 	strlcpy(bgp->srv6_vrf_locator_name, name,
 		sizeof(bgp->srv6_vrf_locator_name));
 
-	/* Request locator metadata from zebra so that the SID_NOTIFY
-	 * callback can work without the default BGP having srv6-locator.
+	/* Learn the locator geometry: from bgpd's cache if we already have it,
+	 * otherwise from zebra, which pushes the locator's static opcode SIDs
+	 * right after the locator itself.
 	 */
-	bgp_zebra_srv6_manager_get_locator(name);
+	bgp_zebra_srv6_locator_bind(name);
 
 	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_get_default(),
 			    bgp);
@@ -11986,7 +12002,6 @@ DEFPY (bgp_srv6_locator,
        "Specify SRv6 locator\n")
 {
 	VTY_DECLVAR_CONTEXT(bgp, bgp);
-	int ret;
 
 	if (strlen(bgp->srv6_locator_name) > 0
 	    && strcmp(name, bgp->srv6_locator_name) != 0) {
@@ -11997,9 +12012,11 @@ DEFPY (bgp_srv6_locator,
 	snprintf(bgp->srv6_locator_name,
 		 sizeof(bgp->srv6_locator_name), "%s", name);
 
-	ret = bgp_zebra_srv6_manager_get_locator(name);
-	if (ret < 0)
-		return CMD_WARNING_CONFIG_FAILED;
+	/* Use the cached locator when we already have it: a plain request would
+	 * be deduplicated away, leaving this instance with no locator when the
+	 * same name is configured again after having been unset.
+	 */
+	bgp_zebra_srv6_locator_bind(name);
 
 	return CMD_SUCCESS;
 }

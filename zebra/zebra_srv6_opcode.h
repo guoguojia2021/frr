@@ -34,6 +34,7 @@
 #include "zebra/zebra_srv6.h"
 
 struct vty;
+struct zserv;
 
 struct zebra_srv6_opcode_sid {
 	struct srv6_locator *locator;	/* parent locator (back-ptr) */
@@ -101,6 +102,19 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
  * "no locator WORD" path before the locator is freed).
  */
 void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator);
+
+/*
+ * alibgp: publish a locator's static opcode SIDs to zclients, so they can
+ * resolve a VRF's service SID locally instead of issuing a GET_SRV6_SID whose
+ * SID_NOTIFY reply makes them re-evaluate every VRF.
+ *
+ * push_del must be called while the entry is still intact, i.e. before the
+ * uninstall that clears ->installed.
+ */
+void zebra_srv6_opcode_push_add(const struct zebra_srv6_opcode_sid *osid);
+void zebra_srv6_opcode_push_del(const struct zebra_srv6_opcode_sid *osid);
+void zebra_srv6_opcode_sync_client(struct zserv *client,
+				   const char *locator_name);
 
 /* Emit the opcode SID lines into a locator's running-config block. */
 void zebra_srv6_opcode_config_write(struct vty *vty,

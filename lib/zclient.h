@@ -255,6 +255,15 @@ typedef enum {
 	ZEBRA_SRV6_ENCAP_SOURCE_GET,
 	ZEBRA_SRV6_SIDLIST_SET,
 	ZEBRA_SRV6_SIDLIST_DELETE,
+	/*
+	 * alibgp: incremental push of a locator's static ("opcode") SIDs, so a
+	 * zclient can resolve them locally instead of round-tripping through
+	 * GET_SRV6_SID/SID_NOTIFY. Appended last on purpose: inserting in the
+	 * middle would renumber commands and break the wire format between
+	 * daemons.
+	 */
+	ZEBRA_SRV6_LOCATOR_SID_ADD,
+	ZEBRA_SRV6_LOCATOR_SID_DEL,
 } zebra_message_types_t;
 /* Zebra message types. Please update the corresponding
  * command_types array with any changes!
@@ -1287,6 +1296,10 @@ extern int zapi_labels_decode(struct stream *s, struct zapi_labels *zl);
 extern int zapi_srv6_locator_encode(struct stream *s,
 				    const struct srv6_locator *l);
 extern int zapi_srv6_locator_decode(struct stream *s, struct srv6_locator *l);
+extern int zapi_srv6_locator_sid_encode(struct stream *s,
+					const struct srv6_locator_sid *sid);
+extern int zapi_srv6_locator_sid_decode(struct stream *s,
+					struct srv6_locator_sid *sid);
 extern int zapi_srv6_locator_chunk_encode(struct stream *s,
 					  const struct srv6_locator_chunk *c);
 extern int zapi_srv6_locator_chunk_decode(struct stream *s,

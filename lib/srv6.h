@@ -317,6 +317,31 @@ struct srv6_sid_ctx {
 	vrf_id_t vrf_id;
 };
 
+/*
+ * alibgp: one static (zebra "opcode"-configured) SID belonging to a locator.
+ *
+ * Carried by ZEBRA_SRV6_LOCATOR_SID_ADD/DEL so that a zclient can resolve a
+ * VRF's service SID from its own copy of this state, instead of issuing an
+ * asynchronous GET_SRV6_SID whose SID_NOTIFY reply re-triggers a full
+ * re-evaluation of every VRF.
+ *
+ * The locator is identified by name, not by pointer: a zclient's srv6_locator
+ * copies are freed and reallocated on every LOCATOR_ADD.
+ */
+struct srv6_locator_sid {
+	char locator_name[SRV6_LOCNAME_SIZE];
+
+	/* Full SID, i.e. locator prefix combined with the opcode. */
+	struct in6_addr value;
+
+	enum seg6local_action_t behavior;
+	vrf_id_t vrf_id;
+
+	/* Function value as the SID Manager assigned it. */
+	uint32_t func;
+	uint32_t wide_func;
+};
+
 static inline const char *seg6_mode2str(enum seg6_mode_t mode)
 {
 	switch (mode) {

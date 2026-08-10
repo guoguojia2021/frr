@@ -17,6 +17,8 @@
 #include "frrevent.h"
 #include "queue.h"
 #include "memory.h"
+#include "jhash.h"
+#include "hash.h"
 #include "lib/json.h"
 #include "lib/bfd.h"
 #include "lib/route_opaque.h"
@@ -61,12 +63,16 @@
 struct zclient *zclient = NULL;
 struct zclient *zclient_sync;
 static bool bgp_zebra_label_manager_connect(void);
+static void bgp_srv6_static_sid_flush(void);
+static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator);
 
 /* hook to indicate vrf status change for SNMP */
 DEFINE_HOOK(bgp_vrf_status_changed, (struct bgp *bgp, struct interface *ifp),
 	    (bgp, ifp));
 
 DEFINE_MTYPE_STATIC(BGPD, BGP_IF_INFO, "BGP interface context");
+DEFINE_MTYPE_STATIC(BGPD, BGP_SRV6_STATIC_SID, "BGP static SRv6 SID");
+DEFINE_MTYPE_STATIC(BGPD, BGP_SRV6_LOCATOR_CACHE, "BGP SRv6 locator cache");
 
 /* Can we install into zebra? */
 static inline bool bgp_install_info_to_zebra(struct bgp *bgp)
@@ -2417,6 +2423,141 @@ void bgp_zclient_reset(void)
 	zclient_reset(zclient);
 }
 
+/*
+ * SRv6 locators, keyed by name.
+ *
+ * Two jobs in one table:
+ *  - remember that we already asked zebra, so thousands of VRF instances bound
+ *    to one locator produce a single GET_LOCATOR instead of one each;
+ *  - remember the answer, so an instance that starts wanting the locator later
+ *    (a VRF created afterwards, or one rebound to it) can be populated locally
+ *    instead of relying on a reply that dedup would have suppressed.
+ *
+ * The embedded locator is held by value and is never QOBJ-registered nor
+ * srv6_locator_free()d; srv6_locator_copy() only touches scalars.
+ */
+struct bgp_srv6_locator_entry {
+	char name[SRV6_LOCNAME_SIZE];
+	bool requested;
+	bool known;
+	struct srv6_locator locator;
+};
+
+static struct hash *bgp_srv6_locators;
+
+static unsigned int bgp_srv6_locator_key(const void *p)
+{
+	const struct bgp_srv6_locator_entry *e = p;
+
+	return jhash(e->name, strlen(e->name), 0x3f7a1c2b);
+}
+
+static bool bgp_srv6_locator_cmp(const void *a, const void *b)
+{
+	const struct bgp_srv6_locator_entry *x = a;
+	const struct bgp_srv6_locator_entry *y = b;
+
+	return strcmp(x->name, y->name) == 0;
+}
+
+static void *bgp_srv6_locator_alloc(void *p)
+{
+	struct bgp_srv6_locator_entry *e;
+
+	e = XCALLOC(MTYPE_BGP_SRV6_LOCATOR_CACHE, sizeof(*e));
+	strlcpy(e->name, ((struct bgp_srv6_locator_entry *)p)->name,
+		sizeof(e->name));
+	return e;
+}
+
+static void bgp_srv6_locator_entry_free(void *p)
+{
+	struct bgp_srv6_locator_entry *e = p;
+
+	XFREE(MTYPE_BGP_SRV6_LOCATOR_CACHE, e);
+}
+
+static struct bgp_srv6_locator_entry *
+bgp_srv6_locator_entry_lookup(const char *name)
+{
+	struct bgp_srv6_locator_entry ref = {};
+
+	if (!bgp_srv6_locators || !name || !name[0])
+		return NULL;
+
+	strlcpy(ref.name, name, sizeof(ref.name));
+	return hash_lookup(bgp_srv6_locators, &ref);
+}
+
+static struct bgp_srv6_locator_entry *
+bgp_srv6_locator_entry_get(const char *name)
+{
+	struct bgp_srv6_locator_entry ref = {};
+
+	if (!bgp_srv6_locators || !name || !name[0])
+		return NULL;
+
+	strlcpy(ref.name, name, sizeof(ref.name));
+	return hash_get(bgp_srv6_locators, &ref, bgp_srv6_locator_alloc);
+}
+
+/* Record what zebra told us about a locator. */
+static void bgp_srv6_locator_cache_update(const struct srv6_locator *l)
+{
+	struct bgp_srv6_locator_entry *e = bgp_srv6_locator_entry_get(l->name);
+
+	if (!e)
+		return;
+
+	srv6_locator_copy(&e->locator, l);
+	e->known = true;
+}
+
+static void bgp_srv6_locator_cache_del(const char *name)
+{
+	struct bgp_srv6_locator_entry *e = bgp_srv6_locator_entry_lookup(name);
+
+	if (!e)
+		return;
+
+	hash_release(bgp_srv6_locators, e);
+	bgp_srv6_locator_entry_free(e);
+}
+
+static void bgp_srv6_locator_cache_flush(void)
+{
+	if (bgp_srv6_locators)
+		hash_clean(bgp_srv6_locators, bgp_srv6_locator_entry_free);
+}
+
+/*
+ * Give this BGP instance its own copy of a locator, asking zebra only if we do
+ * not have it yet. Used by every path that binds an instance to a locator.
+ *
+ * On a cache hit the locator is replayed through the normal receive path rather
+ * than just copied onto the instance: that path is also what re-leaks routes,
+ * so short-cutting it would leave the VPN RIB empty when a locator is
+ * re-configured after having been unset.
+ */
+void bgp_zebra_srv6_locator_bind(const char *name)
+{
+	struct bgp_srv6_locator_entry *e;
+
+	if (!name || !name[0])
+		return;
+
+	e = bgp_srv6_locator_entry_lookup(name);
+	if (e && e->known) {
+		struct srv6_locator l = {};
+
+		srv6_locator_copy(&l, &e->locator);
+		bgp_zebra_process_srv6_locator_internal(&l);
+		return;
+	}
+
+	bgp_zebra_srv6_manager_get_locator(name);
+}
+
 /* Register this instance with Zebra. Invoked upon connect (for
  * default instance) and when other VRFs are learnt (or created and
  * already learnt).
@@ -2444,14 +2585,17 @@ void bgp_zebra_instance_register(struct bgp *bgp)
 	 * and a locator is configured for this BGP instance.
 	 */
 	if (bgp->srv6_enabled && bgp->srv6_locator_name[0] != '\0' && !bgp->srv6_locator)
-		bgp_zebra_srv6_manager_get_locator(bgp->srv6_locator_name);
+		bgp_zebra_srv6_locator_bind(bgp->srv6_locator_name);
 
 	/* Also request locator for VRF BGP instances with static-locator
-	 * binding (alibgp 8.2.2-style), so they can process SID_NOTIFY
+	 * binding (alibgp 8.2.2-style), so they can resolve their static SID
 	 * without the default BGP having srv6-locator configured.
+	 *
+	 * bgp_zebra_srv6_manager_get_locator() collapses this to one request
+	 * per locator name, which matters when thousands of VRFs share one.
 	 */
 	if (bgp->srv6_vrf_locator_name[0] != '\0' && !bgp->srv6_locator)
-		bgp_zebra_srv6_manager_get_locator(bgp->srv6_vrf_locator_name);
+		bgp_zebra_srv6_locator_bind(bgp->srv6_vrf_locator_name);
 }
 
 /* Deregister this instance with Zebra. Invoked upon the instance
@@ -3176,6 +3320,13 @@ static void bgp_zebra_connected(struct zclient *zclient)
 
 	zclient_num_connects++; /* increment even if not responding */
 
+	/*
+	 * Anything cached came from the previous zebra incarnation; zebra
+	 * replays it on the GET_LOCATOR reply below.
+	 */
+	bgp_srv6_static_sid_flush();
+	bgp_srv6_locator_cache_flush();
+
 	/* Send the client registration */
 	bfd_client_sendmsg(zclient, ZEBRA_BFD_CLIENT_REGISTER, VRF_DEFAULT);
 
@@ -3597,6 +3748,235 @@ static int bgp_zebra_process_srv6_locator_chunk(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+/*
+ * alibgp: static ("opcode"-configured) SIDs learned from zebra via
+ * ZEBRA_SRV6_LOCATOR_SID_ADD/DEL, keyed by (locator_name, vrf_id, behavior).
+ *
+ * Deliberately not stored on bgp->srv6_locator: that object is freed and
+ * reallocated per BGP instance on every ZEBRA_SRV6_LOCATOR_ADD, and with
+ * thousands of VRFs one copy of the SID list per instance would itself be the
+ * memory problem we are fixing.
+ */
+static struct hash *bgp_srv6_static_sids;
+
+static unsigned int bgp_srv6_static_sid_key(const void *p)
+{
+	const struct srv6_locator_sid *s = p;
+	unsigned int key;
+
+	key = jhash(s->locator_name, strlen(s->locator_name), 0x55aa5a5a);
+	return jhash_2words(s->vrf_id, s->behavior, key);
+}
+
+static bool bgp_srv6_static_sid_cmp(const void *a, const void *b)
+{
+	const struct srv6_locator_sid *x = a;
+	const struct srv6_locator_sid *y = b;
+
+	return x->vrf_id == y->vrf_id && x->behavior == y->behavior &&
+	       strcmp(x->locator_name, y->locator_name) == 0;
+}
+
+static void *bgp_srv6_static_sid_alloc(void *p)
+{
+	struct srv6_locator_sid *s;
+
+	s = XCALLOC(MTYPE_BGP_SRV6_STATIC_SID, sizeof(*s));
+	*s = *(const struct srv6_locator_sid *)p;
+	return s;
+}
+
+const struct srv6_locator_sid *
+bgp_srv6_static_sid_lookup(const char *locator_name, vrf_id_t vrf_id,
+			   enum seg6local_action_t behavior)
+{
+	struct srv6_locator_sid ref = {};
+
+	if (!bgp_srv6_static_sids || !locator_name || !locator_name[0])
+		return NULL;
+
+	strlcpy(ref.locator_name, locator_name, sizeof(ref.locator_name));
+	ref.vrf_id = vrf_id;
+	ref.behavior = behavior;
+
+	return hash_lookup(bgp_srv6_static_sids, &ref);
+}
+
+static void bgp_srv6_static_sid_upsert(const struct srv6_locator_sid *z)
+{
+	struct srv6_locator_sid *s;
+
+	if (!bgp_srv6_static_sids)
+		return;
+
+	s = hash_get(bgp_srv6_static_sids, (void *)z,
+		     bgp_srv6_static_sid_alloc);
+	if (s)
+		*s = *z;
+}
+
+static void bgp_srv6_static_sid_remove(const struct srv6_locator_sid *z)
+{
+	struct srv6_locator_sid *s;
+
+	if (!bgp_srv6_static_sids)
+		return;
+
+	s = hash_release(bgp_srv6_static_sids, (void *)z);
+	XFREE(MTYPE_BGP_SRV6_STATIC_SID, s);
+}
+
+static void bgp_srv6_static_sid_free(void *p)
+{
+	struct srv6_locator_sid *s = p;
+
+	XFREE(MTYPE_BGP_SRV6_STATIC_SID, s);
+}
+
+static void bgp_srv6_static_sid_collect_locator(struct hash_bucket *bucket,
+						void *arg)
+{
+	struct srv6_locator_sid *s = bucket->data;
+	struct list *victims = ((void **)arg)[0];
+	const char *locator_name = ((void **)arg)[1];
+
+	if (strcmp(s->locator_name, locator_name) == 0)
+		listnode_add(victims, s);
+}
+
+/* Drop every entry belonging to a locator, e.g. on ZEBRA_SRV6_LOCATOR_DELETE. */
+static void bgp_srv6_static_sid_purge_locator(const char *locator_name)
+{
+	struct list *victims;
+	struct listnode *node;
+	struct srv6_locator_sid *s;
+	void *arg[2];
+
+	if (!bgp_srv6_static_sids || !locator_name)
+		return;
+
+	victims = list_new();
+	arg[0] = victims;
+	arg[1] = (void *)locator_name;
+	hash_iterate(bgp_srv6_static_sids,
+		     bgp_srv6_static_sid_collect_locator, arg);
+
+	for (ALL_LIST_ELEMENTS_RO(victims, node, s)) {
+		hash_release(bgp_srv6_static_sids, s);
+		XFREE(MTYPE_BGP_SRV6_STATIC_SID, s);
+	}
+	list_delete(&victims);
+}
+
+/*
+ * Everything we know came from the zebra we were talking to, so a reconnect
+ * must start from an empty cache; zebra resyncs it on the GET_LOCATOR reply.
+ */
+static void bgp_srv6_static_sid_flush(void)
+{
+	if (!bgp_srv6_static_sids)
+		return;
+
+	hash_clean(bgp_srv6_static_sids, bgp_srv6_static_sid_free);
+}
+
+/* Does the SID we currently advertise already match what zebra told us? */
+static bool bgp_srv6_static_sid_is_current(struct bgp *bgp_vrf)
+{
+	const struct srv6_locator_sid *z;
+
+	z = bgp_srv6_static_sid_lookup(bgp_vrf->srv6_vrf_locator_name,
+				       bgp_vrf->vrf_id,
+				       ZEBRA_SEG6_LOCAL_ACTION_END_DT46);
+	if (!z)
+		return bgp_vrf->tovpn_sid == NULL;
+
+	return bgp_vrf->tovpn_sid &&
+	       IPV6_ADDR_SAME(bgp_vrf->tovpn_sid, &z->value);
+}
+
+/*
+ * Re-resolve one VRF's static SID and re-leak only that VRF.
+ *
+ * Never call vpn_leak_postchange_all() from here: this runs once per pushed
+ * SID, so a full sweep would make config load O(VRFs * SIDs) again, which is
+ * exactly the blow-up this whole change removes.
+ */
+static void bgp_srv6_static_vrf_resync(struct bgp *bgp_vrf)
+{
+	struct bgp *bgp_vpn = bgp_get_default();
+
+	if (!bgp_vpn || bgp_vrf->srv6_vrf_locator_name[0] == '\0')
+		return;
+
+	if (bgp_srv6_static_sid_is_current(bgp_vrf))
+		return;
+
+	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
+	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn, bgp_vrf);
+
+	delete_vrf_tovpn_sid_static_locator(bgp_vrf);
+	ensure_vrf_tovpn_sid_static_locator(bgp_vrf);
+
+	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
+	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn,
+			    bgp_vrf);
+}
+
+/* Apply a pushed SID to the one VRF it concerns, if that VRF is up here. */
+static void bgp_srv6_static_sid_apply(const struct srv6_locator_sid *z)
+{
+	struct bgp *bgp_vrf;
+
+	bgp_vrf = bgp_lookup_by_vrf_id(z->vrf_id);
+	if (!bgp_vrf || bgp_vrf->inst_type != BGP_INSTANCE_TYPE_VRF)
+		return;
+
+	if (strcmp(bgp_vrf->srv6_vrf_locator_name, z->locator_name) != 0)
+		return;
+
+	bgp_srv6_static_vrf_resync(bgp_vrf);
+}
+
+static int bgp_zebra_process_srv6_locator_sid_add(ZAPI_CALLBACK_ARGS)
+{
+	struct srv6_locator_sid z;
+	const struct srv6_locator_sid *old;
+
+	if (zapi_srv6_locator_sid_decode(zclient->ibuf, &z) < 0)
+		return -1;
+
+	if (BGP_DEBUG(zebra, ZEBRA))
+		zlog_debug("%s: static SRv6 SID %pI6 locator %s vrf_id %u behavior %u",
+			   __func__, &z.value, z.locator_name, z.vrf_id,
+			   z.behavior);
+
+	old = bgp_srv6_static_sid_lookup(z.locator_name, z.vrf_id, z.behavior);
+	if (old && memcmp(old, &z, sizeof(z)) == 0)
+		return 0;
+
+	bgp_srv6_static_sid_upsert(&z);
+	bgp_srv6_static_sid_apply(&z);
+	return 0;
+}
+
+static int bgp_zebra_process_srv6_locator_sid_del(ZAPI_CALLBACK_ARGS)
+{
+	struct srv6_locator_sid z;
+
+	if (zapi_srv6_locator_sid_decode(zclient->ibuf, &z) < 0)
+		return -1;
+
+	if (BGP_DEBUG(zebra, ZEBRA))
+		zlog_debug("%s: withdraw static SRv6 SID %pI6 locator %s vrf_id %u behavior %u",
+			   __func__, &z.value, z.locator_name, z.vrf_id,
+			   z.behavior);
+
+	bgp_srv6_static_sid_remove(&z);
+	bgp_srv6_static_sid_apply(&z);
+	return 0;
+}
+
 /**
  * Internal function to process an SRv6 locator
  *
@@ -3607,9 +3987,12 @@ static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 	struct bgp *bgp = bgp_get_default();
 	struct bgp *bgp_vrf;
 	struct listnode *node, *nnode;
+	bool default_updated = false;
 
 	if (!locator)
 		return -1;
+
+	bgp_srv6_locator_cache_update(locator);
 
 	/*
 	 * Store the locator in the main BGP instance when it is configured
@@ -3626,12 +4009,13 @@ static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 		srv6_locator_free(bgp->srv6_locator);
 		bgp->srv6_locator = srv6_locator_alloc(locator->name);
 		srv6_locator_copy(bgp->srv6_locator, locator);
+		default_updated = true;
 	}
 
 	/*
 	 * Also populate VRF BGP instances that have a matching
 	 * srv6_vrf_locator_name (alibgp 8.2.2-style static-locator
-	 * binding). This allows bgp_zebra_srv6_sid_notify to work
+	 * binding). This allows those VRFs to resolve their static SID
 	 * without requiring the default BGP to configure srv6-locator.
 	 */
 	for (ALL_LIST_ELEMENTS(bm->bgp, node, nnode, bgp_vrf)) {
@@ -3648,9 +4032,19 @@ static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 			zlog_debug("%s: stored locator %s on VRF %s",
 				   __func__, locator->name,
 				   bgp_vrf->name_pretty);
+
+		if (!default_updated)
+			bgp_srv6_static_vrf_resync(bgp_vrf);
 	}
 
-	vpn_leak_postchange_all();
+	/*
+	 * A full sweep is only needed when the default instance's locator
+	 * changed: the per-af and per-vrf auto/index modes of every VRF derive
+	 * from it. Static-locator VRFs were handled individually above, so
+	 * sweeping for them would make this O(VRFs^2).
+	 */
+	if (default_updated)
+		vpn_leak_postchange_all();
 
 	return 0;
 }
@@ -3933,6 +4327,10 @@ static int bgp_zebra_process_srv6_locator_delete(ZAPI_CALLBACK_ARGS)
 	if (zapi_srv6_locator_decode(zclient->ibuf, &loc) < 0)
 		return -1;
 
+	/* The locator is gone, so its cached copy and static SIDs are too. */
+	bgp_srv6_locator_cache_del(loc.name);
+	bgp_srv6_static_sid_purge_locator(loc.name);
+
 	// clear SRv6 locator
 	if (bgp->srv6_locator) {
 		srv6_locator_free(bgp->srv6_locator);
@@ -4114,6 +4512,8 @@ static zclient_handler *const bgp_handlers[] = {
 	[ZEBRA_SRV6_MANAGER_GET_LOCATOR_CHUNK] =
 		bgp_zebra_process_srv6_locator_chunk,
 	[ZEBRA_SRV6_SID_NOTIFY] = bgp_zebra_srv6_sid_notify,
+	[ZEBRA_SRV6_LOCATOR_SID_ADD] = bgp_zebra_process_srv6_locator_sid_add,
+	[ZEBRA_SRV6_LOCATOR_SID_DEL] = bgp_zebra_process_srv6_locator_sid_del,
 	[ZEBRA_OPAQUE_MESSAGE] = bgp_zebra_opaque_msg_handler,
 };
 
@@ -4209,6 +4609,13 @@ void bgp_zebra_init(struct event_loop *master, unsigned short instance)
 	hook_register_prio(if_unreal, 0, bgp_ifp_destroy);
 
 	/* Set default values. */
+	bgp_srv6_static_sids = hash_create(bgp_srv6_static_sid_key,
+					   bgp_srv6_static_sid_cmp,
+					   "BGP static SRv6 SIDs");
+	bgp_srv6_locators = hash_create(bgp_srv6_locator_key,
+					bgp_srv6_locator_cmp,
+					"BGP SRv6 locators");
+
 	zclient = zclient_new(master, &zclient_options_default, bgp_handlers,
 			      array_size(bgp_handlers));
 	zclient_init(zclient, ZEBRA_ROUTE_BGP, 0, &bgpd_privs);
@@ -4233,6 +4640,15 @@ void bgp_zebra_init(struct event_loop *master, unsigned short instance)
 
 void bgp_zebra_destroy(void)
 {
+	if (bgp_srv6_static_sids) {
+		hash_clean_and_free(&bgp_srv6_static_sids,
+				    bgp_srv6_static_sid_free);
+	}
+	if (bgp_srv6_locators) {
+		hash_clean_and_free(&bgp_srv6_locators,
+				    bgp_srv6_locator_entry_free);
+	}
+
 	if (zclient == NULL)
 		return;
 	zclient_stop(zclient);
@@ -4668,8 +5084,24 @@ int bgp_zebra_srv6_manager_release_locator_chunk(const char *name)
  */
 int bgp_zebra_srv6_manager_get_locator(const char *name)
 {
+	struct bgp_srv6_locator_entry *e;
+
 	if (!name)
 		return -1;
+
+	/*
+	 * One request per locator name. bgpd has a single zclient, so one
+	 * reply serves every BGP instance; asking once per instance would make
+	 * zebra send one LOCATOR_ADD per instance, each of which bgpd then
+	 * processes against all instances. A locator that does not exist in
+	 * zebra yet still reaches us later via the LOCATOR_ADD broadcast, so
+	 * skipping the duplicate request loses nothing. The set is cleared on
+	 * reconnect.
+	 */
+	e = bgp_srv6_locator_entry_get(name);
+	if (!e || e->requested)
+		return 0;
+	e->requested = true;
 
 	/*
 	 * Send the Get Locator request to the SRv6 Manager and return the

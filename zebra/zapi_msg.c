@@ -1241,6 +1241,24 @@ int zsend_zebra_srv6_locator_delete(struct zserv *client,
 	return zserv_send_message(client, s);
 }
 
+/*
+ * alibgp: push one static ("opcode"-configured) SID of a locator.
+ *
+ * cmd is ZEBRA_SRV6_LOCATOR_SID_ADD or ZEBRA_SRV6_LOCATOR_SID_DEL; both share
+ * the same payload.
+ */
+int zsend_zebra_srv6_locator_sid(struct zserv *client, uint16_t cmd,
+				 const struct srv6_locator_sid *sid)
+{
+	struct stream *s = stream_new(ZEBRA_SMALL_PACKET_SIZE);
+
+	zclient_create_header(s, cmd, VRF_DEFAULT);
+	zapi_srv6_locator_sid_encode(s, sid);
+	stream_putw_at(s, 0, stream_get_endp(s));
+
+	return zserv_send_message(client, s);
+}
+
 /* Inbound message handling ------------------------------------------------ */
 
 /* Nexthop register */

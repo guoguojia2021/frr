@@ -2400,11 +2400,22 @@ static int srv6_manager_get_srv6_locator_internal(struct srv6_locator **locator,
 						  struct zserv *client,
 						  const char *locator_name)
 {
+	int ret;
+
 	*locator = zebra_srv6_locator_lookup(locator_name);
 	if (!*locator)
 		return -1;
 
-	return zsend_zebra_srv6_locator_add(client, *locator);
+	ret = zsend_zebra_srv6_locator_add(client, *locator);
+
+	/*
+	 * Follow up with the locator's static opcode SIDs. ZAPI is an ordered
+	 * per-client stream, so the client has already applied the locator
+	 * geometry by the time these arrive.
+	 */
+	zebra_srv6_opcode_sync_client(client, locator_name);
+
+	return ret;
 }
 
 /**

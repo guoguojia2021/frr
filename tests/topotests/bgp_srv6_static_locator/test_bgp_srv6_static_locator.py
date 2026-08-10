@@ -1,0 +1,247 @@
+#!/usr/bin/env python
+# SPDX-License-Identifier: ISC
+
+#
+# test_bgp_srv6_static_locator.py
+#
+# Copyright (c) 2025 by
+# Alibaba Inc, Lingyu Zhang <hanyu.zly@alibaba-inc.com>
+#
+
+"""
+test_bgp_srv6_static_locator.py:
+
+bgpd resolves the per-VRF SRv6 service SID of an alibgp "srv6-locator WORD"
+binding LOCALLY, from the static opcode SIDs zebra pushes down over
+ZEBRA_SRV6_LOCATOR_SID_ADD/DEL.
+
+It used to ask zebra with ZEBRA_SRV6_MANAGER_GET_SRV6_SID instead. That was a
+self-exciting loop: the SID_NOTIFY reply landed in a handler that re-evaluated
+every VRF, and each VRF without a SID re-issued a request. At ~2000 VRFs it
+drove zebra to 21.87 GB RSS and hung vtysh. These tests pin the new behaviour
+and, importantly, assert that the old ZAPI exchange no longer happens.
+
+Setup (r1): locator loc1 = fc00:0:1::/48, block 32 / node 16 / func 16,
+so the opcode WORD's 4th hextet is the function value:
+  opcode 0:0:0:a::  end-dt46 vrf Vrf10 -> SID fc00:0:1:a::
+  opcode 0:0:0:14:: end-dt46 vrf Vrf20 -> SID fc00:0:1:14::
+  Vrf30 is bound to loc1 but has NO opcode -> must resolve to nothing, quietly.
+
+Cases:
+  - T1: SIDs for Vrf10/Vrf20 resolve at boot; Vrf30 resolves to nothing
+  - T2: no GET_SRV6_SID / SID_NOTIFY is exchanged for static-locator VRFs
+  - T3: adding an opcode at runtime resolves that VRF's SID incrementally
+  - T4: removing an opcode withdraws the SID; re-adding restores it
+  - T5: a VRF created only after config load still gets its SID (reboot race)
+  - T6: deleting the locator withdraws every static SID
+"""
+
+import os
+import sys
+import re
+import pytest
+import functools
+
+CWD = os.path.dirname(os.path.realpath(__file__))
+sys.path.append(os.path.join(CWD, "../"))
+
+# pylint: disable=C0413
+from lib import topotest
+from lib.topogen import Topogen, get_topogen
+from lib.topolog import logger
+
+pytestmark = [
+    pytest.mark.bgpd,
+    pytest.mark.zebra,
+    pytest.mark.srv6,
+]
+
+SID_VRF10 = "fc00:0:1:a::"
+SID_VRF20 = "fc00:0:1:14::"
+SID_VRF30 = "fc00:0:1:1e::"
+SID_VRF40 = "fc00:0:1:28::"
+
+# The ZAPI exchange this change is meant to eliminate for static-locator VRFs.
+FORBIDDEN_ZAPI = ("ZEBRA_SRV6_MANAGER_GET_SRV6_SID", "ZEBRA_SRV6_SID_NOTIFY")
+
+
+def setup_module(mod):
+    tgen = Topogen({None: "r1"}, mod.__name__)
+    tgen.start_topology()
+    for rname, router in tgen.routers().items():
+        router.run("/bin/bash {}/{}/setup.sh".format(CWD, rname))
+        router.load_frr_config("frr.conf")
+    tgen.start_router()
+
+
+def teardown_module():
+    tgen = get_topogen()
+    tgen.stop_topology()
+
+
+def _get_router():
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+    return tgen.gears["r1"]
+
+
+def _registered_sids(router):
+    """SIDs bgpd has registered, from 'show bgp segment-routing srv6'."""
+    output = router.vtysh_cmd("show bgp segment-routing srv6")
+    return set(re.findall(r"^- sid: (\S+)", output, re.MULTILINE))
+
+
+def _expect_sids(router, present=(), absent=(), count=20):
+    def _check():
+        sids = _registered_sids(router)
+        for sid in present:
+            if sid not in sids:
+                return "missing {} (have {})".format(sid, sorted(sids))
+        for sid in absent:
+            if sid in sids:
+                return "unexpected {} (have {})".format(sid, sorted(sids))
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=count, wait=1)
+    assert result is None, result
+
+
+def _opcode_cmd(router, cmd):
+    """Run a command in the 'locator loc1' context."""
+    return router.vtysh_cmd(
+        "configure terminal\n"
+        "segment-routing\n"
+        "srv6\n"
+        "locators\n"
+        "locator loc1\n"
+        "{}\n"
+        "end".format(cmd)
+    )
+
+
+def _bgp_client_zapi_cmds(router):
+    """Last Rcvd/Sent ZAPI command names for zebra's bgp client(s)."""
+    output = router.vtysh_cmd("show zebra client")
+    cmds = set()
+    in_bgp = False
+    for line in output.splitlines():
+        if line.startswith("Client:"):
+            in_bgp = "bgp" in line
+            continue
+        if not in_bgp:
+            continue
+        m = re.match(r"Last (?:Rcvd|Sent) Cmd:\s*(\S+)", line)
+        if m:
+            cmds.add(m.group(1))
+    return cmds
+
+
+def test_t1_static_sids_resolved_at_boot():
+    """T1: Vrf10/Vrf20 resolve locally; Vrf30 has no opcode so resolves to nothing."""
+    router = _get_router()
+    logger.info("T1: static SIDs resolved from zebra-pushed opcode SIDs")
+    _expect_sids(router, present=[SID_VRF10, SID_VRF20], absent=[SID_VRF30])
+
+
+def test_t2_no_sid_request_or_notify():
+    """T2: the GET_SRV6_SID / SID_NOTIFY round-trip must be gone.
+
+    Sampled repeatedly: the storm we are fixing kept these two commands as the
+    most recent ZAPI messages indefinitely, so if the old path were still in
+    use a short poll would catch it.
+    """
+    router = _get_router()
+    logger.info("T2: no GET_SRV6_SID / SID_NOTIFY for static-locator VRFs")
+
+    seen = set()
+    for _ in range(10):
+        seen |= _bgp_client_zapi_cmds(router)
+        topotest.sleep(0.5)
+
+    offenders = seen & set(FORBIDDEN_ZAPI)
+    assert not offenders, (
+        "bgpd still uses the SID request/notify path for static-locator "
+        "VRFs: {} (all seen: {})".format(sorted(offenders), sorted(seen))
+    )
+
+
+def test_t3_runtime_opcode_add_resolves_vrf():
+    """T3: an opcode added at runtime is pushed and resolved incrementally."""
+    router = _get_router()
+    logger.info("T3: runtime opcode add resolves Vrf30")
+
+    output = _opcode_cmd(router, "opcode 0:0:0:1e:: end-dt46 vrf Vrf30")
+    assert "%" not in output, "opcode add rejected: {}".format(output)
+
+    _expect_sids(router, present=[SID_VRF10, SID_VRF20, SID_VRF30])
+
+
+def test_t4_opcode_delete_and_readd():
+    """T4: withdrawing an opcode drops the SID; re-adding brings it back."""
+    router = _get_router()
+    logger.info("T4: opcode delete withdraws, re-add restores")
+
+    _opcode_cmd(router, "no opcode 0:0:0:a::")
+    _expect_sids(router, present=[SID_VRF20], absent=[SID_VRF10])
+
+    output = _opcode_cmd(router, "opcode 0:0:0:a:: end-dt46 vrf Vrf10")
+    assert "%" not in output, "opcode re-add rejected: {}".format(output)
+    _expect_sids(router, present=[SID_VRF10, SID_VRF20])
+
+
+def _zebra_locator_sids(router):
+    """Full SIDs zebra has installed under loc1."""
+    output = router.vtysh_cmd("show segment-routing srv6 locator loc1 detail")
+    return set(re.findall(r"^- sid: (\S+?),", output, re.MULTILINE))
+
+
+def test_t5_vrf_created_after_config_resolves_sid():
+    """T5: a VRF that appears only after config load must still get its SID.
+
+    This is the field failure at reboot: FRR parses frr.conf while the VRF
+    devices do not exist yet, so zebra_srv6_opcode_add() defers every DT46
+    opcode. Nothing in the config changes afterwards, so the only thing that can
+    install the SID is the VRF-up retry, and the only thing that can hand it to
+    bgpd is the push from that retry.
+    """
+    router = _get_router()
+    logger.info("T5: Vrf40 is configured at boot but created afterwards")
+
+    # Vrf40 has no device yet, so its opcode must still be deferred.
+    assert SID_VRF40 not in _zebra_locator_sids(router), (
+        "zebra installed the SID for a VRF that does not exist yet"
+    )
+    _expect_sids(router, absent=[SID_VRF40], count=5)
+
+    router.run("ip link add Vrf40 type vrf table 40")
+    router.run("ip link set Vrf40 up")
+
+    def _zebra_has_it():
+        if SID_VRF40 in _zebra_locator_sids(router):
+            return None
+        return "zebra did not install {} after Vrf40 came up".format(SID_VRF40)
+
+    _, result = topotest.run_and_expect(_zebra_has_it, None, count=30, wait=1)
+    assert result is None, result
+
+    # And bgpd must learn it, which only happens via the VRF-up push.
+    _expect_sids(router, present=[SID_VRF40], count=30)
+
+
+def test_t6_locator_delete_withdraws_all():
+    """T6: deleting the locator withdraws every static SID under it."""
+    router = _get_router()
+    logger.info("T6: locator delete withdraws all static SIDs")
+
+    router.vtysh_cmd(
+        "configure terminal\n"
+        "segment-routing\n"
+        "srv6\n"
+        "locators\n"
+        "no locator loc1\n"
+        "end"
+    )
+
+    _expect_sids(router, absent=[SID_VRF10, SID_VRF20, SID_VRF30,
+                                 SID_VRF40])

@@ -23,6 +23,7 @@
 #include "lib/srv6.h"
 
 #include "zebra/zebra_vrf.h"
+#include "zebra/zebra_router.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_srv6_opcode.h"
 #include "zebra/rib.h"
@@ -623,7 +624,8 @@ static bool opcode_sid_vrf_action_conflict(const char *vrfname,
  * ALLOCATED notification ourselves and tracking bgpd in client_list so the
  * next deletion will naturally broadcast RELEASED to it.
  */
-static void opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
+static void __attribute__((unused))
+opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
 {
 	struct zserv *client;
 
@@ -641,6 +643,103 @@ static void opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
 			      osid->sm_sid->func, osid->sm_sid->wide_func,
 			      osid->locator ? osid->locator->name : NULL,
 			      ZAPI_SRV6_SID_ALLOCATED);
+}
+
+/*
+ * Can this opcode SID be published to zclients?
+ *
+ * Only the DT family matters to a zclient's per-VRF service SID. End and End.X
+ * are datapath-only; End.X in particular shares one SID value across several
+ * ECMP members and would emit a redundant push on every member edit.
+ *
+ * The vrf_id/sm_sid/installed conditions keep a published SID identical to what
+ * zebra_srv6_opcode_lookup_for_request() would have returned, so a zclient's
+ * local view never diverges from the legacy request path. In particular
+ * vrf_id == VRF_UNKNOWN must not be published: zebra_srv6_opcode_add() returns
+ * early when the VRF is not yet enabled, and zebra_srv6_opcode_vrf_enable()
+ * publishes later under the resolved vrf_id.
+ */
+static bool opcode_sid_pushable(const struct zebra_srv6_opcode_sid *osid)
+{
+	if (!osid || !osid->locator || !osid->sm_sid)
+		return false;
+
+	if (osid->ctx.vrf_id == VRF_UNKNOWN)
+		return false;
+
+	return osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	       osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	       osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+}
+
+static void opcode_sid_to_zapi(const struct zebra_srv6_opcode_sid *osid,
+			       struct srv6_locator_sid *out)
+{
+	memset(out, 0, sizeof(*out));
+	strlcpy(out->locator_name, osid->locator->name,
+		sizeof(out->locator_name));
+	out->value = osid->sm_sid->value;
+	out->behavior = osid->ctx.behavior;
+	out->vrf_id = osid->ctx.vrf_id;
+	out->func = osid->sm_sid->func;
+	out->wide_func = osid->sm_sid->wide_func;
+}
+
+static void opcode_sid_push(const struct zebra_srv6_opcode_sid *osid,
+			    uint16_t cmd)
+{
+	struct srv6_locator_sid z;
+	struct listnode *node;
+	struct zserv *client;
+
+	if (!opcode_sid_pushable(osid))
+		return;
+
+	opcode_sid_to_zapi(osid, &z);
+
+	for (ALL_LIST_ELEMENTS_RO(zrouter.client_list, node, client))
+		zsend_zebra_srv6_locator_sid(client, cmd, &z);
+}
+
+void zebra_srv6_opcode_push_add(const struct zebra_srv6_opcode_sid *osid)
+{
+	if (!osid || !osid->installed)
+		return;
+
+	opcode_sid_push(osid, ZEBRA_SRV6_LOCATOR_SID_ADD);
+}
+
+/*
+ * Unlike the add path this deliberately ignores ->installed: callers publish
+ * the withdrawal while the entry is still intact, and the uninstall that
+ * follows clears the flag.
+ */
+void zebra_srv6_opcode_push_del(const struct zebra_srv6_opcode_sid *osid)
+{
+	opcode_sid_push(osid, ZEBRA_SRV6_LOCATOR_SID_DEL);
+}
+
+/* Send one client the static SIDs a locator already has. */
+void zebra_srv6_opcode_sync_client(struct zserv *client,
+				   const char *locator_name)
+{
+	struct srv6_locator_sid z;
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !client || !locator_name)
+		return;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (!osid->installed || !opcode_sid_pushable(osid))
+			continue;
+		if (strcmp(osid->locator->name, locator_name) != 0)
+			continue;
+
+		opcode_sid_to_zapi(osid, &z);
+		zsend_zebra_srv6_locator_sid(client,
+					     ZEBRA_SRV6_LOCATOR_SID_ADD, &z);
+	}
 }
 
 int zebra_srv6_opcode_add(struct srv6_locator *locator,
@@ -777,8 +876,8 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		zlog_warn("%s: route install failed for SID %pI6 under locator %s",
 			  __func__, &osid->value, locator->name);
 
-	/* Notify bgpd so it can (re-)acquire its tovpn_sid for this VRF. */
-	opcode_sid_notify_allocated(osid);
+	/* Publish so zclients can resolve their per-VRF service SID locally. */
+	zebra_srv6_opcode_push_add(osid);
 
 	return 0;
 }
@@ -829,6 +928,9 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 		return -1;
 	}
 
+	/* Withdraw before uninstall/release, while osid is still complete. */
+	zebra_srv6_opcode_push_del(osid);
+
 	opcode_sid_uninstall(osid);
 
 	/* Release SID Manager state before freeing the local entry. */
@@ -877,6 +979,56 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
 	return 0;
 }
 
+/*
+ * Finish resolving one deferred DT SID against a now-known VRF: pin the vrf_id,
+ * register with the SID Manager if that has not happened yet, install the
+ * route, and publish it.
+ *
+ * Shared by the VRF-enable and interface-up retries. Both are needed: the
+ * VRF-enable hook can fire before the VRF device appears in zebra's interface
+ * table, and the install needs that interface.
+ */
+static void opcode_sid_resolve_deferred(struct zebra_srv6_opcode_sid *osid,
+					vrf_id_t vrf_id, bool warn_on_fail)
+{
+	/* Pin the now-resolved VRF id into the SID context so that
+	 * each opcode SID has a unique ctx for the SID Manager.
+	 */
+	osid->ctx.vrf_id = vrf_id;
+
+	if (!osid->sm_sid) {
+		struct zebra_srv6_sid *sm_sid = NULL;
+
+		if (get_srv6_sid(&sm_sid, &osid->ctx, &osid->value,
+				 osid->locator->name) < 0) {
+			zlog_warn("%s: SID Manager rejected deferred allocation for %pI6 (vrf %s)",
+				  __func__, &osid->value, osid->vrfname);
+			return;
+		}
+		osid->sm_sid = sm_sid;
+		/* alibgp: opcode CLI owns the SID; protect from BGP
+		 * release path freeing it when its client_list drains.
+		 */
+		sm_sid->config_held = true;
+	}
+
+	if (opcode_sid_install(osid) < 0) {
+		if (warn_on_fail)
+			zlog_warn("%s: install still failing for SID %pI6 (vrf %s); will retry when the VRF interface comes up",
+				  __func__, &osid->value, osid->vrfname);
+		return;
+	}
+
+	zebra_srv6_opcode_push_add(osid);
+}
+
+static bool opcode_sid_is_dt(const struct zebra_srv6_opcode_sid *osid)
+{
+	return osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	       osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	       osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46;
+}
+
 void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 {
 	struct listnode *node;
@@ -888,40 +1040,12 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
 		if (osid->installed)
 			continue;
-		if (osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT4 &&
-		    osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT6 &&
-		    osid->ctx.behavior != ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+		if (!opcode_sid_is_dt(osid))
 			continue;
 		if (strncmp(osid->vrfname, vrf->name, VRF_NAMSIZ) != 0)
 			continue;
 
-		/* Pin the now-resolved VRF id into the SID context so that
-		 * each opcode SID has a unique ctx for the SID Manager.
-		 */
-		osid->ctx.vrf_id = vrf->vrf_id;
-
-		if (!osid->sm_sid) {
-			struct zebra_srv6_sid *sm_sid = NULL;
-
-			if (get_srv6_sid(&sm_sid, &osid->ctx, &osid->value,
-					 osid->locator->name) < 0) {
-				zlog_warn("%s: SID Manager rejected deferred allocation for %pI6 (vrf %s)",
-					  __func__, &osid->value,
-					  osid->vrfname);
-				continue;
-			}
-			osid->sm_sid = sm_sid;
-			/* alibgp: opcode CLI owns the SID; protect from BGP
-			 * release path freeing it when its client_list drains.
-			 */
-			sm_sid->config_held = true;
-		}
-
-		if (opcode_sid_install(osid) < 0)
-			zlog_warn("%s: retry install still failing for SID %pI6 (vrf %s)",
-				  __func__, &osid->value, osid->vrfname);
-
-		opcode_sid_notify_allocated(osid);
+		opcode_sid_resolve_deferred(osid, vrf->vrf_id, true);
 	}
 }
 
@@ -952,6 +1076,31 @@ void zebra_srv6_opcode_ifp_up(struct interface *ifp)
 			zlog_warn("%s: retry install still failing for end-x SID %pI6 (iface %s)",
 				  __func__, &osid->value, osid->endx_ifname);
 	}
+
+	/*
+	 * A DT SID needs its target VRF's loopback interface, which zebra may
+	 * not have registered yet when zebra_srv6_opcode_vrf_enable() ran - the
+	 * VRF-enable hook can fire before the VRF device shows up in the
+	 * interface table. That attempt fails and is never repeated, so retry
+	 * here for the VRF this interface belongs to.
+	 */
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		struct vrf *vrf;
+
+		if (osid->installed)
+			continue;
+		if (!opcode_sid_is_dt(osid))
+			continue;
+		if (strncmp(osid->vrfname, ifp->vrf->name,
+			    sizeof(osid->vrfname)) != 0)
+			continue;
+
+		vrf = vrf_lookup_by_name(osid->vrfname);
+		if (!vrf || !vrf_is_enabled(vrf))
+			continue;
+
+		opcode_sid_resolve_deferred(osid, vrf->vrf_id, false);
+	}
 }
 
 void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
@@ -965,6 +1114,9 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 	for (ALL_LIST_ELEMENTS(g_opcode_sids, node, nnode, osid)) {
 		if (osid->locator != locator)
 			continue;
+
+		/* Withdraw while osid is still complete. */
+		zebra_srv6_opcode_push_del(osid);
 
 		opcode_sid_uninstall(osid);
 

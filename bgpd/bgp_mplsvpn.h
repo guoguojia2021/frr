@@ -105,10 +105,12 @@ extern void delete_vrf_tovpn_sid_per_vrf(struct bgp *vpn, struct bgp *vrf);
 extern void ensure_vrf_tovpn_sid_per_af(struct bgp *vpn, struct bgp *vrf,
 					afi_t afi);
 extern void ensure_vrf_tovpn_sid_per_vrf(struct bgp *vpn, struct bgp *vrf);
-/* alibgp: 8.2.2-style static-mode SID request for a bgp_vrf that has
- * "srv6-locator WORD" configured. Returned SID is opcode-derived.
+/* alibgp: 8.2.2-style static-mode SID for a bgp_vrf that has
+ * "srv6-locator WORD" configured. Resolved locally from the opcode SIDs
+ * zebra pushes down, so neither of these emits ZAPI traffic.
  */
 extern void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf);
+extern void delete_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf);
 extern void transpose_sid(struct in6_addr *sid, uint32_t label, uint8_t offset,
 			  uint8_t size);
 extern void vrf_import_from_vrf(struct bgp *to_bgp, struct bgp *from_bgp, const char *import_name,
