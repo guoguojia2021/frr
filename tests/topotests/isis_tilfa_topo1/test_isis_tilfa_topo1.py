@@ -894,6 +894,15 @@ def test_rib_ipv4_step10():
             'vtysh -c "conf t" -c "router isis 1" -c "spf-delay-ietf init-delay 60000 short-delay 0 long-delay 0 holddown 0 time-to-learn 0"'
         )
 
+    # Enabling "isis bfd" above triggers LSP regeneration and SPF runs. A
+    # follow-up SPF may still be pending on the min_spf_interval (1s) timer
+    # armed *before* spf-delay-ietf was configured. isis_spf_schedule() keeps
+    # any pre-existing timer, so that pending SPF would fire right after the
+    # link-down event and wipe out the transient fast-reroute state this step
+    # verifies. Wait for it to drain before injecting the failure.
+    logger.info("Waiting for pending min-interval SPF runs to drain")
+    sleep(3)
+
     logger.info(
         "Shutting down rt5 interface to rt6 from the switch side to test fast-reroute"
     )
