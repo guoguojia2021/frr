@@ -172,7 +172,7 @@ module frr-bfdd {
           range "10000..max";
       }
       units microseconds;
-      default 1000000;
+      default 300000;
       description "Minimum desired control packet transmission interval";
     }
 
@@ -181,7 +181,7 @@ module frr-bfdd {
           range "10000..max";
       }
       units microseconds;
-      default 1000000;
+      default 300000;
       description "Minimum required control packet receive interval";
     }
 
