@@ -2150,14 +2150,24 @@ static bool _netlink_route_build_singlepath(const struct prefix *p,
 		if (nexthop->nh_srv6 && nexthop->nh_srv6->seg6_segs &&
 		    nexthop->nh_srv6->seg6_segs->num_segs &&
 		    !sid_zero(nexthop->nh_srv6->seg6_segs)) {
+			struct gw_family_t gw_fam;
+
 			/* ONLINK: the underlay gateway may live in another
 			 * VRF (e.g. VPN nexthop in the default VRF while the
 			 * route sits in a vrf table); skip the kernel's
 			 * gateway-reachability validation.
 			 */
 			rtmsg->rtm_flags |= RTNH_F_ONLINK;
-			if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY,
-					 &nexthop->gate.ipv6, 16))
+			/* AF_INET route with an IPv6 underlay gateway must use
+			 * RTA_VIA (family + address), not RTA_GATEWAY which the
+			 * kernel would parse as a 4-byte v4 address.
+			 */
+			gw_fam.family = AF_INET6;
+			memcpy(&gw_fam.gate.ipv6, &nexthop->gate.ipv6,
+			       sizeof(struct in6_addr));
+			if (!nl_attr_put(nlmsg, req_size, RTA_VIA,
+					 &gw_fam.family,
+					 sizeof(struct in6_addr) + 2))
 				return false;
 			if (!nl_attr_put32(nlmsg, req_size, RTA_OIF,
 					   nexthop->ifindex))
@@ -2366,9 +2376,40 @@ static bool _netlink_route_build_multipath(const struct prefix *p,
 		if (nexthop->nh_srv6 && nexthop->nh_srv6->seg6_segs &&
 		    nexthop->nh_srv6->seg6_segs->num_segs &&
 		    !sid_zero(nexthop->nh_srv6->seg6_segs)) {
+			char tun_buf[4096];
+			ssize_t tun_len;
+			struct rtattr *nest;
+			struct gw_family_t gw_fam;
+
+			/* Per-RTNH seg6 encap: without this the ECMP route is
+			 * installed with no encapsulation and packets are
+			 * forwarded as plain IP.
+			 */
+			if (!nl_attr_put16(nlmsg, req_size, RTA_ENCAP_TYPE,
+					   LWTUNNEL_ENCAP_SEG6))
+				return false;
+			nest = nl_attr_nest(nlmsg, req_size, RTA_ENCAP);
+			if (!nest)
+				return false;
+			tun_len = fill_seg6ipt_encap(tun_buf, sizeof(tun_buf),
+						     nexthop->nh_srv6->seg6_segs);
+			if (tun_len < 0)
+				return false;
+			if (!nl_attr_put(nlmsg, req_size, SEG6_IPTUNNEL_SRH,
+					 tun_buf, tun_len))
+				return false;
+			nl_attr_nest_end(nlmsg, nest);
+
 			rtnh->rtnh_flags |= RTNH_F_ONLINK;
-			if (!nl_attr_put(nlmsg, req_size, RTA_GATEWAY,
-					 &nexthop->gate.ipv6, 16))
+			/* AF_INET route with an IPv6 underlay gateway must use
+			 * RTA_VIA (family + address), not RTA_GATEWAY.
+			 */
+			gw_fam.family = AF_INET6;
+			memcpy(&gw_fam.gate.ipv6, &nexthop->gate.ipv6,
+			       sizeof(struct in6_addr));
+			if (!nl_attr_put(nlmsg, req_size, RTA_VIA,
+					 &gw_fam.family,
+					 sizeof(struct in6_addr) + 2))
 				return false;
 			rtnh->rtnh_ifindex = nexthop->ifindex;
 			if (nexthop->weight)

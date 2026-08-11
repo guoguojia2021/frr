@@ -3359,12 +3359,16 @@ static int nexthop_active(struct nexthop *nexthop, struct nhg_hash_entry *nhe,
 	nexthops_free(nexthop->resolved);
 	nexthop->resolved = NULL;
 
-	/* SRv6 BE nexthops already carry encapsulation info. While an external
-	 * dataplane (FPM) is attached they bypass the kernel and need no
-	 * resolution; without FPM, resolve normally so the route can be
-	 * programmed into the kernel with a proper outgoing interface.
+	/* SRv6 local SID nexthops (End, End.X, uA, ...) are local program
+	 * points and never need recursive resolution. SRv6 BE nexthops carry
+	 * seg6 encapsulation: they skip resolution when the kernel is bypassed
+	 * for an external dataplane, but in kernel-only builds they must
+	 * resolve so the route gets a proper outgoing interface.
 	 */
-	if (nexthop->nh_srv6 && zebra_dplane_fpm_is_connected())
+	if (nexthop->nh_srv6 &&
+	    (nexthop->nh_srv6->seg6local_action !=
+		     ZEBRA_SEG6_LOCAL_ACTION_UNSPEC ||
+	     zebra_dplane_kernel_bypass_enabled()))
 		return 1;
 	if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
 		return 1;

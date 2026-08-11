@@ -137,6 +137,7 @@ RUN cd ~/frr && \
        --enable-rpki \
        --enable-sharpd \
        --enable-multipath=64 \
+       --enable-kernel-only-dataplane \
        --enable-user=frr \
        --enable-group=frr \
        --enable-config-rollbacks \

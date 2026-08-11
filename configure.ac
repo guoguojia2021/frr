@@ -833,6 +833,8 @@ AC_ARG_ENABLE([pcre2posix],
   AS_HELP_STRING([--enable-pcre2posix], [enable using PCRE2 Posix libs for regex functions]))
 AC_ARG_ENABLE([fpm],
   AS_HELP_STRING([--enable-fpm], [enable Forwarding Plane Manager support]))
+AC_ARG_ENABLE([kernel_only_dataplane],
+  AS_HELP_STRING([--enable-kernel-only-dataplane], [the kernel FIB is the only forwarding plane: program SRv6/PIC overlay routes into the kernel instead of bypassing it for an external dataplane (topotests, containerlab)]))
 AC_ARG_ENABLE([werror],
   AS_HELP_STRING([--enable-werror], [enable -Werror (recommended for developers only)]))
 AC_ARG_ENABLE([cumulus],
@@ -932,6 +934,10 @@ fi
 
 if test "$enable_cumulus" = "yes" ; then
   AC_DEFINE([HAVE_CUMULUS], [1], [Compile Special Cumulus Code in])
+fi
+
+if test "$enable_kernel_only_dataplane" = "yes" ; then
+  AC_DEFINE([HAVE_KERNEL_ONLY_DATAPLANE], [1], [Kernel FIB is the only forwarding plane])
 fi
 
 AC_SUBST([DFLT_NAME])

@@ -49,42 +49,6 @@ DEFINE_MTYPE(ZEBRA, VLAN_CHANGE_ARR, "Vlan Change Array");
  */
 static uint32_t zdplane_version = MAKE_FRRVERSION(2, 0, 0);
 
-/* Number of currently connected FPM dataplane providers. While zero, there
- * is no external dataplane to take over bypassed routes, so kernel-bypass
- * semantics are suppressed and routes are programmed into the kernel.
- */
-static _Atomic uint32_t zdplane_fpm_connections;
-
-void zebra_dplane_fpm_connected_inc(void)
-{
-	atomic_fetch_add_explicit(&zdplane_fpm_connections, 1,
-				  memory_order_seq_cst);
-	zlog_info("dplane: FPM provider connected (%u total)",
-		  atomic_load_explicit(&zdplane_fpm_connections,
-				       memory_order_seq_cst));
-}
-
-void zebra_dplane_fpm_connected_dec(void)
-{
-	uint32_t old = atomic_fetch_sub_explicit(&zdplane_fpm_connections, 1,
-						 memory_order_seq_cst);
-
-	if (old == 0) {
-		atomic_fetch_add_explicit(&zdplane_fpm_connections, 1,
-					  memory_order_seq_cst);
-		return;
-	}
-	zlog_info("dplane: FPM provider disconnected (%u remaining)",
-		  atomic_load_explicit(&zdplane_fpm_connections,
-				       memory_order_seq_cst));
-}
-
-bool zebra_dplane_fpm_is_connected(void)
-{
-	return atomic_load_explicit(&zdplane_fpm_connections,
-				    memory_order_seq_cst) > 0;
-}
-
 /* Control for collection of extra interface info with route updates; a plugin
  * can enable the extra info via a dplane api.
  */
@@ -3881,7 +3845,7 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 		ctx->u.rinfo.nhe.pic_nhe_id = 0;
 
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS) &&
-	    zebra_dplane_fpm_is_connected())
+	    zebra_dplane_kernel_bypass_enabled())
 		SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS))
 		SET_FLAG(flags, ZEBRA_FLAG_FIB_BYPASS);
@@ -4538,7 +4502,7 @@ dplane_route_update_internal(struct route_node *rn,
 			SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
 		}
 		else if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS) &&
-			 zebra_dplane_fpm_is_connected()) {
+			 zebra_dplane_kernel_bypass_enabled()) {
 			SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
 		}
 		dplane_ctx_set_flags(ctx, flags);
@@ -4554,7 +4518,7 @@ dplane_route_update_internal(struct route_node *rn,
 				SET_FLAG(old_flags, ZEBRA_FLAG_FIB_BYPASS);
 			}
 			if (CHECK_FLAG(old_re->nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS) &&
-			    zebra_dplane_fpm_is_connected()) {
+			    zebra_dplane_kernel_bypass_enabled()) {
 				SET_FLAG(old_flags, ZEBRA_FLAG_KERNEL_BYPASS);
 			}
 			dplane_ctx_set_old_flags(ctx, old_flags);

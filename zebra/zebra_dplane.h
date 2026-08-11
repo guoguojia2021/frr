@@ -1312,14 +1312,24 @@ enum zebra_dplane_startup_notifications
 dplane_ctx_get_startup_spot(struct zebra_dplane_ctx *ctx);
 
 /*
- * FPM dataplane connectivity tracking. FPM provider modules report their
- * connection state here so the core can condition kernel-bypass semantics:
- * SRv6 service routes bypass kernel programming only while an external
- * dataplane (FPM) is actually attached to receive them.
+ * Kernel-bypass policy for SRv6/PIC overlay routes.
+ *
+ * On SONiC an external dataplane consumes these routes over FPM and the
+ * local kernel (which may not support SRv6) must be bypassed. In kernel-only
+ * environments (topotests, containerlab) the kernel FIB is the sole
+ * forwarding plane, so the same routes must be programmed into the kernel.
+ *
+ * This is a build-time decision (--enable-kernel-only-dataplane) so there is
+ * no runtime state to reconcile on connect/disconnect.
  */
-void zebra_dplane_fpm_connected_inc(void);
-void zebra_dplane_fpm_connected_dec(void);
-bool zebra_dplane_fpm_is_connected(void);
+static inline bool zebra_dplane_kernel_bypass_enabled(void)
+{
+#ifdef HAVE_KERNEL_ONLY_DATAPLANE
+	return false;
+#else
+	return true;
+#endif
+}
 
 #ifdef __cplusplus
 }

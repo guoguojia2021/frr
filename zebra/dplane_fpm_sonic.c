@@ -606,8 +606,6 @@ static void fpm_reconnect(struct fpm_nl_ctx *fnc)
 
 	/* Avoid calling close on `-1`. */
 	if (fnc->socket != -1) {
-		if (!fnc->connecting)
-			zebra_dplane_fpm_connected_dec();
 		close(fnc->socket);
 		fnc->socket = -1;
 	}
@@ -837,7 +835,6 @@ static void fpm_write(struct event *t)
 		}
 
 		fnc->connecting = false;
-		zebra_dplane_fpm_connected_inc();
 
 		/*
 		 * Starting with LSPs walk all FPM objects, marking them
@@ -958,7 +955,6 @@ static void fpm_connect(struct event *t)
 	fnc->connecting = (errno == EINPROGRESS);
 	fnc->socket = sock;
 	if (!fnc->connecting) {
-		zebra_dplane_fpm_connected_inc();
 		event_add_read(fnc->fthread->master, fpm_read, fnc, sock,
 				&fnc->t_read);
 	}
@@ -3504,8 +3500,6 @@ static int fpm_nl_finish_early(struct fpm_nl_ctx *fnc)
 	event_cancel_async(fnc->fthread->master, &fnc->t_connect, NULL);
 
 	if (fnc->socket != -1) {
-		if (!fnc->connecting)
-			zebra_dplane_fpm_connected_dec();
 		close(fnc->socket);
 		fnc->socket = -1;
 	}
