@@ -36,7 +36,7 @@ jobs:
       - ECS-topotest
     steps:
       - run: |
-          cd ~/frr/tests/topotests ; sudo pytest -v --html=/tmp/frrpytest.html -n 16 --dist loadfile -m "not sbfd and not ospfd and not ospf6d and not ripd and not ripngd and not pimd and not pim6d"
+          cd ~/frr/tests/topotests ; sudo pytest -v --html=/tmp/frrpytest.html -n 8 --dist loadfile -m "not sbfd and not ospfd and not ospf6d and not ripd and not ripngd and not pimd and not pim6d"
         image: hub.docker.alibaba-inc.com/aone-base-global/topotest:latest
         container:
           options: '--rm --init --privileged -v /lib/modules:/lib/modules -v /tmp/topotest_logs:/tmp'

@@ -119,10 +119,6 @@ static const struct frr_yang_module_info *const staticd_yang_modules[] = {
 	&frr_staticd_info,
 };
 
-/*
- * NOTE: .flags == FRR_NO_SPLIT_CONFIG to avoid reading split config, mgmtd will
- * do this for us now
- */
 /* clang-format off */
 FRR_DAEMON_INFO(staticd, STATIC,
 	.vty_port = STATIC_VTY_PORT,
@@ -135,8 +131,6 @@ FRR_DAEMON_INFO(staticd, STATIC,
 
 	.yang_modules = staticd_yang_modules,
 	.n_yang_modules = array_size(staticd_yang_modules),
-
-	.flags = FRR_NO_SPLIT_CONFIG,
 );
 /* clang-format on */
 
@@ -182,11 +176,6 @@ int main(int argc, char **argv, char **envp)
 	hook_register(routing_destroy,
 		      routing_control_plane_protocols_staticd_destroy);
 
-	/*
-	 * We set FRR_NO_SPLIT_CONFIG flag to avoid reading our config, but we
-	 * still need to write one if vtysh tells us to. Setting the host
-	 * config filename does this.
-	 */
 	host_config_set(config_default);
 
 	frr_config_fork();
