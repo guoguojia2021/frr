@@ -53,6 +53,11 @@
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_trace.h"
+#ifdef HAVE_NETLINK
+#include "zebra/rt_netlink.h"
+#include <linux/neighbour.h>
+#endif
+
 
 DEFINE_MTYPE_STATIC(ZEBRA, RE_OPAQUE, "Route Opaque Data");
 
@@ -4201,6 +4206,76 @@ static inline void zebra_neigh_ip_del(ZAPI_HANDLER_ARGS)
 			       &api.ip_in, api.ndm_state, client->proto);
 }
 
+/*
+ * Handle ZEBRA_NEIGH_GET request from a client (e.g. staticd).
+ *
+ * Flow:
+ *   client -> ZEBRA_NEIGH_GET(ip, ifindex) -> zebra
+ *   zebra  -> netlink_get_neighbor_state() -> kernel
+ *   zebra  -> ZEBRA_NEIGH_GET(ip, ifindex, ndm_state) -> client (this caller only)
+ *
+ * Reply is sent only to the requesting client (not broadcast). If the
+ * neighbor doesn't exist in kernel, reply carries NUD_FAILED so the client
+ * can react instead of waiting forever.
+ */
+static inline void zebra_neigh_get(ZAPI_HANDLER_ARGS)
+{
+	struct zapi_neigh_ip api = {};
+	struct interface *ifp;
+	struct stream *s;
+	union sockunion in = {};
+	int ndm_state = NUD_FAILED;
+
+	if (zclient_neigh_ip_decode(msg, &api) < 0) {
+		zlog_warn("%s: decode failed", __func__);
+		return;
+	}
+
+	ifp = if_lookup_by_index(api.index, zvrf_id(zvrf));
+	if (!ifp) {
+		zlog_warn("%s: ifindex %u not found in vrf %u", __func__,
+			  api.index, zvrf_id(zvrf));
+		return;
+	}
+
+#ifdef HAVE_NETLINK
+	{
+		int ret = netlink_get_neighbor_state(&api.ip_in, ifp,
+						     &ndm_state);
+
+		if (ret < 0 && IS_ZEBRA_DEBUG_PACKET)
+			zlog_debug("%s: netlink query failed for %pIA on %s",
+				   __func__, &api.ip_in, ifp->name);
+	}
+#else
+	/* Non-netlink platforms: reply with FAILED so client doesn't hang */
+	ndm_state = ZEBRA_NEIGH_STATE_FAILED;
+#endif
+
+	/*
+	 * Build sockunion from the queried ipaddr (zclient_neigh_ip_encode
+	 * dereferences `in`, so we cannot pass NULL).
+	 */
+	sockunion_family(&in) = ipaddr_family(&api.ip_in);
+	memcpy((uint8_t *)sockunion_get_addr(&in), &api.ip_in.ip.addr,
+	       family2addrsize(ipaddr_family(&api.ip_in)));
+
+	/*
+	 * Encode reply with the discovered state and send to caller only.
+	 * Pass a valid AF_UNSPEC sockunion for `out` instead of NULL so that
+	 * zclient_neigh_ip_encode writes the real ndm_state (passing NULL
+	 * forces ZEBRA_NEIGH_STATE_FAILED regardless of the actual state).
+	 */
+	union sockunion out = {};
+
+	sockunion_family(&out) = AF_UNSPEC;
+	s = stream_new(ZEBRA_MAX_PACKET_SIZ);
+	zclient_neigh_ip_encode(s, ZEBRA_NEIGH_GET, &in, &out, ifp, ndm_state,
+				0);
+	stream_putw_at(s, 0, stream_get_endp(s));
+	zserv_send_message(client, s);
+}
+
 
 static inline void zread_iptable(ZAPI_HANDLER_ARGS)
 {
@@ -4457,6 +4532,7 @@ void (*const zserv_handlers[])(ZAPI_HANDLER_ARGS) = {
 	[ZEBRA_EVPN_REMOTE_NH_DEL] = zebra_evpn_proc_remote_nh,
 	[ZEBRA_NEIGH_IP_ADD] = zebra_neigh_ip_add,
 	[ZEBRA_NEIGH_IP_DEL] = zebra_neigh_ip_del,
+	[ZEBRA_NEIGH_GET] = zebra_neigh_get,
 	[ZEBRA_NEIGH_REGISTER] = zebra_neigh_register,
 	[ZEBRA_NEIGH_UNREGISTER] = zebra_neigh_unregister,
 	[ZEBRA_CONFIGURE_ARP] = zebra_configure_arp,

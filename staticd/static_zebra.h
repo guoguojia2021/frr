@@ -18,6 +18,8 @@ extern struct event_loop *master;
 extern void static_zebra_nht_register(struct static_nexthop *nh, bool reg);
 
 extern void static_zebra_route_add(struct static_path *pn, bool install);
+extern int static_zebra_neighbor_get(vrf_id_t vrf_id, struct ipaddr *ip,
+				     struct interface *ifp);
 extern void static_zebra_init(void);
 /* static_zebra_stop used by tests/lib/test_grpc.cpp */
 extern void static_zebra_stop(void);

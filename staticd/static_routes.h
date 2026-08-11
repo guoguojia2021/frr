@@ -133,6 +133,14 @@ struct static_nexthop {
 
 	char ifname[IFNAMSIZ + 1];
 
+	/*
+	 * For STATIC_IPV6_GATEWAY_IFNAME: true means the kernel neighbor for
+	 * this nexthop is unreachable/incomplete, so the route should NOT be
+	 * installed. Updated by static_neighbor_operation() (passive event)
+	 * and static_zebra_neighbor_get() (active query reply).
+	 */
+	bool neigh_invalid;
+
 	/* Label information */
 	struct static_nh_label snh_label;
 

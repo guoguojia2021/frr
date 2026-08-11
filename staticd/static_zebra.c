@@ -181,6 +181,8 @@ static void zebra_connected(struct zclient *zclient)
 
 	zebra_route_notify_send(ZEBRA_ROUTE_NOTIFY_REQUEST, zclient, true);
 	zclient_send_reg_requests(zclient, VRF_DEFAULT);
+	/* Subscribe to IPv6 neighbor events for STATIC_IPV6_GATEWAY_IFNAME nh tracking */
+	zclient_register_neigh(zclient, VRF_DEFAULT, AFI_IP6, true);
 
 	vrf = vrf_lookup_by_id(VRF_DEFAULT);
 	assert(vrf);
@@ -535,7 +537,7 @@ extern void static_zebra_route_add(struct static_path *pn, bool install)
 			api_nh->gate = nh->addr;
 			break;
 		case STATIC_IPV6_GATEWAY_IFNAME:
-			if (nh->ifindex == IFINDEX_INTERNAL)
+			if (nh->ifindex == IFINDEX_INTERNAL || nh->neigh_invalid)
 				continue;
 			api_nh->type = NEXTHOP_TYPE_IPV6_IFINDEX;
 			api_nh->ifindex = nh->ifindex;
@@ -1307,6 +1309,125 @@ static int static_zebra_srv6_sid_notify(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+/*
+ * Toggle nh->neigh_invalid based on neighbor reachability and reinstall the
+ * affected path so zebra picks up the new nexthop set immediately.
+ */
+static void static_gateway_update_nh(struct static_path *pn,
+				     struct static_nexthop *nh, bool add)
+{
+	nh->neigh_invalid = !add;
+	static_install_path(pn);
+}
+
+/*
+ * Handle ZEBRA_NEIGH_ADDED / ZEBRA_NEIGH_REMOVED / ZEBRA_NEIGH_GET from zebra.
+ * Walk all STATIC_IPV6_GATEWAY_IFNAME nexthops on this interface; if the
+ * notification matches a nexthop, flip neigh_invalid and reinstall the path.
+ *
+ * For ZEBRA_NEIGH_GET (reply to our active query), we treat the carried
+ * ndm_state the same as a fresh ZEBRA_NEIGH_ADDED notification.
+ */
+static int static_neighbor_operation(ZAPI_CALLBACK_ARGS)
+{
+	struct zapi_neigh_ip api = {};
+	struct interface *ifp;
+	bool add;
+	struct vrf *vrf;
+	struct route_table *stable;
+	struct route_node *rn;
+	struct static_route_info *si;
+	struct static_path *pn;
+	struct static_nexthop *nh;
+	safi_t safi = SAFI_UNICAST;
+
+	if (zclient_neigh_ip_decode(zclient->ibuf, &api) < 0)
+		return -1;
+
+	/* We only track IPv6 nexthops */
+	if (!IS_IPADDR_V6(&api.ip_in))
+		return 0;
+
+	ifp = if_lookup_by_index(api.index, vrf_id);
+	if (!ifp)
+		return 0;
+
+	/* Reachable iff not REMOVED and state indicates the neigh is usable */
+	add = (cmd != ZEBRA_NEIGH_REMOVED)
+	      && (api.ndm_state == ZEBRA_NEIGH_STATE_REACHABLE
+		  || api.ndm_state == ZEBRA_NEIGH_STATE_PERMANENT
+		  || api.ndm_state == ZEBRA_NEIGH_STATE_STALE
+		  || api.ndm_state == ZEBRA_NEIGH_STATE_NOARP);
+
+	RB_FOREACH (vrf, vrf_id_head, &vrfs_by_id) {
+		struct static_vrf *svrf = vrf->info;
+
+		if (!svrf)
+			continue;
+
+		stable = svrf->stable[AFI_IP6][safi];
+		if (!stable)
+			continue;
+
+		for (rn = route_top(stable); rn; rn = route_next(rn)) {
+			si = static_route_info_from_rnode(rn);
+			if (!si)
+				continue;
+			frr_each (static_path_list, &si->path_list, pn) {
+				frr_each (static_nexthop_list,
+					  &pn->nexthop_list, nh) {
+					if (nh->type != STATIC_IPV6_GATEWAY_IFNAME)
+						continue;
+					if (memcmp(&api.ip_in.ipaddr_v6,
+						   &nh->addr.ipv6,
+						   sizeof(struct in6_addr)) != 0)
+						continue;
+					if (strncmp(ifp->name, nh->ifname,
+						    IFNAMSIZ) != 0)
+						continue;
+					static_gateway_update_nh(pn, nh, add);
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+/*
+ * Send ZEBRA_NEIGH_GET request to zebra so it can synchronously query the
+ * kernel for the current state of a specific neighbor. The reply lands in
+ * static_neighbor_operation() with cmd == ZEBRA_NEIGH_GET.
+ *
+ * Returns 0 on success, -1 on failure.
+ */
+int static_zebra_neighbor_get(vrf_id_t vrf_id, struct ipaddr *ip,
+			      struct interface *ifp)
+{
+	struct stream *s;
+	union sockunion addr = {};
+
+	if (!zclient || zclient->sock < 0 || !ifp)
+		return -1;
+
+	s = zclient->obuf;
+	stream_reset(s);
+
+	sockunion_family(&addr) = ipaddr_family(ip);
+	memcpy((uint8_t *)sockunion_get_addr(&addr), &ip->ip.addr,
+	       family2addrsize(ipaddr_family(ip)));
+
+	/* `out` (lladdr) is NULL — we don't have it yet, that's what we want */
+	zclient_neigh_ip_encode(s, ZEBRA_NEIGH_GET, &addr, NULL, ifp,
+				ZEBRA_NEIGH_STATE_FAILED, 0);
+	stream_putw_at(s, 0, stream_get_endp(s));
+
+	if (zclient_send_message(zclient) == ZCLIENT_SEND_FAILURE) {
+		zlog_warn("%s: failure sending NEIGH_GET to zebra", __func__);
+		return -1;
+	}
+	return 0;
+}
+
 static zclient_handler *const static_handlers[] = {
 	[ZEBRA_INTERFACE_ADDRESS_ADD] = interface_address_add,
 	[ZEBRA_INTERFACE_ADDRESS_DELETE] = interface_address_delete,
@@ -1314,6 +1435,9 @@ static zclient_handler *const static_handlers[] = {
 	[ZEBRA_SRV6_LOCATOR_ADD] = static_zebra_process_srv6_locator_add,
 	[ZEBRA_SRV6_LOCATOR_DELETE] = static_zebra_process_srv6_locator_delete,
 	[ZEBRA_SRV6_SID_NOTIFY] = static_zebra_srv6_sid_notify,
+	[ZEBRA_NEIGH_ADDED] = static_neighbor_operation,
+	[ZEBRA_NEIGH_REMOVED] = static_neighbor_operation,
+	[ZEBRA_NEIGH_GET] = static_neighbor_operation,
 };
 
 void static_zebra_init(void)
@@ -1343,6 +1467,8 @@ void static_zebra_stop(void)
 
 	if (!zclient)
 		return;
+	/* Unregister neighbor tracking before tearing down zclient */
+	zclient_register_neigh(zclient, VRF_DEFAULT, AFI_IP6, false);
 	zclient_stop(zclient);
 	zclient_free(zclient);
 	zclient = NULL;
@@ -1353,11 +1479,13 @@ void static_zebra_vrf_register(struct vrf *vrf)
 	if (vrf->vrf_id == VRF_DEFAULT)
 		return;
 	zclient_send_reg_requests(zclient, vrf->vrf_id);
+	zclient_register_neigh(zclient, vrf->vrf_id, AFI_IP6, true);
 }
 
 void static_zebra_vrf_unregister(struct vrf *vrf)
 {
 	if (vrf->vrf_id == VRF_DEFAULT)
 		return;
+	zclient_register_neigh(zclient, vrf->vrf_id, AFI_IP6, false);
 	zclient_send_dereg_requests(zclient, vrf->vrf_id);
 }
