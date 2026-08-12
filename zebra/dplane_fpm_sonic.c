@@ -2047,6 +2047,7 @@ static ssize_t netlink_pic_context_msg_encode(uint16_t cmd,
 	struct rtattr *nest;
 	struct zebra_vrf *zvrf;
 	uint16_t encap;
+	struct in6_addr ipv6;
 	struct nlsock *nl =
 		kernel_netlink_nlsock_lookup(dplane_ctx_get_ns_sock(ctx));
 
@@ -2138,10 +2139,22 @@ static ssize_t netlink_pic_context_msg_encode(uint16_t cmd,
 			switch (nh->type) {
 			case NEXTHOP_TYPE_IPV4:
 			case NEXTHOP_TYPE_IPV4_IFINDEX:
-				if (!nl_attr_put(&req->n, buflen, NHA_GATEWAY,
-						 &nh->gate.ipv4,
-						 IPV4_MAX_BYTELEN))
-					return 0;
+				if (CHECK_FLAG(nh->flags,
+					       NEXTHOP_FLAG_SRV6_TUNNEL)) {
+					req->nhm.nh_family = AF_INET6;
+					ipv4_to_ipv4_mapped_ipv6(&ipv6,
+								 nh->gate.ipv4);
+					if (!nl_attr_put(&req->n, buflen,
+							 NHA_GATEWAY, &ipv6,
+							 IPV6_MAX_BYTELEN))
+						return 0;
+				} else {
+					if (!nl_attr_put(&req->n, buflen,
+							 NHA_GATEWAY,
+							 &nh->gate.ipv4,
+							 IPV4_MAX_BYTELEN))
+						return 0;
+				}
 				break;
 			case NEXTHOP_TYPE_IPV6:
 			case NEXTHOP_TYPE_IPV6_IFINDEX:
