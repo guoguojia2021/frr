@@ -639,17 +639,37 @@ static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
 		}
 	} else {
 		/*
-		 * BFD session was already created, we are just updating the
-		 * current peer.
+		 * BFD session already exists, so this registration is an
+		 * update.
 		 *
-		 * `ptm-bfd` (or `HAVE_BFDD == 0`) is the only implementation
-		 * that allow users to set peer specific timers via protocol.
-		 * BFD daemon (this code) on the other hand only supports
-		 * changing peer configuration manually (through `peer` node)
-		 * or via profiles.
+		 * Peer specific timers sent by the protocol only apply to
+		 * sessions the protocols own: a locally configured (`peer`
+		 * node) session keeps manual configuration precedence.
+		 *
+		 * Only `peer_profile` is written here, never `bs->timers`:
+		 * `bfd_session_apply` derives the latter and needs the
+		 * previous values intact to notice the change and start the
+		 * RFC 5880 poll sequence.
 		 */
+		bool protocol_owned =
+			!CHECK_FLAG(bs->flags, BFD_SESS_FLAG_CONFIG);
+
+		if (protocol_owned) {
+			if (bpc.bpc_has_detectmultiplier)
+				bs->peer_profile.detection_multiplier =
+					bpc.bpc_detectmultiplier;
+			if (bpc.bpc_has_txinterval)
+				bs->peer_profile.min_tx =
+					bpc.bpc_txinterval * 1000;
+			if (bpc.bpc_has_recvinterval)
+				bs->peer_profile.min_rx =
+					bpc.bpc_recvinterval * 1000;
+		}
+
 		if (bpc.bpc_has_profile)
 			bfd_profile_apply(bpc.bpc_profile, bs);
+		else if (protocol_owned)
+			bfd_session_apply(bs);
 	}
 
 	/* Create client peer notification register. */

@@ -148,8 +148,8 @@ void bgp_peer_config_apply(struct peer *p, struct peer_group *pg)
 
 	/* If no specific timers were configured, then use the group timers. */
 	if (p->bfd_config->detection_multiplier == BFD_DEF_DETECT_MULT
-	    || p->bfd_config->min_rx == BFD_DEF_MIN_RX
-	    || p->bfd_config->min_tx == BFD_DEF_MIN_TX)
+	    && p->bfd_config->min_rx == BFD_DEF_MIN_RX
+	    && p->bfd_config->min_tx == BFD_DEF_MIN_TX)
 		bfd_sess_set_timers(p->bfd_config->session,
 				    gconfig->bfd_config->detection_multiplier,
 				    gconfig->bfd_config->min_rx,
