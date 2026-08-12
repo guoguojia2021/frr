@@ -1205,7 +1205,7 @@ void zebra_srv6_opcode_config_write(struct vty *vty,
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
 			vty_out(vty, "    opcode %s end-dt4 vrf %s%s\n",
 				op_str,
-				vrf ? vrf->name
+				vrf ? vrf->aliasName
 				    : (osid->vrfname[0] ? osid->vrfname
 							 : "default"),
 				osid->service_sid_marking
@@ -1216,7 +1216,7 @@ void zebra_srv6_opcode_config_write(struct vty *vty,
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
 			vty_out(vty, "    opcode %s end-dt6 vrf %s%s\n",
 				op_str,
-				vrf ? vrf->name
+				vrf ? vrf->aliasName
 				    : (osid->vrfname[0] ? osid->vrfname
 							 : "default"),
 				osid->service_sid_marking
@@ -1227,7 +1227,7 @@ void zebra_srv6_opcode_config_write(struct vty *vty,
 			vrf = vrf_lookup_by_id(osid->ctx.vrf_id);
 			vty_out(vty, "    opcode %s end-dt46 vrf %s%s\n",
 				op_str,
-				vrf ? vrf->name
+				vrf ? vrf->aliasName
 				    : (osid->vrfname[0] ? osid->vrfname
 							 : "default"),
 				osid->service_sid_marking
