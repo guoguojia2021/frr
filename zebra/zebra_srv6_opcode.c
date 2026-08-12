@@ -1042,8 +1042,20 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 			continue;
 		if (!opcode_sid_is_dt(osid))
 			continue;
-		if (strncmp(osid->vrfname, vrf->name, VRF_NAMSIZ) != 0)
+		/*
+		 * osid->vrfname is the configured VRF alias (e.g. PRIVATE_TCF)
+		 * while vrf->name is the canonical name (e.g. Vrf10002). Match
+		 * through vrf_lookup_by_name() so the alias resolves the same
+		 * way the install path does; a bare strncmp on vrf->name would
+		 * never match an aliased VRF and the deferred SID would never
+		 * be installed.
+		 */
+		if (vrf_lookup_by_name(osid->vrfname) != vrf) {
+			zlog_debug("%s: skip deferred SID %pI6, vrfname %s not vrf %s(alias %s)",
+				   __func__, &osid->value, osid->vrfname,
+				   vrf->name, vrf->aliasName);
 			continue;
+		}
 
 		opcode_sid_resolve_deferred(osid, vrf->vrf_id, true);
 	}
@@ -1091,12 +1103,14 @@ void zebra_srv6_opcode_ifp_up(struct interface *ifp)
 			continue;
 		if (!opcode_sid_is_dt(osid))
 			continue;
-		if (strncmp(osid->vrfname, ifp->vrf->name,
-			    sizeof(osid->vrfname)) != 0)
-			continue;
-
+		/*
+		 * Resolve osid->vrfname (a VRF alias) the same alias-aware way
+		 * as the install path, then check it is the VRF this interface
+		 * belongs to. A bare strncmp on ifp->vrf->name would miss an
+		 * aliased VRF and never retry the deferred SID.
+		 */
 		vrf = vrf_lookup_by_name(osid->vrfname);
-		if (!vrf || !vrf_is_enabled(vrf))
+		if (!vrf || vrf != ifp->vrf || !vrf_is_enabled(vrf))
 			continue;
 
 		opcode_sid_resolve_deferred(osid, vrf->vrf_id, false);
