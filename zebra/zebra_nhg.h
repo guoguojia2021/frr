@@ -200,6 +200,12 @@ struct nhg_hash_entry {
 #define NEXTHOP_GROUP_BSID              (1 << 18)
 #define NEXTHOP_GROUP_RECEIVED_FROM_EXTERNAL (1 << 19)
 #define NEXTHOP_GROUP_COLOR_ONLY        (1 << 20)
+
+/*
+ * This NHG is for link-local routes. Link-local NHGs are isolated
+ * from regular NHGs and are only referenced by their own routes.
+ */
+#define NEXTHOP_GROUP_LINK_LOCAL (1 << 21)
 };
 
 /* Upper 4 bits of the NHG are reserved for indicating the NHG type */

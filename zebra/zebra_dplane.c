@@ -3849,6 +3849,8 @@ int dplane_ctx_nexthop_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 		SET_FLAG(flags, ZEBRA_FLAG_KERNEL_BYPASS);
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS))
 		SET_FLAG(flags, ZEBRA_FLAG_FIB_BYPASS);
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL))
+		SET_FLAG(flags, ZEBRA_FLAG_FPM_BYPASS);
 	/*
 	 * Kernel nexthop objects cannot carry SRv6 segment-list encap (the
 	 * kernel rejects NHA_ENCAP on nexthop objects); skip their kernel

@@ -3462,6 +3462,18 @@ static void process_subq_early_route_add(struct zebra_early_route *ere)
 	} else {
 		struct nexthop *tmp_nh;
 
+		/*
+		 * For link-local prefixes (fe80::/64), mark the NHG so it gets
+		 * isolated from regular NHGs in the hash table.
+		 */
+		if (ere->p.family == AF_INET6 &&
+		    IN6_IS_ADDR_LINKLOCAL(&ere->p.u.prefix6)) {
+			SET_FLAG(ere->re_nhe->flags, NEXTHOP_GROUP_LINK_LOCAL);
+			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
+				zlog_debug("%s: link-local prefix %pFX detected, marking NHG as LINK_LOCAL (bypass FPM)",
+					   __func__, &ere->p);
+		}
+
 		/* Lookup nhe from route information */
 		nhe = zebra_nhg_rib_find_nhe(ere->re_nhe, ere->afi);
 		if (!nhe) {

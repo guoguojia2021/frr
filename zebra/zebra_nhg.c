@@ -867,6 +867,8 @@ struct nhg_hash_entry *zebra_nhe_copy(const struct nhg_hash_entry *orig,
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_BSID))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_BSID);
+	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_LINK_LOCAL))
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL);
 
 	return nhe;
 }
@@ -971,6 +973,8 @@ uint32_t zebra_nhg_hash_key(const void *arg)
 
 	key = jhash_3words(nhe->vrf_id, nhe->afi,
 			   CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_COLOR_ONLY), key);
+	key = jhash_1word(CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL),
+			   key);
 
 	return key;
 }
@@ -1065,6 +1069,10 @@ bool zebra_nhg_hash_equal(const void *arg1, const void *arg2)
 
 	if (CHECK_FLAG(nhe1->flags, NEXTHOP_GROUP_BSID) !=
 	    CHECK_FLAG(nhe2->flags, NEXTHOP_GROUP_BSID))
+		return false;
+
+	if (CHECK_FLAG(nhe1->flags, NEXTHOP_GROUP_LINK_LOCAL) !=
+	    CHECK_FLAG(nhe2->flags, NEXTHOP_GROUP_LINK_LOCAL))
 		return false;
 
 	if (nhe1->nhg.nhgr.buckets != nhe2->nhg.nhgr.buckets)
@@ -4813,6 +4821,19 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 	    !CHECK_FLAG(nhe->pic_nhe->flags, NEXTHOP_GROUP_QUEUED))
 		zebra_nhg_install_kernel(nhe->pic_nhe, type);
 
+	/*
+	 * Link-local NHGs are local-only, no need to install to kernel.
+	 * Directly mark as installed and return.
+	 */
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL)) {
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: nhe %p (%pNG) is LINK_LOCAL, skipping kernel install, marking INSTALLED directly",
+				   __func__, nhe, nhe);
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
+		zebra_nhg_handle_install(nhe, false);
+		return;
+	}
+
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID) &&
 	    (!CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) ||
 	     CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_REINSTALL)) &&
@@ -4854,6 +4875,16 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 	int ret = 0;
 
 	if (zebra_router_in_shutdown()) {
+		zebra_nhg_handle_uninstall(nhe);
+		return;
+	}
+
+	/* Link-local NHGs were never installed to kernel, skip deletion */
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL)) {
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: nhe %p (%pNG) is LINK_LOCAL, skipping kernel delete, uninstalling directly",
+				   __func__, nhe, nhe);
+		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
 		zebra_nhg_handle_uninstall(nhe);
 		return;
 	}
