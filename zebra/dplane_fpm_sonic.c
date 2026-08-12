@@ -1755,23 +1755,32 @@ static ssize_t netlink_srv6_vpn_route_msg_encode(int cmd,
 	if (!nest)
 		return false;
 
-	/*
-	 * by default, we use the loopback address as encap source address,
-	 * if it is valid
-	 */
-	ifp = if_lookup_by_name("lo", VRF_DEFAULT);
-	vrf = vrf_lookup_by_name(VRF_DEFAULT_NAME);
-	if (!vrf)
-		return false;
-	if (ifp) {
-		FOR_ALL_INTERFACES (vrf, ifp) {
-			frr_each (if_connected, ifp->connected, connected) {
-				cp = connected->address;
-				if (cp->family == AF_INET6 &&
-						!IN6_IS_ADDR_LOOPBACK(&cp->u.prefix6) &&
-						!IN6_IS_ADDR_LINKLOCAL(&cp->u.prefix6)) {
-					encap_src_addr = cp->u.prefix6;
-					break;
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+
+	if (srv6 && !IPV6_ADDR_SAME(&srv6->encap_src_addr, &in6addr_any)) {
+		encap_src_addr = srv6->encap_src_addr;
+	} else {
+		/*
+		 * by default, we use the loopback address as encap source
+		 * address, if it is valid
+		 */
+		ifp = if_lookup_by_name("lo", VRF_DEFAULT);
+		vrf = vrf_lookup_by_name(VRF_DEFAULT_NAME);
+		if (!vrf)
+			return false;
+		if (ifp) {
+			FOR_ALL_INTERFACES (vrf, ifp) {
+				frr_each (if_connected, ifp->connected,
+					  connected) {
+					cp = connected->address;
+					if (cp->family == AF_INET6 &&
+					    !IN6_IS_ADDR_LOOPBACK(
+						    &cp->u.prefix6) &&
+					    !IN6_IS_ADDR_LINKLOCAL(
+						    &cp->u.prefix6)) {
+						encap_src_addr = cp->u.prefix6;
+						break;
+					}
 				}
 			}
 		}
