@@ -4770,6 +4770,11 @@ static uint16_t zebra_nhg_srv6_nhe2grp_internal(struct nh_grp *grp,
 			}
 			grp[i].id = depend->id;
 			grp[i].weight = nexthop->weight;
+			if (CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_IS_BACKUP))
+				grp[i].is_backup = 1;
+			else
+				grp[i].is_backup = 0;
+
 			i++;
 		}
 	}

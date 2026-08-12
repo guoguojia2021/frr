@@ -3169,14 +3169,17 @@ static bool _netlink_nexthop_build_group(struct nlmsghdr *n, size_t req_size, ui
 		for (int i = 0; i < count; i++) {
 			grp[i].id = z_grp[i].id;
 			grp[i].weight = z_grp[i].weight - 1;
+			grp[i].resvd1 = z_grp[i].is_backup;
 
 			if (IS_ZEBRA_DEBUG_KERNEL) {
 				if (i == 0)
-					snprintf(buf, sizeof(buf), "group %u",
-						 grp[i].id);
+					snprintf(buf, sizeof(buf1), "group %u(%s)",
+						 grp[i].id,
+						 z_grp[i].is_backup ? "B" : "M");
 				else {
-					snprintf(buf1, sizeof(buf1), "/%u",
-						 grp[i].id);
+					snprintf(buf1, sizeof(buf1), "/%u(%s)",
+						 grp[i].id,
+						 z_grp[i].is_backup ? "B" : "M");
 					strlcat(buf, buf1, sizeof(buf));
 				}
 			}
@@ -3205,7 +3208,7 @@ static bool _netlink_nexthop_build_group(struct nlmsghdr *n, size_t req_size, ui
 	}
 
 	if (IS_ZEBRA_DEBUG_KERNEL)
-		zlog_debug("%s: ID (%u): %s", __func__, id, buf);
+		zlog_debug("%s: ID (%u) count %u: %s", __func__, id, count, buf);
 
 	return true;
 }
