@@ -39,7 +39,7 @@ struct zserv;
 struct zebra_srv6_opcode_sid {
 	struct srv6_locator *locator;	/* parent locator (back-ptr) */
 	struct srv6_sid_ctx ctx;	/* behavior + vrf_id (may be VRF_UNKNOWN) */
-	char vrfname[VRF_NAMSIZ];	/* VRF name kept for late resolution */
+	char vrfname[VRF_ALIASNAMESIZ];	/* VRF name kept for late resolution */
 	char opcode_str[INET6_ADDRSTRLEN]; /* original "opcode WORD" hex form */
 	struct in6_addr opcode_value;	/* WORD parsed as IPv6 (function only) */
 	struct in6_addr value;		/* full SID = locator prefix OR opcode */
