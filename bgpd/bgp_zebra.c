@@ -902,6 +902,14 @@ bool bgp_zebra_nexthop_set(union sockunion *local, union sockunion *remote,
 					EC_BGP_NO_LL_ADDRESS_AVAILABLE,
 					"Interface: %s does not have a v6 LL address associated with it, waiting until one is created for it",
 					ifp->name);
+				/*
+				 * Do not block the BGP session when using
+				 * a global address without a link-local on
+				 * the interface; the link-local is not
+				 * required for sessions that use global
+				 * nexthops.
+				 */
+				v6_ll_avail = true;
 			}
 		} else
 		/* Link-local address. */
