@@ -125,7 +125,6 @@ zebra_zebra_SOURCES = \
 
 clippy_scan += \
 	zebra/debug.c \
-	zebra/dplane_fpm_nl.c \
 	zebra/interface.c \
 	zebra/rtadv.c \
 	zebra/zebra_mlag_vty.c \
@@ -252,7 +251,9 @@ zebra_zebra_cumulus_mlag_la_SOURCES = zebra/zebra_mlag_private.c
 zebra_zebra_cumulus_mlag_la_LDFLAGS = $(MODULE_LDFLAGS)
 
 if LINUX
-module_LTLIBRARIES += zebra/dplane_fpm_nl.la
+# Disabled: use dplane_fpm_sonic instead of dplane_fpm_nl to avoid
+# duplicate CLI command registration in vtysh via xref.
+# module_LTLIBRARIES += zebra/dplane_fpm_nl.la
 
 zebra_dplane_fpm_nl_la_SOURCES = zebra/dplane_fpm_nl.c
 zebra_dplane_fpm_nl_la_SOURCES += zebra/nf_netlink.c
