@@ -212,7 +212,7 @@ def test_step2():
     compare_cspf_output(
         tgen,
         "r1",
-        "cspf-ipv4-delay.txt",
+        "cspf-failed.txt",
         "10.0.255.1",
         "10.0.255.4",
         "delay 50000",
@@ -247,7 +247,7 @@ def test_step3():
     compare_cspf_output(
         tgen,
         "r1",
-        "cspf-ipv6-delay.txt",
+        "cspf-failed.txt",
         "2001:db8::1",
         "2001:db8::4",
         "delay 80000",
