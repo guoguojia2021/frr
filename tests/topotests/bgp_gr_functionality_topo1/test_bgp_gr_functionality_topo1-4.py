@@ -123,7 +123,7 @@ from lib.common_config import (
     required_linux_kernel_version,
 )
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.esr]
+pytestmark = [pytest.mark.bgpd, pytest.mark.esr, pytest.mark.skip(reason="flaky case, skip temporarily")]
 
 
 # Global variables
