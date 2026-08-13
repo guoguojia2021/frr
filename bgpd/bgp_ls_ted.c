@@ -297,8 +297,17 @@ static bool bgp_ls_link_valid(struct ls_edge *edge)
 	    !IN6_IS_ADDR_LINKLOCAL(&edge->attributes->standard.remote6))
 		return true;
 
+	if (CHECK_FLAG(edge->attributes->flags, LS_ATTR_LOCAL_ADDR6) &&
+	    !CHECK_FLAG(edge->attributes->flags, LS_ATTR_NEIGH_ADDR6) &&
+	    !IN6_IS_ADDR_LINKLOCAL(&edge->attributes->standard.local6))
+		return true;
+
 	if (CHECK_FLAG(edge->attributes->flags, LS_ATTR_NEIGH_ADDR) &&
 	    !CHECK_FLAG(edge->attributes->flags, LS_ATTR_LOCAL_ADDR))
+		return true;
+
+	if (CHECK_FLAG(edge->attributes->flags, LS_ATTR_LOCAL_ADDR) &&
+	    !CHECK_FLAG(edge->attributes->flags, LS_ATTR_NEIGH_ADDR))
 		return true;
 
 

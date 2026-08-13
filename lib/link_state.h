@@ -178,6 +178,7 @@ struct ls_node {
 struct ls_attributes {
 	uint32_t flags;			/* Flag for parameters validity */
 	struct ls_node_id adv;		/* Adv. Router of this Link State */
+	struct ls_node_id edge_dst;	/* Destination Node ID for this Edge */
 	char name[MAX_NAME_LENGTH];	/* Name of the Edge. Could be null */
 	uint32_t metric;		/* IGP standard metric */
 	uint16_t mt_id;			/* Multi-Topology ID (0=IPv4 default, 2=IPv6 unicast) */

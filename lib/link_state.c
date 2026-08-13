@@ -1916,6 +1916,9 @@ struct ls_message *ls_edge2msg(struct ls_message *msg, struct ls_edge *edge)
 	msg->data.attr = edge->attributes;
 	if (edge->destination != NULL)
 		msg->remote_id = edge->destination->node->adv;
+	else if (edge->attributes
+		 && edge->attributes->edge_dst.origin != UNKNOWN)
+		msg->remote_id = edge->attributes->edge_dst;
 	else
 		msg->remote_id.origin = UNKNOWN;
 

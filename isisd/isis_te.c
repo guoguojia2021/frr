@@ -1286,6 +1286,11 @@ static int lsp_to_edge_cb(const uint8_t *id, uint32_t metric, bool old_metric,
 		}
 	}
 
+	/* Always record destination node id for asymmetric edge and unilateral edge */
+	attr->edge_dst.origin = vertex->node->adv.origin;
+	memcpy(attr->edge_dst.id.iso.sys_id, id, ISIS_SYS_ID_LEN);
+	attr->edge_dst.id.iso.level = vertex->node->adv.id.iso.level;
+
 	attr->metric = metric;
 	SET_FLAG(attr->flags, LS_ATTR_METRIC);
 
