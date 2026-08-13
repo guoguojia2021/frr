@@ -468,7 +468,8 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	ctx.node_len = osid->locator->node_bits_length;
 	ctx.function_len = osid->prefixlen - ctx.block_len - ctx.node_len;
 	ctx.argument_len = IPV6_MAX_BITLEN - osid->prefixlen;
-	if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
+    ctx.service_sid_marking = osid->service_sid_marking;
+    if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
 		strlcpy(ctx.vrfName, VRF_DEFAULT_NAME, sizeof(ctx.vrfName));
 	else
 		strlcpy(ctx.vrfName, vrf->name, sizeof(ctx.vrfName));

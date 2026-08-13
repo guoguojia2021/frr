@@ -18,8 +18,10 @@
  * locator prefix.
  *
  * Supported behaviors: end / end-dt4 / end-dt6 / end-dt46 / end-x.
- * Tracking-only fields (no datapath effect yet): service_sid_marking,
- * endx_ifname/endx_nexthop. Uplift to be done in follow-up iterations.
+ * service_sid_marking is carried end-to-end (seg6local_context -> FPM ->
+ * APPL_DB sidmarking) for end-dt* SIDs. Tracking-only fields (no datapath
+ * effect yet): endx_ifname/endx_nexthop. Uplift to be done in follow-up
+ * iterations.
  */
 
 #ifndef _ZEBRA_SRV6_OPCODE_H
@@ -47,7 +49,7 @@ struct zebra_srv6_opcode_sid {
 	struct zebra_srv6_sid *sm_sid;	/* handle returned by SID Manager */
 	bool installed;			/* true after rib_add succeeded */
 	bool automatic;			/* generated from locator state, not CLI */
-	bool service_sid_marking;	/* end-dt* option (tracking only) */
+	bool service_sid_marking;	/* end-dt* service-sid-marking flag */
 	char endx_ifname[IFNAMSIZ];	/* end-x outgoing iface */
 	struct ipaddr endx_nexthop;	/* end-x nexthop address */
 };

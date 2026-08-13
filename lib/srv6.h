@@ -122,6 +122,7 @@ struct seg6local_context {
 	uint8_t argument_len;
 	uint32_t nexthop_groupid;
 	char vrfName[VRF_ALIASNAMESIZ + 1];
+	bool service_sid_marking;
 };
 
 struct srv6_locator {

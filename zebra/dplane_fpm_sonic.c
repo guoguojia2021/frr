@@ -126,6 +126,7 @@ enum custom_rtattr_srv6_localsid {
 	FPM_SRV6_LOCALSID_BPF				= 9,
 	FPM_SRV6_LOCALSID_SIDLIST			= 10,
 	FPM_SRV6_LOCALSID_ENCAP_SRC_ADDR		= 11,
+	FPM_SRV6_LOCALSID_MARKING			= 12,
 };
 
 enum custom_rtattr_encap_srv6 {
@@ -1478,6 +1479,10 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					dt_vrf->name,
 					strlen(dt_vrf->name) + 1))
 			return -1;
+		if (!nl_attr_put8(&req->n, datalen,
+					FPM_SRV6_LOCALSID_MARKING,
+					seg6local_ctx->service_sid_marking ? 1 : 0))
+			return -1;
 		break;
 	}
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4: {
@@ -1497,6 +1502,10 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					dt_vrf->name,
 					strlen(dt_vrf->name) + 1))
 			return -1;
+		if (!nl_attr_put8(&req->n, datalen,
+					FPM_SRV6_LOCALSID_MARKING,
+					seg6local_ctx->service_sid_marking ? 1 : 0))
+			return -1;
 		break;
 	}
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46: {
@@ -1515,6 +1524,10 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					FPM_SRV6_LOCALSID_VRFNAME,
 					dt_vrf->name,
 					strlen(dt_vrf->name) + 1))
+			return -1;
+		if (!nl_attr_put8(&req->n, datalen,
+					FPM_SRV6_LOCALSID_MARKING,
+					seg6local_ctx->service_sid_marking ? 1 : 0))
 			return -1;
 		break;
 	}
