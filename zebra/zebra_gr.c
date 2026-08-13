@@ -287,7 +287,11 @@ void zebra_gr_client_reconnect(struct zserv *client)
 }
 
 struct zebra_gr_afi_clean {
-	struct client_gr_info *info;
+	/* Do NOT store pointers to client_gr_info; it can be freed
+	 * asynchronously (e.g. ZEBRA_CLIENT_GR_DISABLE) while this
+	 * event is still queued.
+	 */
+	vrf_id_t vrf_id;
 	afi_t afi;
 	uint8_t proto;
 	uint8_t instance;
@@ -524,10 +528,40 @@ static void zebra_gr_delete_stale_route_table_afi(struct event *event)
 	struct route_table *table;
 	struct route_node *rn;
 	struct route_entry *re, *next;
-	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(gac->info->vrf_id);
+	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(gac->vrf_id);
+	struct zserv *client;
+	struct client_gr_info *info = NULL;
+	struct listnode *node;
 	int32_t n = 0;
 
 	if (!zvrf)
+		goto done;
+
+	/* The client_gr_info may have been freed (e.g. GR disable) while
+	 * this event was queued; look it up again instead of keeping a
+	 * pointer to it.
+	 */
+	client = zserv_find_client(gac->proto, gac->instance);
+	if (client == NULL) {
+		struct zserv *s_client;
+
+		for (ALL_LIST_ELEMENTS_RO(zrouter.stale_client_list, node,
+					  s_client)) {
+			if (s_client->proto == gac->proto &&
+			    s_client->instance == gac->instance) {
+				client = s_client;
+				break;
+			}
+		}
+	}
+	if (client == NULL)
+		goto done;
+
+	TAILQ_FOREACH (info, &client->gr_info_queue, gr_info) {
+		if (info->vrf_id == gac->vrf_id)
+			break;
+	}
+	if (info == NULL)
 		goto done;
 
 	table = zvrf->table[gac->afi][SAFI_UNICAST];
@@ -556,12 +590,14 @@ static void zebra_gr_delete_stale_route_table_afi(struct event *event)
 			 * Store the current prefix and afi
 			 */
 			if ((n >= ZEBRA_MAX_STALE_ROUTE_COUNT) &&
-			    (gac->info->do_delete == false)) {
+			    (info->do_delete == false)) {
 				event_add_timer(
 					zrouter.master,
 					zebra_gr_delete_stale_route_table_afi,
 					gac, ZEBRA_DEFAULT_STALE_UPDATE_DELAY,
 					&gac->t_gac);
+				route_unlock_node(rn);
+				return;
 			}
 		}
 	}
@@ -702,7 +738,7 @@ void zebra_gr_process_client(afi_t afi, vrf_id_t vrf_id, uint8_t proto,
 		return;
 
 	gac = XCALLOC(MTYPE_ZEBRA_GR, sizeof(*gac));
-	gac->info = info;
+	gac->vrf_id = vrf_id;
 	gac->afi = afi;
 	gac->proto = proto;
 	gac->instance = instance;
