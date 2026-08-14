@@ -8876,10 +8876,22 @@ static int peer_advertise_map_set_trackroute_vty(struct vty *vty,
 	int ret = CMD_WARNING_CONFIG_FAILED;
 	struct peer *peer;
 	struct route_map *advertise_map;
+	struct prefix cond_p;
+	char cond_str[PREFIX_STRLEN];
 
 	peer = peer_and_group_lookup_vty(vty, ip_str);
 	if (!peer)
 		return ret;
+
+	/* A bare host address is accepted on the CLI; normalize it to an
+	 * explicit prefix so the stored value and the config output are
+	 * unambiguous.
+	 */
+	if (!str2prefix(condition_route, &cond_p)) {
+		vty_out(vty, "%% Malformed track route %s\n", condition_route);
+		return ret;
+	}
+	prefix2str(&cond_p, cond_str, sizeof(cond_str));
 
 	advertise_map = route_map_lookup_warn_noexist(vty, advertise_str);
 
@@ -8887,19 +8899,19 @@ static int peer_advertise_map_set_trackroute_vty(struct vty *vty,
 		ret = peer_advertise_map_set_trackroute(peer, afi, safi,
 							advertise_str,
 							advertise_map,
-							condition_route);
+							cond_str);
 	else
 		ret = peer_advertise_map_unset_trackroute(peer, afi, safi,
 							  advertise_str,
 							  advertise_map,
-							  condition_route);
+							  cond_str);
 
 	return bgp_vty_return(vty, ret);
 }
 
 DEFPY(neighbor_advertise_map_troute,
       neighbor_advertise_map_troute_cmd,
-      "[no$no] neighbor <A.B.C.D|X:X::X:X|WORD>$neighbor advertise-map WORD$advertise_str track <A.B.C.D/M|X:X::X:X/M>$condition_route",
+      "[no$no] neighbor <A.B.C.D|X:X::X:X|WORD>$neighbor advertise-map WORD$advertise_str track <A.B.C.D/M|X:X::X:X/M|A.B.C.D|X:X::X:X>$condition_route",
       NO_STR
       NEIGHBOR_STR
       NEIGHBOR_ADDR_STR2
@@ -8907,13 +8919,15 @@ DEFPY(neighbor_advertise_map_troute,
       "Name of advertise map\n"
       "Track route presence via NHT\n"
       "IPv4 prefix to track (e.g. 10.0.0.1/32)\n"
-      "IPv6 prefix to track (e.g. 2001:db8::1/128)\n")
+      "IPv6 prefix to track (e.g. 2001:db8::1/128)\n"
+      "IPv4 host address to track (e.g. 10.0.0.1)\n"
+      "IPv6 host address to track (e.g. 2001:db8::1)\n")
 {
 	return peer_advertise_map_set_trackroute_vty(vty, neighbor,
 						     bgp_node_afi(vty),
 						     bgp_node_safi(vty),
 						     advertise_str,
-						     condition_route_str, !no);
+						     condition_route, !no);
 }
 
 /* Set route-map to the peer. */
