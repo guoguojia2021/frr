@@ -2977,6 +2977,12 @@ static void rib_process_dplane_notify(struct zebra_dplane_ctx *ctx)
 		tableid = zebra_vrf_lookup_tableid(vrf_id,
 						   dplane_ctx_get_ns_id(ctx));
 
+	/* Write resolved values back to ctx so that rib_find_rn_from_ctx()
+	 * and downstream functions see the correct VRF/table.
+	 */
+	dplane_ctx_set_vrf(ctx, vrf_id);
+	dplane_ctx_set_table(ctx, tableid);
+
 	vrf = vrf_lookup_by_id(vrf_id);
 
 	/* Locate rn and re(s) from ctx */
