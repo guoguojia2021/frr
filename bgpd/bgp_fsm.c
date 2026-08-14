@@ -3098,13 +3098,8 @@ static void bgp_gr_update_mode_of_all_peers(struct bgp *bgp,
 
 			if (BGP_DEBUG(graceful_restart, GRACEFUL_RESTART))
 				zlog_debug("%pBP: Inherited Global GR mode, GR flags 0x%x peer flags 0x%" PRIx64
-					   "...resetting session",
+					   "...session kept, clear the peer to renegotiate",
 					   peer, peer->peer_gr_new_status_flag, peer->flags);
-
-			peer->last_reset = PEER_DOWN_CAPABILITY_CHANGE;
-
-			if (!peer_notify_config_change(peer->connection))
-				bgp_session_reset_safe(peer, &nnode);
 		} else {
 			group = peer->group;
 			for (ALL_LIST_ELEMENTS(group->peer, node, nnode, member)) {
@@ -3117,14 +3112,9 @@ static void bgp_gr_update_mode_of_all_peers(struct bgp *bgp,
 
 				if (BGP_DEBUG(graceful_restart, GRACEFUL_RESTART))
 					zlog_debug("%pBP: Inherited Global GR mode, GR flags 0x%x peer flags 0x%" PRIx64
-						   "...resetting session",
+						   "...session kept, clear the peer to renegotiate",
 						   member, member->peer_gr_new_status_flag,
 						   member->flags);
-
-				member->last_reset = PEER_DOWN_CAPABILITY_CHANGE;
-
-				if (!peer_notify_config_change(member->connection))
-					bgp_session_reset(member);
 			}
 		}
 	}
@@ -3284,7 +3274,7 @@ unsigned int bgp_peer_gr_action(struct peer *peer, enum peer_mode old_state,
 				enum peer_mode new_state)
 {
 	enum global_mode global_gr_mode;
-	bool session_reset = true;
+	bool mode_changed = true;
 	struct peer_group *group;
 	struct peer *member;
 	struct listnode *node, *nnode;
@@ -3302,41 +3292,34 @@ unsigned int bgp_peer_gr_action(struct peer *peer, enum peer_mode old_state,
 
 		if (gr_mode_matches(new_state, global_gr_mode))
 			/* Peer was inheriting the global state and
-			 * its new state still is the same, so a
-			 * session reset is not needed.
+			 * its new state still is the same, so the
+			 * effective mode did not change.
 			 */
-			session_reset = false;
+			mode_changed = false;
 	} else if ((new_state == PEER_GLOBAL_INHERIT) &&
 		   (old_state != PEER_GLOBAL_INHERIT)) {
 		BGP_PEER_GR_GLOBAL_INHERIT_SET(peer);
 
 		if (gr_mode_matches(old_state, global_gr_mode))
 			/* Peer is inheriting the global state and
-			 * its old state was also the same, so a
-			 * session reset is not needed.
+			 * its old state was also the same, so the
+			 * effective mode did not change.
 			 */
-			session_reset = false;
+			mode_changed = false;
 	}
 
 	/* Ensure we move to the new state and update flags */
 	bgp_peer_move_to_gr_mode(peer, new_state);
 
-	if (session_reset) {
-		if (!CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
-			peer->last_reset = PEER_DOWN_CAPABILITY_CHANGE;
-
-			if (!peer_notify_config_change(peer->connection))
-				bgp_session_reset(peer);
-		} else {
-			group = peer->group;
-			for (ALL_LIST_ELEMENTS(group->peer, node, nnode, member)) {
-				member->last_reset = PEER_DOWN_CAPABILITY_CHANGE;
-				bgp_peer_move_to_gr_mode(member, new_state);
-
-				if (!peer_notify_config_change(member->connection))
-					bgp_session_reset(member);
-			}
-		}
+	/*
+	 * Deliberate divergence from upstream: a GR config change never tears
+	 * the session down, the new capability is negotiated whenever the
+	 * operator clears the peer.
+	 */
+	if (mode_changed && CHECK_FLAG(peer->sflags, PEER_STATUS_GROUP)) {
+		group = peer->group;
+		for (ALL_LIST_ELEMENTS(group->peer, node, nnode, member))
+			bgp_peer_move_to_gr_mode(member, new_state);
 	}
 
 	return BGP_GR_SUCCESS;
