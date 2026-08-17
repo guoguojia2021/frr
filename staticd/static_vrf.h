@@ -16,7 +16,7 @@ extern "C" {
 struct static_vrf {
 	RB_ENTRY(static_vrf) entry;
 
-	char name[VRF_NAMSIZ + 1];
+	char name[VRF_ALIASNAMESIZ + 1];
 	struct vrf *vrf;
 
 	struct route_table *stable[AFI_MAX][SAFI_MAX];

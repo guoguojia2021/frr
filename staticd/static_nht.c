@@ -13,18 +13,27 @@
 #include "srcdest_table.h"
 
 #include "static_vrf.h"
+#include "static_debug.h"
 #include "static_routes.h"
 #include "static_zebra.h"
 #include "static_nht.h"
 
 static void static_nht_update_path(struct static_path *pn, struct prefix *nhp,
-				   uint32_t nh_num, vrf_id_t nh_vrf_id,
-				   uint32_t color)
+					   uint32_t nh_num, vrf_id_t nh_vrf_id,
+					   uint32_t color)
 {
 	struct static_nexthop *nh;
 	bool route_changed = false;
 
+	DEBUGD(&static_dbg_route,
+	       "static-nht: update_path route %pRN nhp %pFX nh_num %u update_vrf %u update_color %u",
+	       pn->rn, nhp, nh_num, nh_vrf_id, color);
+
 	frr_each(static_nexthop_list, &pn->nexthop_list, nh) {
+		char nhbuf[NEXTHOP_STR];
+		bool matched = false;
+		bool old_valid = nh->nh_valid;
+
 		if (nh->nh_vrf_id != nh_vrf_id)
 			continue;
 		if (nh->color != color)
@@ -36,20 +45,43 @@ static void static_nht_update_path(struct static_path *pn, struct prefix *nhp,
 		    && nh->type != STATIC_IPV6_GATEWAY_IFNAME)
 			continue;
 
-		if (nhp->family == AF_INET
-		    && nhp->u.prefix4.s_addr == nh->addr.ipv4.s_addr)
-			nh->nh_valid = !!nh_num;
+		if (nhp->family == AF_INET) {
+			matched = nhp->u.prefix4.s_addr == nh->addr.ipv4.s_addr;
+			if (matched)
+				nh->nh_valid = !!nh_num;
+		}
 
-		if (nhp->family == AF_INET6
-		    && memcmp(&nhp->u.prefix6, &nh->addr.ipv6, IPV6_MAX_BYTELEN)
-			       == 0)
-			nh->nh_valid = !!nh_num;
+		if (nhp->family == AF_INET6) {
+			matched = memcmp(&nhp->u.prefix6, &nh->addr.ipv6,
+					 IPV6_MAX_BYTELEN) == 0;
+			if (matched)
+				nh->nh_valid = !!nh_num;
+		}
+
+		if (!matched)
+			continue;
+
+		static_get_nh_str(nh, nhbuf, sizeof(nhbuf));
+		DEBUGD(&static_dbg_route,
+		       "static-nht: matched route %pRN nh %s old_valid %u new_valid %u old_state %u nh_num %u",
+		       pn->rn, nhbuf, old_valid, nh->nh_valid, nh->state, nh_num);
 
 		if (nh->state == STATIC_START)
 			route_changed = true;
+		else
+			DEBUGD(&static_dbg_route,
+			       "static-nht: matched route %pRN but no reinstall because state %u != STATIC_START",
+			       pn->rn, nh->state);
 	}
-	if (route_changed)
+	if (route_changed) {
+		DEBUGD(&static_dbg_route,
+		       "static-nht: route_changed route %pRN calling static_zebra_route_add",
+		       pn->rn);
 		static_zebra_route_add(pn, true);
+	} else {
+		DEBUGD(&static_dbg_route, "static-nht: no route_changed route %pRN",
+		       pn->rn);
+	}
 }
 
 static void static_nht_update_safi(const struct prefix *sp, const struct prefix *ssrc_p,
@@ -95,6 +127,10 @@ void static_nht_update(const struct prefix *sp, const struct prefix *ssrc_p, str
 {
 	struct static_vrf *svrf;
 
+	DEBUGD(&static_dbg_route,
+	       "static-nht: update entry sp %pFX nhp %pFX nh_num %u afi %u safi %u nh_vrf_id %u color %u",
+	       sp, nhp, nh_num, afi, safi, nh_vrf_id, color);
+
 	RB_FOREACH (svrf, svrf_name_head, &svrfs)
 		static_nht_update_safi(sp, ssrc_p, nhp, nh_num, afi, safi, svrf, nh_vrf_id, color);
 }
@@ -110,8 +146,12 @@ static void static_nht_reset_start_safi(struct prefix *nhp, afi_t afi,
 	struct static_route_info *si;
 
 	stable = static_vrf_static_table(afi, safi, svrf);
-	if (!stable)
+	if (!stable) {
+		DEBUGD(&static_dbg_route,
+		       "static-nht: reset_start no table nhp %pFX afi %u safi %u update_vrf %u svrf %s",
+		       nhp, afi, safi, nh_vrf_id, svrf->name);
 		return;
+	}
 
 	for (rn = route_top(stable); rn; rn = srcdest_route_next(rn)) {
 		si = static_route_info_from_rnode(rn);
@@ -119,26 +159,23 @@ static void static_nht_reset_start_safi(struct prefix *nhp, afi_t afi,
 			continue;
 		frr_each(static_path_list, &si->path_list, pn) {
 			frr_each(static_nexthop_list, &pn->nexthop_list, nh) {
+				char nhbuf[NEXTHOP_STR];
+
 				if (nh->nh_vrf_id != nh_vrf_id)
 					continue;
 
 				if (nhp->family == AF_INET
-				    && nhp->u.prefix4.s_addr
-					       != nh->addr.ipv4.s_addr)
+				    && nhp->u.prefix4.s_addr != nh->addr.ipv4.s_addr)
 					continue;
 
 				if (nhp->family == AF_INET6
-				    && memcmp(&nhp->u.prefix6, &nh->addr.ipv6,
-					      16)
-					       != 0)
+				    && memcmp(&nhp->u.prefix6, &nh->addr.ipv6, 16) != 0)
 					continue;
 
-				/*
-				 * We've been told that a nexthop we
-				 * depend on has changed in some manner,
-				 * so reset the state machine to allow
-				 * us to start over.
-				 */
+				static_get_nh_str(nh, nhbuf, sizeof(nhbuf));
+				DEBUGD(&static_dbg_route,
+				       "static-nht: reset_start match route %pRN nh %s old_state %u -> STATIC_START",
+				       rn, nhbuf, nh->state);
 				nh->state = STATIC_START;
 			}
 		}

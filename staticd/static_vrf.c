@@ -36,6 +36,51 @@ static struct static_vrf *static_vrf_lookup_by_name(const char *name)
 	return RB_FIND(svrf_name_head, &svrfs, &svrf);
 }
 
+static struct static_vrf *static_vrf_lookup_by_vrf(struct vrf *vrf)
+{
+	struct static_vrf *svrf;
+
+	if (vrf->aliasName[0]) {
+		svrf = static_vrf_lookup_by_name(vrf->aliasName);
+		if (svrf)
+			return svrf;
+	}
+
+	return static_vrf_lookup_by_name(vrf->name);
+}
+
+static struct static_vrf *static_vrf_bind_vrf(struct vrf *vrf)
+{
+	struct static_vrf *svrf;
+
+	if (vrf->info)
+		return vrf->info;
+
+	svrf = static_vrf_lookup_by_vrf(vrf);
+	if (svrf) {
+		svrf->vrf = vrf;
+		vrf->info = svrf;
+	}
+
+	return svrf;
+}
+
+static struct vrf *static_vrf_lookup_vrf(const char *name)
+{
+	struct vrf *vrf;
+
+	vrf = vrf_lookup_by_name(name);
+	if (vrf)
+		return vrf;
+
+	RB_FOREACH (vrf, vrf_name_head, &vrfs_by_name) {
+		if (vrf->aliasName[0] && strcmp(vrf->aliasName, name) == 0)
+			return vrf;
+	}
+
+	return NULL;
+}
+
 struct static_vrf *static_vrf_alloc(const char *name)
 {
 	struct route_table *table;
@@ -67,11 +112,9 @@ struct static_vrf *static_vrf_alloc(const char *name)
 
 	RB_INSERT(svrf_name_head, &svrfs, svrf);
 
-	vrf = vrf_lookup_by_name(name);
-	if (vrf) {
-		svrf->vrf = vrf;
-		vrf->info = svrf;
-	}
+	vrf = static_vrf_lookup_vrf(name);
+	if (vrf)
+		static_vrf_bind_vrf(vrf);
 
 	return svrf;
 }
@@ -107,19 +150,14 @@ void static_vrf_free(struct static_vrf *svrf)
 
 static int static_vrf_new(struct vrf *vrf)
 {
-	struct static_vrf *svrf;
-
-	svrf = static_vrf_lookup_by_name(vrf->name);
-	if (svrf) {
-		vrf->info = svrf;
-		svrf->vrf = vrf;
-	}
+	static_vrf_bind_vrf(vrf);
 
 	return 0;
 }
 
 static int static_vrf_enable(struct vrf *vrf)
 {
+	static_vrf_bind_vrf(vrf);
 	static_zebra_vrf_register(vrf);
 	static_fixup_vrf_ids(vrf);
 	return 0;

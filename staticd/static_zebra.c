@@ -187,6 +187,7 @@ static void zebra_connected(struct zclient *zclient)
 	vrf = vrf_lookup_by_id(VRF_DEFAULT);
 	assert(vrf);
 	static_fixup_vrf_ids(vrf);
+	static_install_nexthops_on_startup();
 }
 
 /* API to check whether the configured nexthop address is
@@ -217,9 +218,17 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 	if (matched->family == AF_INET6)
 		afi = AFI_IP6;
 
+	DEBUGD(&static_dbg_route, "static-nht: zebra_update entry matched %pFX vrf %s(%u) route_type %u prefix_family %u safi %u srte_color %u message 0x%x nexthop_num %u",
+		  matched, vrf->name, vrf->vrf_id, nhr->type, nhr->prefix.family,
+		  nhr->safi, nhr->srte_color, nhr->message, nhr->nexthop_num);
+
 	if (nhr->type == ZEBRA_ROUTE_CONNECT) {
-		if (static_nexthop_is_local(vrf->vrf_id, matched,
-					    nhr->prefix.family))
+		bool is_local = static_nexthop_is_local(vrf->vrf_id, matched,
+						      nhr->prefix.family);
+
+		DEBUGD(&static_dbg_route, "static-nht: zebra_update connected local-check matched %pFX vrf_id %u is_local %u",
+			  matched, vrf->vrf_id, is_local);
+		if (is_local)
 			nhr->nexthop_num = 0;
 	}
 
@@ -229,9 +238,16 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 	lookup.safi = nhr->safi;
 	lookup.color = nhr->srte_color;
 
+	DEBUGD(&static_dbg_route, "static-nht: zebra_update lookup nh %pFX nh_vrf_id %u safi %u color %u effective_nh_num %u",
+		  &lookup.nh, lookup.nh_vrf_id, lookup.safi, lookup.color,
+		  nhr->nexthop_num);
+
 	nhtd = static_nht_hash_find(static_nht_hash, &lookup);
 
 	if (nhtd) {
+		DEBUGD(&static_dbg_route, "static-nht: zebra_update lookup hit nh %pFX nhtd_vrf %u nhtd_safi %u nhtd_color %u old_nh_num %u refcount %u registered %u",
+			  &nhtd->nh, nhtd->nh_vrf_id, nhtd->safi, nhtd->color,
+			  nhtd->nh_num, nhtd->refcount, nhtd->registered);
 		nhtd->nh_num = nhr->nexthop_num;
 		if (nhr->srte_color) {
 			if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID))
@@ -240,6 +256,9 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 				nhtd->nh_num = 0;
 		}
 
+		DEBUGD(&static_dbg_route, "static-nht: zebra_update applying nh %pFX final_nh_num %u afi %u safi %u nh_vrf_id %u color %u",
+			  matched, nhtd->nh_num, afi, nhr->safi, nhtd->nh_vrf_id,
+			  nhr->srte_color);
 		static_nht_reset_start(matched, afi, nhr->safi, nhtd->nh_vrf_id);
 		static_nht_update(NULL, NULL, matched, nhtd->nh_num, afi, nhr->safi,
 				  nhtd->nh_vrf_id, nhr->srte_color);
@@ -250,8 +269,11 @@ static void static_zebra_nexthop_update(struct vrf *vrf, struct prefix *matched,
 					  AFI_IP, nhr->safi, nhtd->nh_vrf_id,
 					  nhr->srte_color);
 		}
-	} else
-		zlog_err("No nhtd?");
+	} else {
+		DEBUGD(&static_dbg_route,
+		       "static-nht: zebra_update lookup miss nh %pFX nh_vrf_id %u safi %u color %u",
+		       &lookup.nh, lookup.nh_vrf_id, lookup.safi, lookup.color);
+	}
 }
 
 static void static_zebra_capabilities(struct zclient_capabilities *cap)
@@ -348,15 +370,27 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 	lookup.safi = si->safi;
 	lookup.color = nh->color;
 
+	DEBUGD(&static_dbg_route, "static-nht: register entry reg %u route %pRN route_vrf %s route_vrf_id %u nh %pFX nh_vrfname %s nh_vrf_id %u safi %u color %u state %u valid %u registered %u",
+		  reg, rn, si->svrf->name,
+		  si->svrf->vrf ? si->svrf->vrf->vrf_id : VRF_UNKNOWN,
+		  &lookup.nh, nh->nh_vrfname, nh->nh_vrf_id, si->safi,
+		  nh->color, nh->state, nh->nh_valid, nh->nh_registered);
+
 	if (nh->nh_registered) {
 		/* nh->nh_registered means we own a reference on the nhtd */
 		nhtd = static_nht_hash_find(static_nht_hash, &lookup);
 
+		DEBUGD(&static_dbg_route, "static-nht: register already-registered lookup %s nh %pFX nh_vrf_id %u safi %u color %u",
+			  nhtd ? "hit" : "miss", &lookup.nh, lookup.nh_vrf_id,
+			  lookup.safi, lookup.color);
 		assertf(nhtd, "BUG: NH %pFX registered but not in hashtable",
 			&lookup.nh);
 	} else if (reg) {
 		nhtd = static_nht_hash_getref(&lookup);
 
+		DEBUGD(&static_dbg_route, "static-nht: register getref nh %pFX nhtd_vrf %u nhtd_safi %u nhtd_color %u nh_num %u refcount %u zebra_registered %u",
+			  &nhtd->nh, nhtd->nh_vrf_id, nhtd->safi, nhtd->color,
+			  nhtd->nh_num, nhtd->refcount, nhtd->registered);
 		if (nhtd->refcount > 1)
 			DEBUGD(&static_dbg_route,
 			       "Reusing registered nexthop(%pFX) for %pRN %d",
@@ -375,6 +409,9 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 			/* refresh with existing data */
 			afi_t afi = prefix_afi(p);
 
+			DEBUGD(&static_dbg_route, "static-nht: register immediate-refresh route %pRN nh %pFX nhtd_nh_num %u afi %u safi %u nh_vrf_id %u color %u old_state %u",
+				  rn, &nhtd->nh, nhtd->nh_num, afi, si->safi,
+				  nh->nh_vrf_id, nh->color, nh->state);
 			if (nh->state == STATIC_NOT_INSTALLED ||
 			    nh->state == STATIC_SENT_TO_ZEBRA)
 				nh->state = STATIC_START;
@@ -383,9 +420,13 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 			return;
 		}
 
-		if (nhtd->registered)
+		if (nhtd->registered) {
+			DEBUGD(&static_dbg_route, "static-nht: register already sent to zebra nh %pFX nh_vrf_id %u safi %u color %u waiting for update",
+				  &nhtd->nh, nhtd->nh_vrf_id, nhtd->safi,
+				  nhtd->color);
 			/* have no data, but did send register */
 			return;
+		}
 
 		cmd = ZEBRA_NEXTHOP_REGISTER;
 		DEBUGD(&static_dbg_route, "Registering nexthop(%pFX) for %pRN",
@@ -412,6 +453,8 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 
 		color_para.srte_color = nh->color;
 		color_para.srte_color_flag = 0;
+		DEBUGD(&static_dbg_route, "static-nht: send_rnh_color cmd %u nh %pFX nh_vrf_id %u color %u route %pRN",
+			  cmd, &lookup.nh, nh->nh_vrf_id, nh->color, rn);
 		if (zclient_send_rnh_color(zclient, cmd, &lookup.nh, false,
 					   false, nh->nh_vrf_id,
 					   NEXTHOP_REGISTER_TYPE_COLOR,
@@ -421,6 +464,8 @@ void static_zebra_nht_register(struct static_nexthop *nh, bool reg)
 		else if (reg)
 			nhtd->registered = true;
 	} else {
+		DEBUGD(&static_dbg_route, "static-nht: send_rnh cmd %u nh %pFX nh_vrf_id %u safi %u route %pRN",
+			  cmd, &lookup.nh, nh->nh_vrf_id, si->safi, rn);
 		if (zclient_send_rnh(zclient, cmd, &lookup.nh, si->safi, false,
 				     false, nh->nh_vrf_id) ==
 		    ZCLIENT_SEND_FAILURE)
