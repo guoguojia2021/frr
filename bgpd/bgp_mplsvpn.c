@@ -2558,6 +2558,7 @@ static void vpn_leak_to_vrf_update_onevrf(struct bgp *to_bgp,	/* to */
 	struct aspath *new_aspath;
 	int32_t aspath_loop_count = 0;
 	struct peer *peer = path_vpn->peer;
+	bool same_as_local_leak;
 
 	int debug = BGP_DEBUG(vpn, VPN_LEAK_TO_VRF);
 
@@ -2615,7 +2616,30 @@ static void vpn_leak_to_vrf_update_onevrf(struct bgp *to_bgp,	/* to */
 		 */
 		aspath_loop_count = from->allowas_in[afi][SAFI_UNICAST];
 
-	if (aspath_loop_check(path_vpn->attr->aspath, to_bgp->as) > aspath_loop_count) {
+	/*
+	 * Leaking between local instances that share our own ASN is not a
+	 * routing loop, so it must not be subject to the as-path loop check.
+	 * The source instance lives on this very router, and the imported copy
+	 * can never be re-injected into the VPN table because its parent sits
+	 * in the SAFI_MPLS_VPN table (see is_route_injectable_into_vpn()), so
+	 * loop freedom is already structurally guaranteed here.
+	 *
+	 * This is the counterpart of the source-ASN prepend done further down:
+	 * that prepend only happens when the ASNs differ, so when the ASNs are
+	 * shared the as-path legitimately still carries our own ASN and the
+	 * check below would otherwise drop every leaked prefix.
+	 *
+	 * Deriving this from the path's own bgp_orig rather than from the
+	 * 'from' peer keeps the behaviour identical on both the incremental
+	 * leak path and the full-table refresh path, the latter passing the VPN
+	 * path's peer (peer_self), whose allowas-in is always zero.
+	 */
+	same_as_local_leak = path_vpn->extra && path_vpn->extra->vrfleak &&
+			     path_vpn->extra->vrfleak->bgp_orig &&
+			     path_vpn->extra->vrfleak->bgp_orig->as == to_bgp->as;
+
+	if (!same_as_local_leak &&
+	    aspath_loop_check(path_vpn->attr->aspath, to_bgp->as) > aspath_loop_count) {
 		for (bpi = bgp_dest_get_bgp_path_info(bn); bpi;
 		     bpi = bpi->next) {
 			if (bpi->extra && bpi->extra->vrfleak &&
@@ -2936,24 +2960,62 @@ void vpn_leak_to_vrf_update_ex(struct bgp *from_bgp,
 	memset(bm->bitmap_leakvrf, 0,
 	       ROUND_UP(BGP_VRF_RANGE, BITMAP_ULONG_BITS) / 8);
 
+	/* TEMP DEBUG: dump the RT list carried by the VPN route so we can
+	 * correlate it against the import-rt table below. Gated by
+	 * `debug bgp vpn leak-to-vrf`.
+	 */
+	if (debug) {
+		char *ecom_str = ecommunity_ecom2str(
+			ecom_route_target, ECOMMUNITY_FORMAT_ROUTE_MAP, 0);
+
+		zlog_debug("%s: %pFX carries RT list {%s}, matching import-rt table",
+			   __func__, p, ecom_str ? ecom_str : "(none)");
+		XFREE(MTYPE_ECOMMUNITY_STR, ecom_str);
+	}
+
 	for (i = 0; i < ecom_route_target->size; ++i) {
 		memcpy(&eval, (ecom_route_target->val + (i * ECOMMUNITY_SIZE)),
 		       ECOMMUNITY_SIZE);
 		irt = bgp_lookup_import_rt(&eval);
-		if (!irt)
+		if (!irt) {
+			/* TEMP DEBUG: this RT is not registered by any importing
+			 * VRF. If the target VRF's import RT is stale/mismatched
+			 * (e.g. derived from an old router-id), we land here and
+			 * the route is silently not leaked.
+			 */
+			if (debug)
+				zlog_debug("%s: %pFX RT[%u] has NO importing VRF in import-rt table (stale/mismatched import RT?)",
+					   __func__, p, i);
 			continue;
+		}
+		if (debug)
+			zlog_debug("%s: %pFX RT[%u] matched import-rt entry, %d candidate VRF(s)",
+				   __func__, p, i, listcount(irt->vrfs));
 
 		for (ALL_LIST_ELEMENTS(irt->vrfs, node, nnode, bgp)) {
-			if (bgp->vrf_id >= BGP_VRF_RANGE)
+			if (bgp->vrf_id >= BGP_VRF_RANGE) {
+				if (debug)
+					zlog_debug("%s: %pFX skip candidate %s: vrf_id %u out of range",
+						   __func__, p,
+						   bgp->name_pretty, bgp->vrf_id);
 				continue;
+			}
 			if (bitmap_is_set(bm->bitmap_leakvrf, bgp->vrf_id))
 				continue;
 			bitmap_set1(bm->bitmap_leakvrf, bgp->vrf_id);
 
 			if (path_vpn->extra && path_vpn->extra->vrfleak &&
-			    path_vpn->extra->vrfleak->bgp_orig == bgp)
+			    path_vpn->extra->vrfleak->bgp_orig == bgp) {
+				if (debug)
+					zlog_debug("%s: %pFX skip candidate %s: is origin VRF (loop prevention)",
+						   __func__, p,
+						   bgp->name_pretty);
 				continue;
+			}
 
+			if (debug)
+				zlog_debug("%s: %pFX dispatching import to VRF %s",
+					   __func__, p, bgp->name_pretty);
 			vpn_leak_to_vrf_update_onevrf(bgp, from_bgp, path_vpn,
 						      prd, peer);
 		}
