@@ -89,6 +89,7 @@ struct bgp_nexthop_cache {
 #define BGP_CONDITION_TRACK_ROUTE     (1 << 9)
 #define BGP_NEXTHOP_SRV6TE_VALID     (1 << 10)
 #define BGP_NEXTHOP_SRV6_BACKUPTE_VALID (1 << 11)
+#define BGP_NEXTHOP_RESOLVE_VIA_DEFAULT (1 << 12)
 
 	uint32_t srte_color;
 	uint8_t srte_color_flag;

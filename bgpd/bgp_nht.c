@@ -51,6 +51,18 @@ int bgp_isvalid_nexthop(struct bgp_nexthop_cache *bnc)
 		    && bnc->nexthop_num > 0));
 }
 
+int bgp_isvalid_nexthop_for_path(struct bgp_nexthop_cache *bnc)
+{
+	if (!bgp_isvalid_nexthop(bnc))
+		return 0;
+
+	if (is_default_prefix(&bnc->resolved_prefix) &&
+	    !CHECK_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT))
+		return 0;
+
+	return 1;
+}
+
 static int bgp_isvalid_nexthop_for_ebgp(struct bgp_nexthop_cache *bnc,
 					struct bgp_path_info *path)
 {
@@ -132,13 +144,17 @@ static bool bgp_isvalid_nexthop_for_l3vpn(struct bgp_nexthop_cache *bnc,
 	if (bgp_zebra_num_connects() == 0)
 		return 1;
 
+	if (bnc && is_default_prefix(&bnc->resolved_prefix) &&
+	    !CHECK_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT))
+		return false;
+
 	if (path->attr->srv6_l3vpn || path->attr->srv6_vpn) {
 		/* In the case of SRv6-VPN, we need to track the reachability to the
 		 * SID (in other words, IPv6 address). We check that the SID is
 		 * available in the BGP update; then if it is available, we check
 		 * for the nexthop reachability.
 		 */
-		if (bnc && (bnc->nexthop_num > 0 && bgp_isvalid_nexthop(bnc)))
+		if (bnc && (bnc->nexthop_num > 0 && bgp_isvalid_nexthop_for_path(bnc)))
 			return 1;
 		return 0;
 	}
@@ -149,6 +165,25 @@ static bool bgp_isvalid_nexthop_for_l3vpn(struct bgp_nexthop_cache *bnc,
 	 * - Otherwise check for mpls-gre acceptance
 	 */
 	return bgp_isvalid_nexthop_for_mpls(bnc, path);
+}
+
+
+static void bgp_bnc_clear_peer_nht(struct bgp_nexthop_cache *bnc)
+{
+	if (!bnc)
+		return;
+
+	bnc->nht_info = NULL;
+	if (LIST_EMPTY(&(bnc->paths)))
+		return;
+
+	if (!CHECK_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED) ||
+	    CHECK_FLAG(bnc->flags, BGP_STATIC_ROUTE_EXACT_MATCH) ||
+	    CHECK_FLAG(bnc->flags, BGP_NEXTHOP_CONNECTED))
+		return;
+
+	UNSET_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED);
+	register_zebra_rnh(bnc);
 }
 
 static void bgp_unlink_nexthop_check(struct bgp_nexthop_cache *bnc)
@@ -288,7 +323,7 @@ void bgp_unlink_nexthop_by_peer(struct peer *peer)
 		return;
 
 	/* cleanup the peer reference */
-	bnc->nht_info = NULL;
+	bgp_bnc_clear_peer_nht(bnc);
 
 	bgp_unlink_nexthop_check(bnc);
 }
@@ -507,8 +542,14 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 		 * When we come back around we'll fix up this
 		 * data properly in replace_nexthop_by_peer
 		 */
-		if (CHECK_FLAG(peer->flags, PEER_FLAG_CONFIG_NODE))
+		if (CHECK_FLAG(peer->flags, PEER_FLAG_CONFIG_NODE)) {
 			bnc->nht_info = (void *)peer; /* NHT peer reference */
+			if (!CHECK_FLAG(bnc->flags, BGP_NEXTHOP_CONNECTED) &&
+			    CHECK_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED)) {
+				UNSET_FLAG(bnc->flags, BGP_NEXTHOP_REGISTERED);
+				register_zebra_rnh(bnc);
+			}
+		}
 	}
 
 	/*
@@ -521,7 +562,7 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 	else if (safi == SAFI_UNICAST && pi &&
 		 pi->sub_type == BGP_ROUTE_IMPORTED &&
 		 CHECK_FLAG(bnc->flags, BGP_NEXTHOP_ULTIMATE))
-		return bgp_isvalid_nexthop(bnc);
+		return bgp_isvalid_nexthop_for_path(bnc);
 	else if (safi == SAFI_UNICAST && pi &&
 		 pi->sub_type == BGP_ROUTE_IMPORTED &&
 		 BGP_PATH_INFO_NUM_LABELS(pi) && !bnc->is_evpn_gwip_nexthop) {
@@ -538,8 +579,8 @@ int bgp_find_or_add_nexthop(struct bgp *bgp_route, struct bgp *bgp_nexthop,
 		/* mpls-vpn routes with BGP_ROUTE_IMPORTED subtype */
 		if (!CHECK_FLAG(bgp_nexthop->flags,
 				BGP_FLAG_BESTPATH_NH_RESOLVED_TUNNEL))
-			return bgp_isvalid_nexthop(bnc);
-		return bgp_isvalid_nexthop(bnc) ||
+			return bgp_isvalid_nexthop_for_path(bnc);
+		return bgp_isvalid_nexthop_for_path(bnc) ||
 		       CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID);
 	}
 }
@@ -590,7 +631,7 @@ void bgp_delete_connected_nexthop(afi_t afi, struct peer *peer)
 		return;
 	}
 
-	bnc->nht_info = NULL;
+	bgp_bnc_clear_peer_nht(bnc);
 
 	if (LIST_EMPTY(&(bnc->paths))) {
 		if (BGP_DEBUG(nht, NHT))
@@ -663,6 +704,20 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 	}
 
 	bgp_bnc_mark_nht_important(bnc, nhr);
+
+	{
+		bool resolve_via_default = CHECK_FLAG(
+			nhr->message, ZAPI_MESSAGE_NHT_RESOLVE_VIA_DEFAULT);
+
+		if (resolve_via_default !=
+		    !!CHECK_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT))
+			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
+
+		if (resolve_via_default)
+			SET_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT);
+		else
+			UNSET_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT);
+	}
 
 	if (nhr->metric != bnc->metric)
 		SET_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED);
@@ -1328,6 +1383,9 @@ static void sendmsg_zebra_rnh(struct bgp_nexthop_cache *bnc, int command)
 			exact_match = true;
 		if (CHECK_FLAG(bnc->flags, BGP_STATIC_ROUTE_EXACT_MATCH))
 			resolve_via_default = true;
+		if (bnc->nht_info &&
+		    !CHECK_FLAG(bnc->flags, BGP_NEXTHOP_CONNECTED))
+			resolve_via_default = true;
 	}
 
 	if (BGP_DEBUG(zebra, ZEBRA))
@@ -1558,7 +1616,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 				 * tunnel" has something to override.
 				 */
 				bnc_is_valid_nexthop =
-					bgp_isvalid_nexthop(bnc) ? true : false;
+					bgp_isvalid_nexthop_for_path(bnc) ? true : false;
 			else
 				/* avoid not redistributing mpls vpn routes */
 				bnc_is_valid_nexthop = true;
@@ -1573,7 +1631,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 						__func__, dest, bgp_path->name);
 			} else
 				bnc_is_valid_nexthop =
-					bgp_isvalid_nexthop(bnc) ? true : false;
+					bgp_isvalid_nexthop_for_path(bnc) ? true : false;
 		}
 
 		if (CHECK_FLAG(bnc->bgp->flags,
@@ -1612,7 +1670,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		/* Copy the metric to the path. Will be used for bestpath
 		 * computation */
 		bpi_ultimate = bgp_get_imported_bpi_ultimate(path);
-		if (bgp_isvalid_nexthop(bnc) && bnc->metric)
+		if (bgp_isvalid_nexthop_for_path(bnc) && bnc->metric)
 			(bgp_path_info_extra_get(bpi_ultimate))->igpmetric =
 				bnc->metric;
 		else if (bpi_ultimate->extra)

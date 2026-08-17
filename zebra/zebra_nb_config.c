@@ -3555,7 +3555,7 @@ int lib_vrf_zebra_resolve_via_default_modify(struct nb_cb_modify_args *args)
 
 	zvrf->zebra_rnh_ip_default_route = resolve_via_default;
 
-	zebra_evaluate_rnh(zvrf, AFI_IP, 0, NULL, SAFI_UNICAST);
+	zebra_evaluate_rnh(zvrf, AFI_IP, 1, NULL, SAFI_UNICAST);
 
 	return NB_OK;
 }
@@ -3579,7 +3579,7 @@ int lib_vrf_zebra_resolve_via_default_destroy(struct nb_cb_destroy_args *args)
 
 	zvrf->zebra_rnh_ip_default_route = resolve_via_default;
 
-	zebra_evaluate_rnh(zvrf, AFI_IP, 0, NULL, SAFI_UNICAST);
+	zebra_evaluate_rnh(zvrf, AFI_IP, 1, NULL, SAFI_UNICAST);
 
 	return NB_OK;
 }
@@ -3606,7 +3606,7 @@ int lib_vrf_zebra_ipv6_resolve_via_default_modify(struct nb_cb_modify_args *args
 
 	zvrf->zebra_rnh_ipv6_default_route = resolve_via_default;
 
-	zebra_evaluate_rnh(zvrf, AFI_IP6, 0, NULL, SAFI_UNICAST);
+	zebra_evaluate_rnh(zvrf, AFI_IP6, 1, NULL, SAFI_UNICAST);
 
 	return NB_OK;
 }
@@ -3630,7 +3630,7 @@ int lib_vrf_zebra_ipv6_resolve_via_default_destroy(struct nb_cb_destroy_args *ar
 
 	zvrf->zebra_rnh_ipv6_default_route = resolve_via_default;
 
-	zebra_evaluate_rnh(zvrf, AFI_IP6, 0, NULL, SAFI_UNICAST);
+	zebra_evaluate_rnh(zvrf, AFI_IP6, 1, NULL, SAFI_UNICAST);
 
 	return NB_OK;
 }

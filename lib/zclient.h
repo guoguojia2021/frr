@@ -447,6 +447,7 @@ extern int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS);
 #define ZAPI_MESSAGE_OPAQUE 0x0400
 #define ZAPI_MESSAGE_SRTE_PRIMARY_VALID 0x1000
 #define ZAPI_MESSAGE_SRTE_BACKUP_VALID  0x2000
+#define ZAPI_MESSAGE_NHT_RESOLVE_VIA_DEFAULT 0x4000
 
 #define ZSERV_VERSION 6
 /* Zserv protocol message header */

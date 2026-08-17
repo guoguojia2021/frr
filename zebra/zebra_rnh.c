@@ -1469,6 +1469,13 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID);
 	if (rnh->backup_srp_status == ZEBRA_SR_POLICY_UP)
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE_BACKUP_VALID);
+	{
+		struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(vrf_id);
+
+		if (zvrf && rnh_resolve_via_default(zvrf, rn->p.family))
+			SET_FLAG(message,
+				 ZAPI_MESSAGE_NHT_RESOLVE_VIA_DEFAULT);
+	}
 	stream_putl(s, message);
 
 	/*
