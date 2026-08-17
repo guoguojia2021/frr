@@ -148,11 +148,20 @@ static bool bgp_isvalid_nexthop_for_l3vpn(struct bgp_nexthop_cache *bnc,
 	    !CHECK_FLAG(bnc->flags, BGP_NEXTHOP_RESOLVE_VIA_DEFAULT))
 		return false;
 
-	if (path->attr->srv6_l3vpn || path->attr->srv6_vpn) {
+	if (path->attr->srv6_l3vpn || path->attr->srv6_vpn ||
+	    (bnc && (CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID) ||
+		     CHECK_FLAG(bnc->flags,
+				BGP_NEXTHOP_SRV6_BACKUPTE_VALID)))) {
 		/* In the case of SRv6-VPN, we need to track the reachability to the
 		 * SID (in other words, IPv6 address). We check that the SID is
 		 * available in the BGP update; then if it is available, we check
 		 * for the nexthop reachability.
+		 *
+		 * A nexthop flagged SRV6TE_VALID/SRV6_BACKUPTE_VALID resolved
+		 * via an SRv6 TE policy; it can never satisfy the MPLS/labeled
+		 * check below, so it must be judged with plain reachability
+		 * here as well, otherwise imported routes steered by color
+		 * stay invalid forever on re-evaluation.
 		 */
 		if (bnc && (bnc->nexthop_num > 0 && bgp_isvalid_nexthop_for_path(bnc)))
 			return 1;
