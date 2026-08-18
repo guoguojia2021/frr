@@ -1075,19 +1075,34 @@ struct bfd_session *bfd_session_new(enum bfd_mode_type mode)
 static void _bfd_session_update(struct bfd_session *bs,
 				struct bfd_peer_cfg *bpc)
 {
+	/*
+	 * Timer changes must start a POLL sequence: the hardware offload
+	 * parameters are only pushed from the POLL/FINAL handling in
+	 * bfd_recv_cb(), so skipping this leaves APPL_DB and the ASIC on the
+	 * previous intervals while bfdd already uses the new ones.
+	 */
 	if (bpc->bpc_has_txinterval) {
-		bs->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
-		bs->peer_profile.min_tx = bs->timers.desired_min_tx;
+		if (bs->timers.desired_min_tx != bpc->bpc_txinterval * 1000) {
+			bs->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
+			bs->peer_profile.min_tx = bs->timers.desired_min_tx;
+			bfd_set_polling(bs);
+		}
 	}
 
 	if (bpc->bpc_has_recvinterval) {
-		bs->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
-		bs->peer_profile.min_rx = bs->timers.required_min_rx;
+		if (bs->timers.required_min_rx != bpc->bpc_recvinterval * 1000) {
+			bs->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
+			bs->peer_profile.min_rx = bs->timers.required_min_rx;
+			bfd_set_polling(bs);
+		}
 	}
 
 	if (bpc->bpc_has_detectmultiplier) {
-		bs->detect_mult = bpc->bpc_detectmultiplier;
-		bs->peer_profile.detection_multiplier = bs->detect_mult;
+		if (bs->detect_mult != bpc->bpc_detectmultiplier) {
+			bs->detect_mult = bpc->bpc_detectmultiplier;
+			bs->peer_profile.detection_multiplier = bs->detect_mult;
+			bfd_set_polling(bs);
+		}
 	}
 
 	if (bpc->bpc_has_echorecvinterval) {
