@@ -1637,6 +1637,27 @@ static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 
 	/* Check if Vertex has been modified */
 	if (vertex->status != SYNC) {
+		/* Back-patch single edges whose destination should be this vertex */
+		struct ls_edge *e;
+
+		frr_each (edges, &ted->edges, e) {
+			if (e->destination != NULL)
+				continue;
+
+			struct ls_vertex *dst_vertex;
+
+			dst_vertex = ls_find_vertex_by_id(ted,
+							  e->attributes->edge_dst);
+			if (dst_vertex) {
+				listnode_add_sort_nodup(dst_vertex->incoming_edges,
+							e);
+				e->destination = dst_vertex;
+
+				if (IS_EXPORT_TE(mta))
+					isis_te_export(LS_MSG_TYPE_ATTRIBUTES, e);
+			}
+		}
+
 		/* Vertex is out of sync: export it if requested */
 		if (IS_EXPORT_TE(mta))
 			isis_te_export(LS_MSG_TYPE_NODE, vertex);
