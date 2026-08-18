@@ -402,7 +402,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	struct seg6local_context ctx = {};
 	struct interface *ifp = NULL;
 	struct zebra_vrf *zvrf;
-	struct vrf *vrf;
+	struct vrf *vrf = NULL;
 	int ret;
 
 	zvrf = zebra_vrf_lookup_by_id(VRF_DEFAULT);
@@ -415,7 +415,6 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 
 	switch (osid->ctx.behavior) {
 	case ZEBRA_SEG6_LOCAL_ACTION_END:
-		ifp = if_lookup_by_name(DEFAULT_SRV6_IFNAME, VRF_DEFAULT);
 		break;
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
@@ -435,6 +434,8 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		osid->ctx.vrf_id = vrf->vrf_id;
 		ctx.table = vrf_zvrf->table_id;
 		ifp = if_get_vrf_loopback(vrf->vrf_id);
+		if (!ifp)
+			return -1;
 		break;
 	}
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X:
@@ -463,16 +464,22 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		return -1;
 	}
 
-	if (!ifp)
-		return -1;
-
 	ctx.block_len = osid->locator->block_bits_length;
 	ctx.node_len = osid->locator->node_bits_length;
-	ctx.function_len = osid->locator->function_bits_length;
-	ctx.argument_len = osid->locator->argument_bits_length;
+	ctx.function_len = osid->prefixlen - ctx.block_len - ctx.node_len;
+	ctx.argument_len = IPV6_MAX_BITLEN - osid->prefixlen;
+	if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
+		strlcpy(ctx.vrfName, VRF_DEFAULT_NAME, sizeof(ctx.vrfName));
+	else
+		strlcpy(ctx.vrfName, vrf->name, sizeof(ctx.vrfName));
 
-	nexthop.type = NEXTHOP_TYPE_IFINDEX;
-	nexthop.ifindex = ifp->ifindex;
+	if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END) {
+		nexthop.type = NEXTHOP_TYPE_IFINDEX;
+		nexthop.ifindex = 0;
+	} else {
+		nexthop.type = NEXTHOP_TYPE_IFINDEX;
+		nexthop.ifindex = ifp->ifindex;
+	}
 	nexthop_add_srv6_seg6local(&nexthop, osid->ctx.behavior, &ctx);
 	nexthop_group_add_sorted(&ng, &nexthop);
 
@@ -739,6 +746,59 @@ void zebra_srv6_opcode_sync_client(struct zserv *client,
 		opcode_sid_to_zapi(osid, &z);
 		zsend_zebra_srv6_locator_sid(client,
 					     ZEBRA_SRV6_LOCATOR_SID_ADD, &z);
+	}
+}
+
+int zebra_srv6_opcode_locator_end_add(struct srv6_locator *locator)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !locator ||
+	    !CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID) ||
+	    IN6_IS_ADDR_UNSPECIFIED(&locator->prefix.prefix) ||
+	    locator->block_bits_length + locator->node_bits_length == 0)
+		return 0;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		if (osid->locator == locator && osid->automatic &&
+		    osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
+			return osid->installed ? 0 : opcode_sid_install(osid);
+	}
+
+	osid = XCALLOC(MTYPE_ZSRV6_OPCODE, sizeof(*osid));
+	osid->locator = locator;
+	osid->ctx.behavior = ZEBRA_SEG6_LOCAL_ACTION_END;
+	osid->ctx.vrf_id = VRF_DEFAULT;
+	osid->value = locator->prefix.prefix;
+	osid->prefixlen = locator->block_bits_length + locator->node_bits_length;
+	osid->automatic = true;
+	listnode_add(g_opcode_sids, osid);
+
+	if (opcode_sid_install(osid) < 0) {
+		listnode_delete(g_opcode_sids, osid);
+		opcode_sid_free(osid);
+		return -1;
+	}
+
+	return 0;
+}
+
+void zebra_srv6_opcode_locator_end_del(struct srv6_locator *locator)
+{
+	struct listnode *node, *nnode;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !locator)
+		return;
+
+	for (ALL_LIST_ELEMENTS(g_opcode_sids, node, nnode, osid)) {
+		if (osid->locator != locator || !osid->automatic)
+			continue;
+
+		opcode_sid_uninstall(osid);
+		listnode_delete(g_opcode_sids, osid);
+		opcode_sid_free(osid);
 	}
 }
 
@@ -1192,7 +1252,7 @@ void zebra_srv6_opcode_config_write(struct vty *vty,
 		return;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
-		if (osid->locator != locator)
+		if (osid->locator != locator || osid->automatic)
 			continue;
 
 		opcode_str_format(osid, op_str, sizeof(op_str));

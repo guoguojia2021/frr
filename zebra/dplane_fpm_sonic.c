@@ -1391,6 +1391,9 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					FPM_SRV6_LOCALSID_ACTION,
 					action))
 			return -1;
+		if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_VRFNAME,
+					 VRF_DEFAULT_NAME, strlen(VRF_DEFAULT_NAME) + 1))
+			return -1;
 		break;
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X: {
 		const struct nexthop *member;

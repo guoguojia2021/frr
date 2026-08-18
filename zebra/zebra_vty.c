@@ -400,7 +400,11 @@ static void show_nexthop_detail_helper(struct vty *vty,
 		break;
 
 	case NEXTHOP_TYPE_IFINDEX:
-		if (CHECK_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT))
+		if (nexthop->nh_srv6 &&
+		    CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE))
+			vty_out(vty, " directly connected, %s",
+				nexthop->nh_srv6->seg6local_ctx.vrfName);
+		else if (CHECK_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT))
 			vty_out(vty, " directly connected, %s", VRF_DEFAULT_NAME);
 		else
 			vty_out(vty, " directly connected, %s",

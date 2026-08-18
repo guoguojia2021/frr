@@ -46,6 +46,7 @@ struct zebra_srv6_opcode_sid {
 	uint16_t prefixlen;		/* block + node + function bits */
 	struct zebra_srv6_sid *sm_sid;	/* handle returned by SID Manager */
 	bool installed;			/* true after rib_add succeeded */
+	bool automatic;			/* generated from locator state, not CLI */
 	bool service_sid_marking;	/* end-dt* option (tracking only) */
 	char endx_ifname[IFNAMSIZ];	/* end-x outgoing iface */
 	struct ipaddr endx_nexthop;	/* end-x nexthop address */
@@ -102,6 +103,10 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
  * "no locator WORD" path before the locator is freed).
  */
 void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator);
+
+/* Maintain the compressed locator's implicit uN/End USP route. */
+int zebra_srv6_opcode_locator_end_add(struct srv6_locator *locator);
+void zebra_srv6_opcode_locator_end_del(struct srv6_locator *locator);
 
 /*
  * alibgp: publish a locator's static opcode SIDs to zclients, so they can

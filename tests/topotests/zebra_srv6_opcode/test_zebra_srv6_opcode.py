@@ -39,6 +39,7 @@ Verifies:
   - C16:   RIB route installed for opcode end-dt46 SID
   - C17:   RIB route removed after opcode deletion
   - C18:   Per-VRF DT action conflict (dt4/dt6/dt46 mutual exclusion)
+  - C19:   Compressed locator installs default /48 End USP route
 """
 
 import os
@@ -317,6 +318,10 @@ def test_c15_rib_route_end():
     _, result = topotest.run_and_expect(_check, None, count=10, wait=1)
     assert result is None, result
 
+    route = router.vtysh_cmd("show ipv6 route fc00:0:1:1::/64")
+    assert "unreachable (blackhole)" not in route, route
+    assert "directly connected, Default" in route, route
+
 
 def test_c16_rib_route_end_dt46():
     """C16: verify RIB seg6local route installed for opcode end-dt46."""
@@ -427,3 +432,42 @@ def test_c18_vrf_dt_action_conflict():
     assert "opcode 0:0:0:b::" not in cfg
     assert "opcode 0:0:0:c::" not in cfg
     assert "opcode 0:0:0:d::" not in cfg
+
+
+def test_c19_compressed_locator_default_end_route():
+    """C19: compress-16 locator installs its /48 End USP route."""
+    router = _get_router()
+    logger.info("C19: compressed locator default End USP route")
+
+    output = router.vtysh_cmd(
+        "configure terminal\n"
+        "segment-routing\n"
+        "srv6\n"
+        "locators\n"
+        "locator loc_usid prefix fd00:202:202::/48 compress-16 next "
+        "block-len 32 node-len 16 func-bits 16\n"
+        "end"
+    )
+    assert "%" not in output, "Unexpected error: {}".format(output)
+
+    def _check():
+        output = json.loads(
+            router.vtysh_cmd("show ipv6 route fd00:202:202::/48 json")
+        )
+        if not output:
+            return "route not found"
+        for _prefix, routes in output.items():
+            for route in routes:
+                if route.get("protocol") != "static":
+                    continue
+                for nh in route.get("nexthops", []):
+                    if nh.get("seg6local", {}).get("action", "") == "End":
+                        return None
+        return "seg6local End nexthop not found in: {}".format(output)
+
+    _, result = topotest.run_and_expect(_check, None, count=10, wait=1)
+    assert result is None, result
+
+    route = router.vtysh_cmd("show ipv6 route fd00:202:202::/48")
+    assert "unreachable (blackhole)" not in route, route
+    assert "directly connected, Default" in route, route

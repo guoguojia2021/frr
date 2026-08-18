@@ -801,6 +801,8 @@ DEFPY_NOSH (srv6_compress_locator,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	zebra_srv6_opcode_locator_end_del(locator);
+
 	locator->block_bits_length = 32;
 	locator->node_bits_length = 16;
 	locator->function_bits_length = 16;
@@ -814,6 +816,10 @@ DEFPY_NOSH (srv6_compress_locator,
 	}
 
 	zebra_srv6_locator_format_set(locator, locator->sid_format);
+	if (zebra_srv6_opcode_locator_end_add(locator) < 0) {
+		vty_out(vty, "%% Failed to install compressed locator End route\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
 
 	VTY_PUSH_CONTEXT(SRV6_LOC_NODE, locator);
 	vty->node = SRV6_LOC_NODE;
@@ -938,6 +944,9 @@ DEFPY (locator_prefix,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
+	if (CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID))
+		zebra_srv6_opcode_locator_end_del(locator);
+
 	locator->block_bits_length = block_bit_len;
 	locator->node_bits_length = node_bit_len;
 	locator->function_bits_length = func_bit_len;
@@ -975,6 +984,11 @@ DEFPY (locator_prefix,
 	}
 
 	zebra_srv6_locator_format_set(locator, locator->sid_format);
+	if (CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID) &&
+	    zebra_srv6_opcode_locator_end_add(locator) < 0) {
+		vty_out(vty, "%% Failed to install compressed locator End route\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
 
 	return CMD_SUCCESS;
 }
@@ -1001,10 +1015,16 @@ DEFPY (locator_behavior,
 		zebra_notify_srv6_locator_delete(locator);
 
 	/* Set/Unset the SRV6_LOCATOR_USID */
-	if (no)
+	if (no) {
+		zebra_srv6_opcode_locator_end_del(locator);
 		UNSET_FLAG(locator->flags, SRV6_LOCATOR_USID);
-	else
+	} else {
 		SET_FLAG(locator->flags, SRV6_LOCATOR_USID);
+		if (zebra_srv6_opcode_locator_end_add(locator) < 0) {
+			vty_out(vty, "%% Failed to install compressed locator End route\n");
+			return CMD_WARNING_CONFIG_FAILED;
+		}
+	}
 
 	if (!locator->sid_format)
 		/* Notify the new locator to zclients */
