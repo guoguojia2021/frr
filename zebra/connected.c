@@ -234,7 +234,15 @@ void connected_up(struct interface *ifp, struct connected *ifc)
 	uint32_t flags = 0;
 	uint32_t count = 0;
 	struct connected *c;
-	bool install_local = true;
+	/*
+	 * SONiC installs a permanent "<address>/32 dev lo" static route for every
+	 * interface address, so that the hardware entry can never be taken over by
+	 * a protocol route while the interface flaps. The local host routes added
+	 * upstream in frr-10.0 have a smaller distance and would win over that
+	 * static, but they are system routes that the FPM does not push, which
+	 * would leave the prefix without any hardware entry at all.
+	 */
+	bool install_local = false;
 
 	zvrf = ifp->vrf->info;
 	if (!zvrf) {
@@ -441,7 +449,8 @@ void connected_down(struct interface *ifp, struct connected *ifc)
 	struct zebra_vrf *zvrf;
 	uint32_t count = 0;
 	struct connected *c;
-	bool remove_local = true;
+	/* Local host routes are never installed, see connected_up(). */
+	bool remove_local = false;
 
 	zvrf = ifp->vrf->info;
 	if (!zvrf) {
