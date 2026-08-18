@@ -19923,12 +19923,26 @@ static void bgp_config_write_filter(struct vty *vty, struct peer *peer,
 
 	if (peergroup_filter_check(peer, afi, safi, PEER_FT_ADVERTISE_MAP,
 				   CONDITION_EXIST)) {
-		if (filter->advmap.condition_route.family)
+		if (filter->advmap.condition_route.family) {
+			const struct prefix *cond_p =
+				&filter->advmap.condition_route;
+			char cond_str[PREFIX_STRLEN];
+
+			/* Echo host prefixes as a bare address, matching the
+			 * form used by dev-sonic8.2.2 configurations.
+			 */
+			if (cond_p->prefixlen ==
+			    (cond_p->family == AF_INET ? IPV4_MAX_BITLEN
+						       : IPV6_MAX_BITLEN))
+				inet_ntop(cond_p->family, &cond_p->u.prefix,
+					  cond_str, sizeof(cond_str));
+			else
+				prefix2str(cond_p, cond_str, sizeof(cond_str));
+
 			vty_out(vty,
 				"  neighbor %s advertise-map %s track %s\n",
-				addr, filter->advmap.aname,
-				filter->advmap.cname);
-		else
+				addr, filter->advmap.aname, cond_str);
+		} else
 			vty_out(vty,
 				"  neighbor %s advertise-map %s exist-map %s\n",
 				addr, filter->advmap.aname,
