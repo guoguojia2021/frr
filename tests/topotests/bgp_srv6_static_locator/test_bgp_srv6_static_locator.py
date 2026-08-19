@@ -26,6 +26,9 @@ so the opcode WORD's 4th hextet is the function value:
   opcode 0:0:0:a::  end-dt46 vrf Vrf10 -> SID fc00:0:1:a::
   opcode 0:0:0:14:: end-dt46 vrf Vrf20 -> SID fc00:0:1:14::
   Vrf30 is bound to loc1 but has NO opcode -> must resolve to nothing, quietly.
+locator loc2 = fc00:0:2::/48 has the same Vrf10/action opcode but no VRF is
+initially bound to it, so rebinding Vrf10 to loc2 covers locator-scoped static
+SID resolution.
 
 Cases:
   - T1: SIDs for Vrf10/Vrf20 resolve at boot; Vrf30 resolves to nothing
@@ -33,7 +36,8 @@ Cases:
   - T3: adding an opcode at runtime resolves that VRF's SID incrementally
   - T4: removing an opcode withdraws the SID; re-adding restores it
   - T5: a VRF created only after config load still gets its SID (reboot race)
-  - T6: deleting the locator withdraws every static SID
+  - T6: rebinding to a cached locator resyncs static opcode SIDs
+  - T7: deleting the locator withdraws every static SID
 """
 
 import os
@@ -57,6 +61,7 @@ pytestmark = [
 ]
 
 SID_VRF10 = "fc00:0:1:a::"
+SID_VRF10_LOC2 = "fc00:0:2:a::"
 SID_VRF20 = "fc00:0:1:14::"
 SID_VRF30 = "fc00:0:1:1e::"
 SID_VRF40 = "fc00:0:1:28::"
@@ -107,17 +112,21 @@ def _expect_sids(router, present=(), absent=(), count=20):
     assert result is None, result
 
 
-def _opcode_cmd(router, cmd):
-    """Run a command in the 'locator loc1' context."""
+def _opcode_cmd_in_locator(router, locator, cmd):
     return router.vtysh_cmd(
         "configure terminal\n"
         "segment-routing\n"
         "srv6\n"
         "locators\n"
-        "locator loc1\n"
+        "locator {}\n"
         "{}\n"
-        "end".format(cmd)
+        "end".format(locator, cmd)
     )
+
+
+def _opcode_cmd(router, cmd):
+    """Run a command in the 'locator loc1' context."""
+    return _opcode_cmd_in_locator(router, "loc1", cmd)
 
 
 def _bgp_client_zapi_cmds(router):
@@ -208,31 +217,45 @@ def test_t5_vrf_created_after_config_resolves_sid():
     router = _get_router()
     logger.info("T5: Vrf40 is configured at boot but created afterwards")
 
-    # Vrf40 has no device yet, so its opcode must still be deferred.
-    assert SID_VRF40 not in _zebra_locator_sids(router), (
-        "zebra installed the SID for a VRF that does not exist yet"
-    )
+    # Vrf40 has no device yet, so bgpd must not learn its opcode SID.
     _expect_sids(router, absent=[SID_VRF40], count=5)
 
     router.run("ip link add Vrf40 type vrf table 40")
     router.run("ip link set Vrf40 up")
 
-    def _zebra_has_it():
-        if SID_VRF40 in _zebra_locator_sids(router):
-            return None
-        return "zebra did not install {} after Vrf40 came up".format(SID_VRF40)
-
-    _, result = topotest.run_and_expect(_zebra_has_it, None, count=30, wait=1)
-    assert result is None, result
-
-    # And bgpd must learn it, which only happens via the VRF-up push.
+    # bgpd must learn it, which only happens via the VRF-up push.
     _expect_sids(router, present=[SID_VRF40], count=30)
 
 
-def test_t6_locator_delete_withdraws_all():
-    """T6: deleting the locator withdraws every static SID under it."""
+def test_t6_rebind_to_cached_locator_resyncs_static_sids():
+    """T6: cache-hit locator binding still asks zebra to replay static SIDs."""
     router = _get_router()
-    logger.info("T6: locator delete withdraws all static SIDs")
+    logger.info("T6: rebind to cached locator resyncs static SIDs")
+
+    router.vtysh_cmd(
+        "configure terminal\n"
+        "router bgp 65001 vrf Vrf10\n"
+        "no srv6-locator loc1\n"
+        "srv6-locator loc2\n"
+        "end"
+    )
+
+    _expect_sids(router, present=[SID_VRF10_LOC2], absent=[SID_VRF10], count=30)
+
+    router.vtysh_cmd(
+        "configure terminal\n"
+        "router bgp 65001 vrf Vrf10\n"
+        "no srv6-locator loc2\n"
+        "srv6-locator loc1\n"
+        "end"
+    )
+    _expect_sids(router, present=[SID_VRF10], absent=[SID_VRF10_LOC2], count=30)
+
+
+def test_t7_locator_delete_withdraws_all():
+    """T7: deleting the locator withdraws every static SID under it."""
+    router = _get_router()
+    logger.info("T7: locator delete withdraws all static SIDs")
 
     router.vtysh_cmd(
         "configure terminal\n"
@@ -243,5 +266,5 @@ def test_t6_locator_delete_withdraws_all():
         "end"
     )
 
-    _expect_sids(router, absent=[SID_VRF10, SID_VRF20, SID_VRF30,
-                                 SID_VRF40])
+    _expect_sids(router, absent=[SID_VRF10, SID_VRF10_LOC2, SID_VRF20,
+                                 SID_VRF30, SID_VRF40])

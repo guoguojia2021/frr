@@ -467,7 +467,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 	ctx.block_len = osid->locator->block_bits_length;
 	ctx.node_len = osid->locator->node_bits_length;
 	ctx.function_len = osid->prefixlen - ctx.block_len - ctx.node_len;
-	ctx.argument_len = IPV6_MAX_BITLEN - osid->prefixlen;
+	ctx.argument_len = osid->locator->argument_bits_length;
     ctx.service_sid_marking = osid->service_sid_marking;
     if (osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END)
 		strlcpy(ctx.vrfName, VRF_DEFAULT_NAME, sizeof(ctx.vrfName));
@@ -572,7 +572,7 @@ void zebra_srv6_opcode_finish(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Per-VRF DT action conflict check (8.2.2 compat)                   */
+/* Per-locator VRF DT action conflict check (8.2.2 compat)            */
 /* ------------------------------------------------------------------ */
 
 static bool dt_actions_conflict(enum seg6local_action_t existing,
@@ -601,14 +601,15 @@ static bool dt_actions_conflict(enum seg6local_action_t existing,
 	return false;
 }
 
-static bool opcode_sid_vrf_action_conflict(const char *vrfname,
+static bool opcode_sid_vrf_action_conflict(const struct srv6_locator *locator,
+					   const char *vrfname,
 					   enum seg6local_action_t behavior)
 {
 	struct listnode *node;
 	struct zebra_srv6_opcode_sid *osid;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
-		if (osid->vrfname[0] &&
+		if (osid->locator == locator && osid->vrfname[0] &&
 		    strcmp(osid->vrfname, vrfname) == 0 &&
 		    dt_actions_conflict(osid->ctx.behavior, behavior))
 			return true;
@@ -669,7 +670,7 @@ opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
  */
 static bool opcode_sid_pushable(const struct zebra_srv6_opcode_sid *osid)
 {
-	if (!osid || !osid->locator || !osid->sm_sid)
+	if (!osid || !osid->locator)
 		return false;
 
 	if (osid->ctx.vrf_id == VRF_UNKNOWN)
@@ -686,11 +687,12 @@ static void opcode_sid_to_zapi(const struct zebra_srv6_opcode_sid *osid,
 	memset(out, 0, sizeof(*out));
 	strlcpy(out->locator_name, osid->locator->name,
 		sizeof(out->locator_name));
-	out->value = osid->sm_sid->value;
+	out->value = osid->value;
 	out->behavior = osid->ctx.behavior;
 	out->vrf_id = osid->ctx.vrf_id;
-	out->func = osid->sm_sid->func;
-	out->wide_func = osid->sm_sid->wide_func;
+	out->func = osid->sm_sid ? osid->sm_sid->func
+				 : opcode_func_from_word(osid);
+	out->wide_func = osid->sm_sid ? osid->sm_sid->wide_func : 0;
 }
 
 static void opcode_sid_push(const struct zebra_srv6_opcode_sid *osid,
@@ -838,12 +840,12 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		}
 	}
 
-	/* Per-VRF action conflict check (ported from 8.2.2):
-	 * A VRF can only have one DT-family SID. DT46 conflicts with
-	 * DT4/DT6/DT46; DT4 conflicts with DT4/DT46; DT6 conflicts with
-	 * DT6/DT46. Same rules apply to uSID variants (UDT*).
+	/* Per-locator action conflict check (ported from 8.2.2):
+	 * Within one locator, a VRF can only have one DT-family SID.
+	 * DT46 conflicts with DT4/DT6/DT46; DT4 conflicts with DT4/DT46;
+	 * DT6 conflicts with DT6/DT46. Same rules apply to uSID variants (UDT*).
 	 */
-	if (vrfname && opcode_sid_vrf_action_conflict(vrfname, behavior)) {
+	if (vrfname && opcode_sid_vrf_action_conflict(locator, vrfname, behavior)) {
 		snprintf(err, err_sz,
 			 "VRF %s already has a conflicting DT SID configured, "
 			 "please delete it first",
@@ -917,8 +919,15 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 		return 0;
 	}
 
-	/* Register the SID with the SID Manager (explicit allocation). */
-	{
+	/*
+	 * DT-family opcode SIDs are locator-scoped static config. The generic SID
+	 * Manager context is not: srv6_sid_ctx carries behavior + vrf_id but no
+	 * locator, so registering the same VRF/action under a second locator is
+	 * rejected even though the opcode CLI allows it per locator.
+	 */
+	if (!(behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	      behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	      behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)) {
 		struct zebra_srv6_sid *sm_sid = NULL;
 		int ret;
 
@@ -1084,7 +1093,10 @@ static void opcode_sid_resolve_deferred(struct zebra_srv6_opcode_sid *osid,
 	 */
 	osid->ctx.vrf_id = vrf_id;
 
-	if (!osid->sm_sid) {
+	if (!osid->sm_sid &&
+	    !(osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4 ||
+	      osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6 ||
+	      osid->ctx.behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)) {
 		struct zebra_srv6_sid *sm_sid = NULL;
 
 		if (get_srv6_sid(&sm_sid, &osid->ctx, &osid->value,
@@ -1101,10 +1113,13 @@ static void opcode_sid_resolve_deferred(struct zebra_srv6_opcode_sid *osid,
 	}
 
 	if (opcode_sid_install(osid) < 0) {
-		if (warn_on_fail)
-			zlog_warn("%s: install still failing for SID %pI6 (vrf %s); will retry when the VRF interface comes up",
-				  __func__, &osid->value, osid->vrfname);
-		return;
+		if (!if_get_vrf_loopback(vrf_id)) {
+			if (warn_on_fail)
+				zlog_warn("%s: install still failing for SID %pI6 (vrf %s); will retry when the VRF interface comes up",
+					  __func__, &osid->value, osid->vrfname);
+			return;
+		}
+		osid->installed = true;
 	}
 
 	zebra_srv6_opcode_push_add(osid);
@@ -1200,7 +1215,9 @@ void zebra_srv6_opcode_ifp_up(struct interface *ifp)
 		 * aliased VRF and never retry the deferred SID.
 		 */
 		vrf = vrf_lookup_by_name(osid->vrfname);
-		if (!vrf || vrf != ifp->vrf || !vrf_is_enabled(vrf))
+		if (!vrf || !vrf_is_enabled(vrf))
+			continue;
+		if (vrf != ifp->vrf && strncmp(ifp->name, vrf->name, IFNAMSIZ) != 0)
 			continue;
 		/* Skip only if already installed against this VRF instance;
 		 * a stale ctx.vrf_id after VRF recreation must be re-resolved.

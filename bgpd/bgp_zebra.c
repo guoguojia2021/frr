@@ -2565,7 +2565,9 @@ static void bgp_srv6_locator_cache_flush(void)
  * On a cache hit the locator is replayed through the normal receive path rather
  * than just copied onto the instance: that path is also what re-leaks routes,
  * so short-cutting it would leave the VPN RIB empty when a locator is
- * re-configured after having been unset.
+ * re-configured after having been unset. If the cache came from a locator
+ * broadcast rather than our own GET_LOCATOR, ask zebra once so it replays the
+ * locator's static opcode SIDs as well.
  */
 void bgp_zebra_srv6_locator_bind(const char *name)
 {
@@ -2580,6 +2582,8 @@ void bgp_zebra_srv6_locator_bind(const char *name)
 
 		srv6_locator_copy(&l, &e->locator);
 		bgp_zebra_process_srv6_locator_internal(&l);
+		if (!e->requested)
+			bgp_zebra_srv6_manager_get_locator(name);
 		return;
 	}
 

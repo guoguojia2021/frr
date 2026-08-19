@@ -38,8 +38,9 @@ Verifies:
   - C15:   RIB route installed for opcode end SID
   - C16:   RIB route installed for opcode end-dt46 SID
   - C17:   RIB route removed after opcode deletion
-  - C18:   Per-VRF DT action conflict (dt4/dt6/dt46 mutual exclusion)
+  - C18:   Per-locator DT action conflict (same locator rejects duplicate VRF action)
   - C19:   Compressed locator installs default /48 End USP route
+  - C20:   Same VRF/action accepted under different locators
 """
 
 import os
@@ -87,18 +88,22 @@ def _running_config(router):
     return router.vtysh_cmd("show running-config")
 
 
-def _opcode_cmd(router, cmd):
-    """Send a command inside locator loc1 context and return output."""
+def _opcode_cmd_in_locator(router, locator, cmd):
     full_cmd = (
         "configure terminal\n"
         "segment-routing\n"
         "srv6\n"
         "locators\n"
-        "locator loc1\n"
+        "locator {}\n"
         "{}\n"
-        "end".format(cmd)
+        "end".format(locator, cmd)
     )
     return router.vtysh_cmd(full_cmd)
+
+
+def _opcode_cmd(router, cmd):
+    """Send a command inside locator loc1 context and return output."""
+    return _opcode_cmd_in_locator(router, "loc1", cmd)
 
 
 def test_c1_opcode_end():
@@ -376,9 +381,9 @@ def test_c17_rib_route_removed_after_delete():
 
 
 def test_c18_vrf_dt_action_conflict():
-    """C18: per-VRF DT action conflict — same VRF cannot have dt4+dt46 etc."""
+    """C18: same locator rejects duplicate DT-family actions for one VRF."""
     router = _get_router()
-    logger.info("C18: VRF DT action conflict check")
+    logger.info("C18: per-locator VRF DT action conflict check")
 
     router.vtysh_cmd(
         "configure terminal\n"
@@ -471,3 +476,41 @@ def test_c19_compressed_locator_default_end_route():
     route = router.vtysh_cmd("show ipv6 route fd00:202:202::/48")
     assert "unreachable (blackhole)" not in route, route
     assert "directly connected, Default" in route, route
+
+
+def test_c20_same_vrf_action_allowed_on_different_locator():
+    """C20: same VRF/action is allowed under different locators."""
+    router = _get_router()
+    logger.info("C20: same VRF/action under different locators")
+
+    router.vtysh_cmd(
+        "configure terminal\n"
+        "segment-routing\n"
+        "srv6\n"
+        "locators\n"
+        "locator loc2 prefix fc00:0:2::/48 block-len 32 node-len 16"
+        " func-bits 16 argu-bits 64\n"
+        "end"
+    )
+
+    output = _opcode_cmd(router, "opcode 0:0:0:20:: end-dt46 vrf Vrf70")
+    assert "%" not in output, "loc1 opcode should succeed: {}".format(output)
+
+    output = _opcode_cmd_in_locator(
+        router, "loc2", "opcode 0:0:0:20:: end-dt46 vrf Vrf70"
+    )
+    assert "%" not in output, "same VRF/action under loc2 should succeed: {}".format(
+        output
+    )
+
+    output = _opcode_cmd_in_locator(
+        router, "loc2", "opcode 0:0:0:21:: end-dt46 vrf Vrf70"
+    )
+    assert "%" in output or "conflict" in output.lower(), (
+        "duplicate VRF/action inside loc2 should be rejected: {}".format(output)
+    )
+
+    cfg = _running_config(router)
+    assert "locator loc1" in cfg
+    assert "locator loc2" in cfg
+    assert cfg.count("opcode 0:0:0:20:: end-dt46 vrf Vrf70") == 2
