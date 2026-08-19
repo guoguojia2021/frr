@@ -93,10 +93,9 @@ def scale_converge_protocols():
     expected = {
         "routes": [
             {"fib": 32, "rib": 32, "type": "connected"},
-            {"fib": 32, "rib": 32, "type": "local"},
         ],
-        "routesTotal": 64,
-        "routesTotalFib": 64,
+        "routesTotal": 32,
+        "routesTotalFib": 32,
     }
 
     test_func = partial(

@@ -132,7 +132,7 @@ def test_fpm_install_routes():
 
 
 def test_fpm_connected_and_local_routes():
-    "Test that conneted and local routes"
+    "Test connected routes reach the FPM (this fork does not install local host routes)"
 
     tgen = get_topogen()
     router = tgen.gears["r1"]
@@ -183,26 +183,10 @@ def test_fpm_connected_and_local_routes():
         )
         return result if success else 0
 
-    def check_r1_local_routes():
-        if not dump_fpm_listener_data():
-            return 0
-
-        def check_route():
-            return check_specific_route("10.10.10.10/32")
-
-        success, result = topotest.run_and_expect(
-            check_route, router_count, count=30, wait=0.5
-        )
-        return result if success else 0
-
     success, result = topotest.run_and_expect(
         check_r1_connected_routes, router_count, count=30, wait=1
     )
     assert success, f"Failed to find {result} connected routes"
-    success, result = topotest.run_and_expect(
-        check_r1_local_routes, router_count, count=30, wait=1
-    )
-    assert success, f"Failed to find {result} local routes"
 
     # Let's check removed routes
     router_count = 0
@@ -218,10 +202,6 @@ def test_fpm_connected_and_local_routes():
         check_r1_connected_routes, router_count, count=30, wait=1
     )
     assert success, f"Failed to find {result} connected routes"
-    success, result = topotest.run_and_expect(
-        check_r1_local_routes, router_count, count=30, wait=1
-    )
-    assert success, f"Failed to find {result} local routes"
 
 
 def _get_nhg_for_prefix(router, prefix):
@@ -339,23 +319,22 @@ def _check_nhg_fpm_and_not_kernel(router, prefix, route_type):
 
 def test_fpm_system_route_nhg_sent_to_fpm_not_kernel():
     """
-    Test that NHGs for system routes (connected, local, kernel) are forwarded
+    Test that NHGs for system routes (connected, kernel) are forwarded
     to FPM but NOT installed in the kernel.
       - FPM listener receives the RTM_NEWNEXTHOP for the NHG (verified by
         inspecting the fpm_listener SIGUSR1 dump for the NHG id)
       - Kernel provider skips netlink programming (NHG absent from
         ``ip nexthop show``)
 
-    Three sub-cases are verified:
+    Two sub-cases are verified (this fork does not install local host routes):
       1. Connected route  (ZEBRA_ROUTE_CONNECT) - 172.16.1.0/24
-      2. Local route      (ZEBRA_ROUTE_LOCAL)   - 172.16.1.1/32
-      3. Kernel route     (ZEBRA_ROUTE_KERNEL)  - 172.16.2.0/24
+      2. Kernel route     (ZEBRA_ROUTE_KERNEL)  - 172.16.2.0/24
     """
 
     tgen = get_topogen()
     router = tgen.gears["r1"]
 
-    # Sub-case 1 & 2: connected + local routes
+    # Sub-case 1: connected route
     router.vtysh_cmd(
         """
         configure terminal
@@ -365,9 +344,8 @@ def test_fpm_system_route_nhg_sent_to_fpm_not_kernel():
     )
 
     _check_nhg_fpm_and_not_kernel(router, "172.16.1.0/24", "connected")
-    _check_nhg_fpm_and_not_kernel(router, "172.16.1.1/32", "local")
 
-    # Cleanup sub-case 1 & 2
+    # Cleanup sub-case 1
     router.vtysh_cmd(
         """
         configure terminal
@@ -376,7 +354,7 @@ def test_fpm_system_route_nhg_sent_to_fpm_not_kernel():
         """
     )
 
-    # Sub-case 3: kernel route
+    # Sub-case 2: kernel route
     router.run("ip route add 172.16.2.0/24 dev r1-eth0")
 
     def kernel_route_visible():

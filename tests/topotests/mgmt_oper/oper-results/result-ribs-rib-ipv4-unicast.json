@@ -52,86 +52,10 @@
                     ]
                   },
                   {
-                    "prefix": "1.1.1.1/32",
-                    "route-entry": [
-                      {
-                        "protocol": "local",
-                        "distance": 0,
-                        "metric": 0,
-                        "selected": [
-                          null
-                        ],
-                        "installed": [
-                          null
-                        ],
-                        "internal-flags": 8,
-                        "internal-status": 16,
-                        "uptime": "rubout",
-                        "nexthop-group": {
-                          "id": "rubout",
-                          "nexthop": [
-                            {
-                              "nh-type": "ifindex",
-                              "vrf": "rubout",
-                              "gateway": "",
-                              "interface": "r1-eth0",
-                              "srte-color": 0,
-                              "active": [
-                                null
-                              ],
-                              "fib": [
-                                null
-                              ],
-                              "weight": 1
-                            }
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  {
                     "prefix": "2.2.2.0/24",
                     "route-entry": [
                       {
                         "protocol": "connected",
-                        "distance": 0,
-                        "metric": 0,
-                        "selected": [
-                          null
-                        ],
-                        "installed": [
-                          null
-                        ],
-                        "internal-flags": 8,
-                        "internal-status": 16,
-                        "uptime": "rubout",
-                        "nexthop-group": {
-                          "id": "rubout",
-                          "nexthop": [
-                            {
-                              "nh-type": "ifindex",
-                              "vrf": "rubout",
-                              "gateway": "",
-                              "interface": "r1-eth1",
-                              "srte-color": 0,
-                              "active": [
-                                null
-                              ],
-                              "fib": [
-                                null
-                              ],
-                              "weight": 1
-                            }
-                          ]
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "prefix": "2.2.2.1/32",
-                    "route-entry": [
-                      {
-                        "protocol": "local",
                         "distance": 0,
                         "metric": 0,
                         "selected": [
