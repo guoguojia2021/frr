@@ -3145,15 +3145,6 @@ static void show_isis_route_common(struct vty *vty, int levels,
 					spftree = area->spftree[SPFTREE_IPV4]
 							       [level - 1];
 
-				isis_print_spftree(vty, spftree,
-						   json ? &json_val : NULL);
-				if (json && json_val) {
-					json_object_object_add(json_level,
-							       "ipv4-paths",
-							       json_val);
-					json_val = NULL;
-				}
-
 				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
 						  prefix_sid, backup);
@@ -3173,15 +3164,6 @@ static void show_isis_route_common(struct vty *vty, int levels,
 #endif /* ifndef FABRICD */
 					spftree = area->spftree[SPFTREE_IPV6]
 							       [level - 1];
-
-				isis_print_spftree(vty, spftree,
-						   json ? &json_val : NULL);
-				if (json && json_val) {
-					json_object_object_add(json_level,
-							       "ipv6-paths",
-							       json_val);
-					json_val = NULL;
-				}
 
 				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
@@ -3205,14 +3187,6 @@ static void show_isis_route_common(struct vty *vty, int levels,
 					spftree = area->spftree[SPFTREE_DSTSRC]
 							       [level - 1];
 
-				isis_print_spftree(vty, spftree,
-						   json ? &json_val : NULL);
-				if (json && json_val) {
-					json_object_object_add(json_level,
-							       "ipv6-dstsrc-paths",
-							       json_val);
-					json_val = NULL;
-				}
 				isis_print_routes(vty, spftree, prefix,
 						  json ? &json_val : NULL,
 						  prefix_sid, backup);
