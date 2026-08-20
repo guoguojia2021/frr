@@ -4646,6 +4646,20 @@ static void rib_meta_queue_free(struct meta_queue *mq, struct list *l,
 		if (dest && rib_dest_vrf(dest) != zvrf)
 			continue;
 
+		/*
+		 * Clear the per-dest queued bit before unlinking the node from
+		 * the sub-queue.  For a non-default VRF the dest survives the
+		 * disable (the table is retained, see zebra_vrf_disable()), so
+		 * if we leave RIB_ROUTE_QUEUED set here, every subsequent
+		 * rib_meta_queue_add() for this route node is rejected as
+		 * "already queued" and the node is never processed again -
+		 * leaving its routes stuck ROUTE_ENTRY_CHANGED/inactive until
+		 * the daemon is restarted.  process_subq_route() clears this on
+		 * the normal dequeue path; the flush path must do the same.
+		 */
+		if (dest)
+			UNSET_FLAG(dest->flags, MQ_BIT_MASK);
+
 		route_unlock_node(rnode);
 		node->data = NULL;
 		list_delete_node(l, node);
@@ -5137,15 +5151,15 @@ void rib_meta_queue_early_route_cleanup(const struct prefix *p, int route_type)
 			atomic_fetch_sub_explicit(&zrouter.mq->total_subq[META_QUEUE_EARLY_ROUTE],
 						  1, memory_order_relaxed);
 
-			/* Free the early route memory */
-			early_route_memory_free(ere);
-
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED) {
 				struct vrf *vrf = vrf_lookup_by_id(ere->re->vrf_id);
 
 				zlog_debug("Route %pFX(%s) type %d removed from early route queue",
 					   p, VRF_LOGNAME(vrf), route_type);
 			}
+
+			/* Free the early route memory */
+			early_route_memory_free(ere);
 		}
 	}
 }
