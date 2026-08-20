@@ -1462,6 +1462,8 @@ void bfd_set_polling(struct bfd_session *bs)
 	 * RFC 5880, Section 6.8.3.
 	 */
 	bs->polling = 1;
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+		ptm_bfd_start_xmt_timer(bs, false);
 }
 
 /*
