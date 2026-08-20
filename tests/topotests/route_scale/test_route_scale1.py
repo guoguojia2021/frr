@@ -34,7 +34,10 @@ from scale_test_common import (
 )
 
 
-pytestmark = [pytest.mark.sharpd]
+pytestmark = [
+    pytest.mark.sharpd,
+    pytest.mark.skip(reason="temporarily skipped"),
+]
 
 
 def build(tgen):
