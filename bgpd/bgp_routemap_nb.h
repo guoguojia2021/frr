@@ -192,6 +192,10 @@ int lib_route_map_entry_set_action_rmap_set_action_l3vpn_nexthop_encapsulation_d
 	struct nb_cb_destroy_args *args);
 int lib_route_map_entry_set_action_rmap_set_action_overwrite_as_path_modify(struct nb_cb_modify_args *args);
 int lib_route_map_entry_set_action_rmap_set_action_overwrite_as_path_destroy(struct nb_cb_destroy_args *args);
+int lib_route_map_entry_set_action_rmap_set_action_overwrite_standard_as_path_modify(
+	struct nb_cb_modify_args *args);
+int lib_route_map_entry_set_action_rmap_set_action_overwrite_standard_as_path_destroy(
+	struct nb_cb_destroy_args *args);
 #ifdef __cplusplus
 }
 #endif

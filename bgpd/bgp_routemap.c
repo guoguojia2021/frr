@@ -5095,6 +5095,46 @@ struct route_map_rule_cmd route_set_aspath_overwrite_cmd =
     route_aspath_free,
   };
 
+/* `set as-path overwrite-standard AS-PATH`
+ *
+ * Same as `set as-path overwrite`: the whole AS_PATH is replaced by the
+ * configured one. The difference is that attr->aspath_overwrite is
+ * cleared (including any inherited value), so the outgoing AS_PATH keeps
+ * going through the standard eBGP processing in bgp_packet_attribute(),
+ * i.e. the local AS is still prepended (honouring neighbor local-as /
+ * no-prepend / replace-as as usual).
+ */
+static enum route_map_cmd_result_t
+route_set_aspath_overwrite_standard(void *rule, const struct prefix *dummy,
+				    void *object)
+{
+	struct aspath *new_path;
+	struct bgp_path_info *path;
+
+	new_path = rule;
+	if (new_path) {
+		path = object;
+		if (!path->attr->aspath->refcnt)
+			aspath_free(path->attr->aspath);
+
+		path->attr->aspath = aspath_dup(new_path);
+		/* Clear any inherited flag (e.g. set by an inbound
+		 * `set as-path overwrite`) so the standard eBGP prepend
+		 * in bgp_packet_attribute() really applies.
+		 */
+		path->attr->aspath_overwrite = 0;
+	}
+
+	return RMAP_OKAY;
+}
+
+struct route_map_rule_cmd route_set_aspath_overwrite_standard_cmd = {
+	"as-path overwrite-standard",
+	route_set_aspath_overwrite_standard,
+	route_aspath_compile,
+	route_aspath_free,
+};
+
 DEFUN_YANG (match_mac_address,
 	    match_mac_address_cmd,
 	    "match mac address ACCESSLIST_MAC_NAME",
@@ -8145,6 +8185,47 @@ DEFUN_YANG (no_set_aspath_overwrite,
 	return nb_cli_apply_changes(vty, NULL);
 }
 
+DEFUN_YANG (set_aspath_overwrite_standard,
+       set_aspath_overwrite_standard_cmd,
+       "set as-path overwrite-standard (1-4294967295)...",
+       SET_STR
+       "Transform BGP AS-path attribute\n"
+       "Overwrite the as-path, still prepending the local AS on advertisement\n"
+       "AS number\n")
+{
+	int idx_number = 3;
+	const char *xpath =
+		"./set-action[action='frr-bgp-route-map:as-path-overwrite-standard']";
+	char xpath_value[XPATH_MAXLEN];
+	char *str = argv_concat(argv, argc, idx_number);
+	int ret;
+
+	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
+	snprintf(xpath_value, sizeof(xpath_value),
+		 "%s/rmap-set-action/frr-bgp-route-map:overwrite-standard-as-path",
+		 xpath);
+	nb_cli_enqueue_change(vty, xpath_value, NB_OP_MODIFY, str);
+
+	ret = nb_cli_apply_changes(vty, NULL);
+	XFREE(MTYPE_TMP, str);
+	return ret;
+}
+
+DEFUN_YANG (no_set_aspath_overwrite_standard,
+       no_set_aspath_overwrite_standard_cmd,
+       "no set as-path overwrite-standard",
+       NO_STR
+       SET_STR
+       "Transform BGP AS_PATH attribute\n"
+       "Overwrite the as-path, still prepending the local AS on advertisement\n")
+{
+	const char *xpath =
+		"./set-action[action='frr-bgp-route-map:as-path-overwrite-standard']";
+
+	nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
+	return nb_cli_apply_changes(vty, NULL);
+}
+
 
 
 DEFUN_YANG (set_high_priority,
@@ -8446,6 +8527,7 @@ void bgp_route_map_init(void)
 	route_map_install_set(&route_set_high_priority_cmd);
 	route_map_install_match(&route_match_rpki_extcommunity_cmd);
 	route_map_install_set(&route_set_aspath_overwrite_cmd);
+	route_map_install_set(&route_set_aspath_overwrite_standard_cmd);
 	route_map_install_set(&route_set_aspath_replace_cmd);
 
 	install_element(RMAP_NODE, &match_ipv6_next_hop_address_cmd);
@@ -8467,6 +8549,8 @@ void bgp_route_map_init(void)
 	install_element(RMAP_NODE, &no_match_source_protocol_cmd);
 	install_element(RMAP_NODE, &set_aspath_overwrite_cmd);
 	install_element(RMAP_NODE, &no_set_aspath_overwrite_cmd);
+	install_element(RMAP_NODE, &set_aspath_overwrite_standard_cmd);
+	install_element(RMAP_NODE, &no_set_aspath_overwrite_standard_cmd);
 #ifdef HAVE_SCRIPTING
 	install_element(RMAP_NODE, &match_script_cmd);
 #endif

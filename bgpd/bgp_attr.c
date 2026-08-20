@@ -833,6 +833,7 @@ unsigned int attrhash_key_make(const void *p)
 
 	if (attr->aspath)
 		MIX(aspath_key_make(attr->aspath));
+	MIX(attr->aspath_overwrite);
 	if (bgp_attr_get_community(attr))
 		MIX(community_hash_make(bgp_attr_get_community(attr)));
 	if (bgp_attr_get_lcommunity(attr))
@@ -883,6 +884,7 @@ bool attrhash_cmp(const void *p1, const void *p2)
 	if (attr1->flag == attr2->flag && attr1->origin == attr2->origin &&
 	    attr1->nexthop.s_addr == attr2->nexthop.s_addr &&
 	    attr1->aspath == attr2->aspath &&
+	    attr1->aspath_overwrite == attr2->aspath_overwrite &&
 	    bgp_attr_get_community(attr1) == bgp_attr_get_community(attr2) &&
 	    attr1->med == attr2->med && attr1->local_pref == attr2->local_pref &&
 	    attr1->rmap_change_flags == attr2->rmap_change_flags &&

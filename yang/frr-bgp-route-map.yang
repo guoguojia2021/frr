@@ -400,6 +400,13 @@ identity set-extcommunity-color {
       "Set the BGP AS-path overwrite";
   }
 
+  identity as-path-overwrite-standard {
+    base frr-route-map:rmap-set-type;
+    description
+      "Set the BGP AS-path overwrite, keeping the standard outbound
+       AS_PATH processing (the local AS is still prepended)";
+  }
+
   identity high-priority {
     base frr-route-map:rmap-set-type;
     description
@@ -1252,6 +1259,15 @@ identity set-extcommunity-color {
         type string;
         description
           "Exclude the AS-path overwrite";
+      }
+    }
+    case as-path-overwrite-standard {
+      when "derived-from-or-self(../frr-route-map:action, 'frr-bgp-route-map:as-path-overwrite-standard')";
+      leaf overwrite-standard-as-path {
+        type string;
+        description
+          "Overwrite the AS-path, keeping the standard outbound AS_PATH
+           processing (the local AS is still prepended)";
       }
     }
   }
