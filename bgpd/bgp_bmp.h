@@ -88,8 +88,28 @@ struct bmp_mirrorq {
 	uint64_t peerid;
 	struct timeval tv;
 
+	/* 8.2.2 adj-in/adj-out RM path: bmitype is one of BMP_ADJ_* below.
+	 * BMP_INVALID_TYPE means a pure Route Mirroring entry.  afi/safi are
+	 * extracted from BGP MP_REACH/UNREACH NLRI (IPv4/unicast if absent).
+	 */
+	uint8_t bmitype;
+	iana_afi_t afi;
+	iana_safi_t safi;
+
 	size_t len;
 	uint8_t data[0];
+};
+
+/* Route Monitoring adj-in/adj-out packet type carried by bmp_mirrorq.bmitype.
+ * Ported from dev-sonic8.2.2 commit 2a0f6c49a8 ("synchronize global bmp").
+ */
+enum {
+	BMP_INVALID_TYPE = 0,
+	BMP_ADJ_IN_PREPOLICY,
+	BMP_ADJ_IN_POSTPOLICY,
+	BMP_ADJ_OUT_PREPOLICY,
+	BMP_ADJ_OUT_POSTPOLICY,
+	BMP_TYPE_MAX,
 };
 
 enum bmp_afi_state {
@@ -251,6 +271,13 @@ struct bmp_targets {
 #define BMP_MON_PREPOLICY	(1 << 0)
 #define BMP_MON_POSTPOLICY	(1 << 1)
 #define BMP_MON_LOC_RIB (1 << 2)
+/* adj-out monitoring, ported from dev-sonic8.2.2. adj-in reuses the upstream
+ * pre/post-policy bits above so existing 10.3 config keeps working.
+ */
+#define BMP_MON_ADJ_OUT_PREPOLICY	(1 << 3)
+#define BMP_MON_ADJ_OUT_POSTPOLICY	(1 << 4)
+#define BMP_MON_ADJ_IN_PREPOLICY	BMP_MON_PREPOLICY
+#define BMP_MON_ADJ_IN_POSTPOLICY	BMP_MON_POSTPOLICY
 
 	uint8_t afimon[AFI_MAX][SAFI_MAX];
 	bool mirror;

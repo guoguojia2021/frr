@@ -625,6 +625,10 @@ void bgp_generate_updgrp_packets(struct event *thread)
 			 * packet with appropriate attributes from peer
 			 * and advance peer */
 			s = bpacket_reformat_for_peer(next_pkt, paf);
+			if (s)
+				hook_call(bgp_packet_send, peer, BGP_MSG_UPDATE,
+					  stream_getw_from(s, BGP_MARKER_SIZE),
+					  s);
 			bgp_packet_add(connection, peer, s);
 			bpacket_queue_advance_peer(paf);
 		}

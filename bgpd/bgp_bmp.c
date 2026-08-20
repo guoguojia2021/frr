@@ -504,6 +504,7 @@ static void bmp_per_peer_hdr(struct stream *s, struct bgp *bgp,
 #define BMP_PEER_FLAG_V (1 << 7)
 #define BMP_PEER_FLAG_L (1 << 6)
 #define BMP_PEER_FLAG_A (1 << 5)
+#define BMP_PEER_FLAG_O (1 << 4)
 
 	bool is_locrib = peer_type_flag == BMP_PEER_TYPE_LOC_RIB_INSTANCE;
 
@@ -926,6 +927,139 @@ static void bmp_send_all_safe(struct bmp_bgp *bmpbgp, struct stream *s)
 #define BMP_MIRROR_INFO_CODE_ERRORPDU   0
 #define BMP_MIRROR_INFO_CODE_LOSTMSGS   1
 
+/* Peek MP_REACH_NLRI / MP_UNREACH_NLRI afi/safi from a raw BGP UPDATE PDU.
+ * Falls back to IPv4/unicast when the packet carries only legacy NLRI.
+ * Ported from dev-sonic8.2.2 commit 2a0f6c49a8.
+ */
+static void bgp_stream_get_afi_safi(struct stream *pkt, iana_afi_t *afi,
+				    iana_safi_t *safi)
+{
+	int total_attr_len = 0;
+	int cur_attr_len = 0;
+	int type = 0;
+	int attr_len = 0;
+	unsigned char flag = 0;
+	bgp_size_t withdraw_len;
+	size_t getp = pkt->getp;
+
+	*afi = IANA_AFI_IPV4;
+	*safi = IANA_SAFI_UNICAST;
+
+	pkt->getp = 0;
+	pkt->getp += BGP_HEADER_SIZE;
+
+	/* Unfeasible Routes Length */
+	if (STREAM_READABLE(pkt) < 2)
+		goto out;
+	withdraw_len = stream_getw(pkt);
+	if (withdraw_len > STREAM_READABLE(pkt))
+		goto out;
+	stream_forward_getp(pkt, withdraw_len);
+
+	if (STREAM_READABLE(pkt) < 2)
+		goto out;
+	total_attr_len = stream_getw(pkt);
+
+	while (cur_attr_len < total_attr_len) {
+		if (total_attr_len - cur_attr_len < BGP_ATTR_MIN_LEN)
+			break;
+
+		flag = 0xF0 & stream_getc(pkt);
+		cur_attr_len += 1;
+		type = stream_getc(pkt);
+		cur_attr_len += 1;
+
+		if (CHECK_FLAG(flag, BGP_ATTR_FLAG_EXTLEN)) {
+			if (total_attr_len - cur_attr_len < 2)
+				break;
+			attr_len = stream_getw(pkt);
+			cur_attr_len += 2;
+		} else {
+			attr_len = stream_getc(pkt);
+			cur_attr_len += 1;
+		}
+
+		if (type == BGP_ATTR_MP_REACH_NLRI ||
+		    type == BGP_ATTR_MP_UNREACH_NLRI) {
+			if (attr_len < 3)
+				break;
+			*afi = stream_getw(pkt);
+			*safi = stream_getc(pkt);
+			goto out;
+		}
+
+		stream_forward_getp(pkt, attr_len);
+		cur_attr_len += attr_len;
+		attr_len = 0;
+		flag = 0;
+		type = 0;
+	}
+
+out:
+	pkt->getp = getp;
+}
+
+/* Return true when target `bt` has the adj-in/adj-out flag matching bmitype
+ * enabled for the given iana afi/safi.
+ */
+static bool bmp_packet_config_check(struct bmp_targets *bt, uint8_t bmitype,
+				    iana_afi_t afi_in, iana_safi_t safi_in)
+{
+	afi_t afi;
+	safi_t safi;
+
+	if (bgp_map_afi_safi_iana2int(afi_in, safi_in, &afi, &safi) < 0)
+		return false;
+
+	switch (bmitype) {
+	case BMP_ADJ_IN_PREPOLICY:
+		return CHECK_FLAG(bt->afimon[afi][safi],
+				  BMP_MON_ADJ_IN_PREPOLICY);
+	case BMP_ADJ_IN_POSTPOLICY:
+		return CHECK_FLAG(bt->afimon[afi][safi],
+				  BMP_MON_ADJ_IN_POSTPOLICY);
+	case BMP_ADJ_OUT_PREPOLICY:
+		return CHECK_FLAG(bt->afimon[afi][safi],
+				  BMP_MON_ADJ_OUT_PREPOLICY);
+	case BMP_ADJ_OUT_POSTPOLICY:
+		return CHECK_FLAG(bt->afimon[afi][safi],
+				  BMP_MON_ADJ_OUT_POSTPOLICY);
+	default:
+		return false;
+	}
+}
+
+/* Emit a Route Monitoring BMP header + the raw BGP UPDATE PDU cached in bmq
+ * to the pullwr of this BMP session.
+ */
+static void bmp_monitor_packet_write(struct bmp *bmp, struct bmp_mirrorq *bmq,
+				     struct peer *peer, uint8_t adjflag)
+{
+	struct stream *hdr;
+	struct timeval uptime_real;
+	uint8_t peer_type_flag;
+	uint64_t peer_distinguisher = 0;
+
+	monotime_to_realtime(&bmq->tv, &uptime_real);
+
+	peer_type_flag = bmp_get_peer_type(peer);
+
+	if (bmp_get_peer_distinguisher(peer->bgp, AFI_UNSPEC, peer_type_flag,
+				       &peer_distinguisher))
+		return;
+
+	hdr = stream_new(BGP_MAX_PACKET_SIZE);
+	bmp_common_hdr(hdr, BMP_VERSION_3, BMP_TYPE_ROUTE_MONITORING);
+	bmp_per_peer_hdr(hdr, peer->bgp, peer, adjflag, peer_type_flag,
+			 peer_distinguisher, &uptime_real);
+	stream_putl_at(hdr, BMP_LENGTH_POS, stream_get_endp(hdr) + bmq->len);
+
+	bmp->cnt_update++;
+	pullwr_write_stream(bmp->pullwr, hdr);
+	pullwr_write(bmp->pullwr, bmq->data, bmq->len);
+	stream_free(hdr);
+}
+
 static struct bmp_mirrorq *bmp_pull_mirror(struct bmp *bmp)
 {
 	struct bmp_mirrorq *bmq;
@@ -1129,6 +1263,19 @@ static bool bmp_wrmirror(struct bmp *bmp, struct pullwr *pullwr)
 		goto out;
 	}
 
+	/* adj-out Route Monitoring path (ported from dev-sonic8.2.2). */
+	if (bmq->bmitype == BMP_ADJ_OUT_POSTPOLICY) {
+		if (bmp_packet_config_check(bmp->targets, bmq->bmitype,
+					    bmq->afi, bmq->safi)) {
+			bmp_monitor_packet_write(bmp, bmq, peer,
+						 BMP_PEER_FLAG_L |
+							 BMP_PEER_FLAG_O);
+			bmp->bmp_stat.bmp_stat_rm_adj_out_post_policy++;
+			written = true;
+		}
+		goto out;
+	}
+
 	peer_type_flag = bmp_get_peer_type_vrf(bmp->targets->bgp->vrf_id);
 
 	if (bmp_get_peer_distinguisher(peer->bgp, AFI_UNSPEC, peer_type_flag, &peer_distinguisher)) {
@@ -1161,6 +1308,103 @@ out:
 	return written;
 }
 
+/* Queue an outgoing UPDATE as an adj-out post-policy Route Monitoring entry.
+ * Ported from dev-sonic8.2.2 commit 2a0f6c49a8, which hooked this directly in
+ * bgp_generate_updgrp_packets(); here it rides the existing bgp_packet_send
+ * hook instead.
+ */
+static void bmp_adj_out_enqueue(struct peer *peer, bgp_size_t size,
+				struct stream *packet)
+{
+	struct bmp_mirrorq *qitem = NULL;
+	struct bmp_bgp *bmpbgp;
+	struct bmp_targets *bt;
+	struct bmp *bmp;
+	struct bgp *bgp_vrf;
+	struct listnode *node;
+	struct timeval tv;
+	iana_afi_t pkt_afi;
+	iana_safi_t pkt_safi;
+
+	gettimeofday(&tv, NULL);
+	bgp_stream_get_afi_safi(packet, &pkt_afi, &pkt_safi);
+
+	qitem = XCALLOC(MTYPE_BMP_MIRRORQ, sizeof(*qitem) + size);
+	qitem->peerid = peer->qobj_node.nid;
+	qitem->tv = tv;
+	qitem->len = size;
+	qitem->bmitype = BMP_ADJ_OUT_POSTPOLICY;
+	qitem->afi = pkt_afi;
+	qitem->safi = pkt_safi;
+	memcpy(qitem->data, packet->data, size);
+
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		if (!bmpbgp)
+			goto out;
+
+		frr_each (bmp_targets, &bmpbgp->targets, bt) {
+			if (!bmp_packet_config_check(bt, qitem->bmitype,
+						     qitem->afi, qitem->safi))
+				continue;
+			frr_each (bmp_session, &bt->sessions, bmp) {
+				qitem->refcount++;
+				if (!bmp->mirrorpos)
+					bmp->mirrorpos = qitem;
+				pullwr_bump(bmp->pullwr);
+			}
+		}
+
+		if (qitem->refcount) {
+			bmpbgp->mirror_qsize += sizeof(*qitem) + size;
+			bmp_mirrorq_add_tail(&bmpbgp->mirrorq, qitem);
+			bmp_mirror_cull(bmpbgp);
+			bmpbgp->mirror_qsizemax = MAX(bmpbgp->mirror_qsizemax,
+						      bmpbgp->mirror_qsize);
+			return;
+		}
+		goto out;
+	}
+
+	for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, bgp_vrf)) {
+		size_t before = qitem->refcount;
+
+		bmpbgp = bmp_bgp_find(bgp_vrf);
+		if (!bmpbgp)
+			continue;
+
+		frr_each (bmp_targets, &bmpbgp->targets, bt) {
+			if (bgp_vrf != peer->bgp &&
+			    !bmp_imported_bgp_find(bt, peer->bgp->name))
+				continue;
+			if (!bmp_packet_config_check(bt, qitem->bmitype,
+						     qitem->afi, qitem->safi))
+				continue;
+
+			frr_each (bmp_session, &bt->sessions, bmp) {
+				qitem->refcount++;
+				if (!bmp->mirrorpos)
+					bmp->mirrorpos = qitem;
+				pullwr_bump(bmp->pullwr);
+			}
+		}
+
+		if (qitem->refcount == before)
+			continue;
+
+		bmpbgp->mirror_qsize += sizeof(*qitem) + size;
+		bmp_mirrorq_add_tail(&bmpbgp->mirrorq, qitem);
+		bmp_mirror_cull(bmpbgp);
+		bmpbgp->mirror_qsizemax = MAX(bmpbgp->mirror_qsizemax,
+					      bmpbgp->mirror_qsize);
+		return;
+	}
+
+out:
+	if (qitem->refcount == 0)
+		XFREE(MTYPE_BMP_MIRRORQ, qitem);
+}
+
 static int bmp_outgoing_packet(struct peer *peer, uint8_t type, bgp_size_t size,
 		struct stream *packet)
 {
@@ -1174,6 +1418,8 @@ static int bmp_outgoing_packet(struct peer *peer, uint8_t type, bgp_size_t size,
 		bbpeer->open_tx_len = size;
 		bbpeer->open_tx = XMALLOC(MTYPE_BMP_OPEN, size);
 		memcpy(bbpeer->open_tx, packet->data, size);
+	} else if (type == BGP_MSG_UPDATE) {
+		bmp_adj_out_enqueue(peer, size, packet);
 	}
 	return 0;
 }
@@ -2416,7 +2662,8 @@ static int bmp_process(struct bgp *bgp, afi_t afi, safi_t safi,
 		bmpbgp = global_bmp_find();
 		if (bmpbgp) {
 			frr_each (bmp_targets, &bmpbgp->targets, bt) {
-				if (!CHECK_FLAG(bt->afimon[afi][safi], ~BMP_MON_LOC_RIB))
+				if (!CHECK_FLAG(bt->afimon[afi][safi],
+						BMP_MON_PREPOLICY | BMP_MON_POSTPOLICY))
 					continue;
 
 				last_item = bmp_process_one(bt, &bt->updhash, &bt->updlist,
@@ -2442,7 +2689,8 @@ static int bmp_process(struct bgp *bgp, afi_t afi, safi_t safi,
 			/* check if any monitoring is enabled (ignoring loc-rib since it
 			 * uses another hook & queue
 			 */
-			if (!CHECK_FLAG(bt->afimon[afi][safi], ~BMP_MON_LOC_RIB))
+			if (!CHECK_FLAG(bt->afimon[afi][safi],
+					BMP_MON_PREPOLICY | BMP_MON_POSTPOLICY))
 				continue;
 
 			if (bgp_vrf != peer->bgp && !bmp_imported_bgp_find(bt, peer->bgp->name))
@@ -3786,10 +4034,12 @@ DEFPY(bmp_stats_send_experimental,
 #define BMP_POLICY_IS_PRE(str) ((str)[1] == 'r')    /* p__r__e-policy */
 
 DEFPY(bmp_monitor_cfg, bmp_monitor_cmd,
-      "[no] bmp monitor <ipv4|ipv6|l2vpn> <unicast|multicast|evpn|vpn> <pre-policy|post-policy|loc-rib>$policy",
+      "[no] bmp monitor <ipv4|ipv6|l2vpn> <unicast|multicast|evpn|vpn> [<adj-in|adj-out>]$adj <pre-policy|post-policy|loc-rib>$policy",
       NO_STR BMP_STR
       "Send BMP route monitoring messages\n" BGP_AF_STR BGP_AF_STR BGP_AF_STR
 	      BGP_AF_STR BGP_AF_STR BGP_AF_STR BGP_AF_STR
+      "Monitor RIB adj-in (received from peer, ported from dev-sonic8.2.2)\n"
+      "Monitor RIB adj-out (advertised to peer, ported from dev-sonic8.2.2)\n"
       "Send state before policy and filter processing\n"
       "Send state with policy and filters applied\n"
       "Send state after decision process is applied\n")
@@ -3798,6 +4048,7 @@ DEFPY(bmp_monitor_cfg, bmp_monitor_cmd,
 	uint8_t flag, prev;
 	afi_t afi;
 	safi_t safi;
+	bool is_adj_out;
 
 	VTY_DECLVAR_CONTEXT_SUB(bmp_targets, bt);
 	struct bmp *bmp;
@@ -3805,12 +4056,22 @@ DEFPY(bmp_monitor_cfg, bmp_monitor_cmd,
 	argv_find_and_parse_afi(argv, argc, &index, &afi);
 	argv_find_and_parse_safi(argv, argc, &index, &safi);
 
-	if (BMP_POLICY_IS_LOCRIB(policy))
+	is_adj_out = (adj && adj[4] == 'o'); /* "adj-in" vs "adj-out" */
+
+	if (BMP_POLICY_IS_LOCRIB(policy)) {
+		if (adj) {
+			vty_out(vty,
+				"%% loc-rib does not accept adj-in/adj-out qualifier\n");
+			return CMD_WARNING_CONFIG_FAILED;
+		}
 		flag = BMP_MON_LOC_RIB;
-	else if (BMP_POLICY_IS_PRE(policy))
-		flag = BMP_MON_PREPOLICY;
-	else
-		flag = BMP_MON_POSTPOLICY;
+	} else if (BMP_POLICY_IS_PRE(policy)) {
+		flag = is_adj_out ? BMP_MON_ADJ_OUT_PREPOLICY
+				  : BMP_MON_PREPOLICY;
+	} else {
+		flag = is_adj_out ? BMP_MON_ADJ_OUT_POSTPOLICY
+				  : BMP_MON_POSTPOLICY;
+	}
 
 	prev = bt->afimon[afi][safi];
 	if (no)
@@ -3820,6 +4081,12 @@ DEFPY(bmp_monitor_cfg, bmp_monitor_cmd,
 
 	if (prev == bt->afimon[afi][safi])
 		return CMD_SUCCESS;
+
+	/* adj-out pre-policy is accepted for config parity with dev-sonic8.2.2
+	 * but no send path exists for it (neither branch actually emits it).
+	 */
+	if (!no && flag == BMP_MON_ADJ_OUT_PREPOLICY)
+		zlog_info("bmp: adj-out pre-policy monitoring is stored but not emitted");
 
 	frr_each (bmp_session, &bt->sessions, bmp)
 		bmp_update_syncro(bmp, afi, safi, NULL);
@@ -4088,6 +4355,16 @@ static int bmp_config_write(struct bgp *bgp, struct vty *vty)
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
 				vty_out(vty, "  bmp monitor %s %s loc-rib\n",
 					afi2str_lower(afi), safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi],
+				       BMP_MON_ADJ_OUT_PREPOLICY))
+				vty_out(vty,
+					"  bmp monitor %s %s adj-out pre-policy\n",
+					afi2str_lower(afi), safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi],
+				       BMP_MON_ADJ_OUT_POSTPOLICY))
+				vty_out(vty,
+					"  bmp monitor %s %s adj-out post-policy\n",
+					afi2str_lower(afi), safi2str(safi));
 		}
 
 		frr_each (bmp_imported_bgps, &bt->imported_bgps, bib)
@@ -4165,6 +4442,16 @@ static int gbmp_config_write(struct vty *vty)
 					afi_str, safi2str(safi));
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
 				vty_out(vty, "    bmp monitor %s %s loc-rib\n",
+					afi_str, safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi],
+				       BMP_MON_ADJ_OUT_PREPOLICY))
+				vty_out(vty,
+					"    bmp monitor %s %s adj-out pre-policy\n",
+					afi_str, safi2str(safi));
+			if (CHECK_FLAG(bt->afimon[afi][safi],
+				       BMP_MON_ADJ_OUT_POSTPOLICY))
+				vty_out(vty,
+					"    bmp monitor %s %s adj-out post-policy\n",
 					afi_str, safi2str(safi));
 		}
 
