@@ -3154,10 +3154,15 @@ int bgp_ls_decode_link_nlri(struct stream *s, struct bgp_ls_nlri *nlri, uint16_t
 		if (bgp_ls_decode_link_descriptor(s, &nlri->nlri_data.link.link_desc,
 						  link_desc_len) < 0)
 			return -1;
-	} else {
-		flog_warn(EC_BGP_LS_PACKET, "BGP-LS: Link NLRI has no Link Descriptor TLVs");
-		return -1;
 	}
+	/*
+	 * A Link NLRI with no Link Descriptor TLVs represents a node-only edge
+	 * (an IS-IS adjacency carrying no link attributes). This is a supported
+	 * feature: the topology still needs the node-to-node connectivity even
+	 * when no link descriptor is available. Deliberately accept it instead
+	 * of rejecting per RFC 7752 Section 3.3 strict validation, otherwise the
+	 * receiver would send a NOTIFICATION and tear down the BGP session.
+	 */
 
 	/* Verify we consumed exactly nlri_length bytes */
 	if (stream_get_getp(s) - start_pos != nlri_length) {
