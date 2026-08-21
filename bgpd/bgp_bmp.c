@@ -3998,8 +3998,7 @@ DEFPY(no_bmp_update_source,
 
 DEFPY(bmp_connect,
       bmp_connect_cmd,
-      "[no] bmp connect HOSTNAME port (1-65535) [vrf VRFNAME$vrfname] {min-retry (100-86400000)|max-retry (100-86400000)} [source-interface <WORD$srcif>]",
-      NO_STR
+      "bmp connect HOSTNAME port (1-65535) [vrf VRFNAME$vrfname] {min-retry (100-86400000)|max-retry (100-86400000)} [source-interface <WORD$srcif>]",
       BMP_STR
       "Actively establish connection to monitoring station\n"
       "Monitoring station hostname or address\n"
@@ -4017,24 +4016,6 @@ DEFPY(bmp_connect,
 	VTY_DECLVAR_CONTEXT_SUB(bmp_targets, bt);
 	struct bmp_active *ba;
 
-	if (no) {
-		ba = bmp_active_find(bt, hostname, port, vrfname);
-		if (!ba) {
-			vty_out(vty, "%% No such active connection found\n");
-			return CMD_WARNING;
-		}
-		/* connection deletion need same hostname port and interface */
-		if (ba->ifsrc || srcif)
-			if ((!ba->ifsrc) || (!srcif) ||
-			    !strcmp(ba->ifsrc, srcif)) {
-				vty_out(vty,
-					"%% No such active connection found\n");
-				return CMD_WARNING;
-			}
-		bmp_active_put(ba);
-		return CMD_SUCCESS;
-	}
-
 	ba = bmp_active_get(bt, hostname, port, vrfname);
 	if (srcif) {
 		if (ba->ifsrc)
@@ -4048,6 +4029,45 @@ DEFPY(bmp_connect,
 	ba->curretry = ba->minretry;
 	bmp_active_setup(ba);
 
+	return CMD_SUCCESS;
+}
+
+DEFPY(no_bmp_connect,
+      no_bmp_connect_cmd,
+      "no bmp connect [HOSTNAME port (1-65535) [vrf VRFNAME$vrfname] [source-interface <WORD$srcif>]]",
+      NO_STR
+      BMP_STR
+      "Actively establish connection to monitoring station\n"
+      "Monitoring station hostname or address\n"
+      "TCP port\n"
+      "TCP port\n"
+      "Open the connection in a VRF\n"
+      "VRF name\n"
+      "Source interface to use\n"
+      "Define an interface\n")
+{
+	VTY_DECLVAR_CONTEXT_SUB(bmp_targets, bt);
+	struct bmp_active *ba;
+
+	if (!hostname) {
+		frr_each_safe (bmp_actives, &bt->actives, ba)
+			bmp_active_put(ba);
+		return CMD_SUCCESS;
+	}
+
+	ba = bmp_active_find(bt, hostname, port, vrfname);
+	if (!ba) {
+		vty_out(vty, "%% No such active connection found\n");
+		return CMD_WARNING;
+	}
+
+	/* deletion also has to match the configured source-interface */
+	if (srcif && (!ba->ifsrc || strcmp(ba->ifsrc, srcif) != 0)) {
+		vty_out(vty, "%% No such active connection found\n");
+		return CMD_WARNING;
+	}
+
+	bmp_active_put(ba);
 	return CMD_SUCCESS;
 }
 
@@ -4608,6 +4628,7 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(BMP_NODE, &bmp_listener_cmd);
 	install_element(BMP_NODE, &no_bmp_listener_cmd);
 	install_element(BMP_NODE, &bmp_connect_cmd);
+	install_element(BMP_NODE, &no_bmp_connect_cmd);
 	install_element(BMP_NODE, &bmp_acl_cmd);
 	install_element(BMP_NODE, &bmp_stats_send_experimental_cmd);
 	install_element(BMP_NODE, &bmp_stats_cmd);
@@ -4618,6 +4639,7 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(BMP_NODE, &no_bmp_update_source_cmd);
 
 	install_element(GBMPINS_NODE, &bmp_connect_cmd);
+	install_element(GBMPINS_NODE, &no_bmp_connect_cmd);
 	install_element(GBMPINS_NODE, &bmp_listener_cmd);
 	install_element(GBMPINS_NODE, &no_bmp_listener_cmd);
 	install_element(GBMPINS_NODE, &bmp_monitor_cmd);
