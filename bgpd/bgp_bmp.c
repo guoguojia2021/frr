@@ -3223,6 +3223,7 @@ static void bmp_targets_put(struct bmp_targets *bt)
 
 	XFREE(MTYPE_BMP_ACLNAME, bt->acl_name);
 	XFREE(MTYPE_BMP_ACLNAME, bt->acl6_name);
+	sockunion_free(bt->update_source);
 	bmp_session_fini(&bt->sessions);
 
 	XFREE(MTYPE_BMP_TARGETSNAME, bt->name);
@@ -3430,6 +3431,7 @@ static void bmp_active_connect(struct bmp_active *ba)
 	struct interface *ifp;
 	vrf_id_t vrf_id = VRF_DEFAULT;
 	int res_bind;
+	union sockunion *bindsrc;
 
 	for (; ba->addrpos < ba->addrtotal; ba->addrpos++) {
 		if (ba->ifsrc) {
@@ -3464,13 +3466,19 @@ static void bmp_active_connect(struct bmp_active *ba)
 
 		set_nonblocking(ba->socket);
 
-		if (!sockunion_is_null(&ba->addrsrc)) {
-			res_bind = sockunion_bind(ba->socket, &ba->addrsrc, 0,
-						  &ba->addrsrc);
+		/* per-connect "source-interface" wins over the targets-wide
+		 * "bmp update-source".
+		 */
+		bindsrc = !sockunion_is_null(&ba->addrsrc) ? &ba->addrsrc
+							  : ba->targets->update_source;
+
+		if (bindsrc) {
+			res_bind = sockunion_bind(ba->socket, bindsrc, 0,
+						  bindsrc);
 			if (res_bind < 0) {
 				zlog_warn(
 					"bmp[%s]: no bind currently to source address %pSU:%d",
-					ba->hostname, &ba->addrsrc, ba->port);
+					ba->hostname, bindsrc, ba->port);
 				close(ba->socket);
 				ba->socket = -1;
 				sockunion_init(&ba->addrsrc);
@@ -3908,6 +3916,54 @@ DEFPY(no_bmp_listener_main,
 	}
 	bmp_listener_stop(bl);
 	bmp_listener_put(bl);
+	return CMD_SUCCESS;
+}
+
+DEFPY(bmp_update_source,
+      bmp_update_source_cmd,
+      "bmp update-source <A.B.C.D|X:X::X:X>$source",
+      BMP_STR
+      "Source of bmp connection\n"
+      "IPv4 address\n"
+      "IPv6 address\n")
+{
+	VTY_DECLVAR_CONTEXT_SUB(bmp_targets, bt);
+	struct bmp *bmp;
+
+	if (bt->update_source && sockunion_cmp(bt->update_source, source) == 0)
+		return CMD_SUCCESS;
+
+	sockunion_free(bt->update_source);
+	bt->update_source = sockunion_dup(source);
+
+	/* existing sessions must be re-established from the new source;
+	 * bmp_close() reschedules the active connect timer.
+	 */
+	frr_each_safe (bmp_session, &bt->sessions, bmp) {
+		bmp_close(bmp);
+		bmp_free(bmp);
+	}
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(no_bmp_update_source,
+      no_bmp_update_source_cmd,
+      "no bmp update-source [<A.B.C.D|X:X::X:X>]",
+      NO_STR
+      BMP_STR
+      "Source of bmp connection\n"
+      "IPv4 address\n"
+      "IPv6 address\n")
+{
+	VTY_DECLVAR_CONTEXT_SUB(bmp_targets, bt);
+
+	if (!bt->update_source)
+		return CMD_SUCCESS;
+
+	sockunion_free(bt->update_source);
+	bt->update_source = NULL;
+
 	return CMD_SUCCESS;
 }
 
@@ -4385,6 +4441,11 @@ static int bmp_config_write(struct bgp *bgp, struct vty *vty)
 			else
 				vty_out(vty, "\n");
 		}
+
+		if (bt->update_source)
+			vty_out(vty, "  bmp update-source %pSU\n",
+				bt->update_source);
+
 		vty_out(vty, " exit\n");
 	}
 
@@ -4505,6 +4566,8 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(BMP_NODE, &bmp_monitor_cmd);
 	install_element(BMP_NODE, &bmp_mirror_cmd);
 	install_element(BMP_NODE, &bmp_import_vrf_cmd);
+	install_element(BMP_NODE, &bmp_update_source_cmd);
+	install_element(BMP_NODE, &no_bmp_update_source_cmd);
 
 	install_element(GBMPINS_NODE, &bmp_connect_cmd);
 	install_element(GBMPINS_NODE, &bmp_listener_cmd);
@@ -4512,6 +4575,8 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(GBMPINS_NODE, &bmp_monitor_cmd);
 	install_element(GBMPINS_NODE, &bmp_stats_cmd);
 	install_element(GBMPINS_NODE, &bmp_mirror_cmd);
+	install_element(GBMPINS_NODE, &bmp_update_source_cmd);
+	install_element(GBMPINS_NODE, &no_bmp_update_source_cmd);
 
 	install_element(BGP_NODE, &bmp_mirror_limit_cmd);
 	install_element(BGP_NODE, &no_bmp_mirror_limit_cmd);
