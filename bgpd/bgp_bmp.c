@@ -341,6 +341,15 @@ static int bmp_active_cmp(const struct bmp_active *a,
 		return -1;
 	if (a->port > b->port)
 		return 1;
+	if (!a->vrfname && b->vrfname)
+		return -1;
+	if (a->vrfname && !b->vrfname)
+		return 1;
+	if (a->vrfname && b->vrfname) {
+		c = strcmp(a->vrfname, b->vrfname);
+		if (c)
+			return c;
+	}
 	return 0;
 }
 
@@ -3373,20 +3382,23 @@ static void bmp_listener_stop(struct bmp_listener *bl)
 }
 
 static struct bmp_active *bmp_active_find(struct bmp_targets *bt,
-					  const char *hostname, int port)
+					  const char *hostname, int port,
+					  const char *vrfname)
 {
 	struct bmp_active dummy;
 	dummy.hostname = (char *)hostname;
 	dummy.port = port;
+	dummy.vrfname = (char *)vrfname;
 	return bmp_actives_find(&bt->actives, &dummy);
 }
 
 static struct bmp_active *bmp_active_get(struct bmp_targets *bt,
-					 const char *hostname, int port)
+					 const char *hostname, int port,
+					 const char *vrfname)
 {
 	struct bmp_active *ba;
 
-	ba = bmp_active_find(bt, hostname, port);
+	ba = bmp_active_find(bt, hostname, port, vrfname);
 	if (ba)
 		return ba;
 
@@ -3394,6 +3406,8 @@ static struct bmp_active *bmp_active_get(struct bmp_targets *bt,
 	ba->targets = bt;
 	ba->hostname = XSTRDUP(MTYPE_TMP, hostname);
 	ba->port = port;
+	if (vrfname)
+		ba->vrfname = XSTRDUP(MTYPE_TMP, vrfname);
 	ba->minretry = BMP_DFLT_MINRETRY;
 	ba->maxretry = BMP_DFLT_MAXRETRY;
 	ba->socket = -1;
@@ -3419,6 +3433,7 @@ static void bmp_active_put(struct bmp_active *ba)
 		close(ba->socket);
 
 	XFREE(MTYPE_TMP, ba->ifsrc);
+	XFREE(MTYPE_TMP, ba->vrfname);
 	XFREE(MTYPE_TMP, ba->hostname);
 	XFREE(MTYPE_BMP_ACTIVE, ba);
 }
@@ -3429,15 +3444,25 @@ static void bmp_active_connect(struct bmp_active *ba)
 {
 	enum connect_result res;
 	struct interface *ifp;
+	struct vrf *vrf = NULL;
 	vrf_id_t vrf_id = VRF_DEFAULT;
 	int res_bind;
 	union sockunion *bindsrc;
 
 	for (; ba->addrpos < ba->addrtotal; ba->addrpos++) {
-		if (ba->ifsrc) {
-			if (ba->targets && ba->targets->bgp)
-				vrf_id = ba->targets->bgp->vrf_id;
+		if (ba->vrfname) {
+			vrf = vrf_lookup_by_name(ba->vrfname);
+			if (!vrf) {
+				zlog_warn("bmp[%s]: failed to find vrf %s",
+					  ba->hostname, ba->vrfname);
+				continue;
+			}
+			vrf_id = vrf->vrf_id;
+		} else if (ba->targets && ba->targets->bgp) {
+			vrf_id = ba->targets->bgp->vrf_id;
+		}
 
+		if (ba->ifsrc) {
 			/* find interface and related */
 			/* address with same family   */
 			ifp = if_lookup_by_name(ba->ifsrc, vrf_id);
@@ -3457,7 +3482,11 @@ static void bmp_active_connect(struct bmp_active *ba)
 				  ba->ifsrc, &ba->addrsrc);
 		}
 
-		ba->socket = sockunion_socket(&ba->addrs[ba->addrpos]);
+		if (vrf)
+			ba->socket = vrf_sockunion_socket(&ba->addrs[ba->addrpos],
+							  vrf->vrf_id, vrf->name);
+		else
+			ba->socket = sockunion_socket(&ba->addrs[ba->addrpos]);
 		if (ba->socket < 0) {
 			zlog_debug("bmp[%s]: failed to create socket",
 				  ba->hostname);
@@ -3969,13 +3998,15 @@ DEFPY(no_bmp_update_source,
 
 DEFPY(bmp_connect,
       bmp_connect_cmd,
-      "[no] bmp connect HOSTNAME port (1-65535) {min-retry (100-86400000)|max-retry (100-86400000)} [source-interface <WORD$srcif>]",
+      "[no] bmp connect HOSTNAME port (1-65535) [vrf VRFNAME$vrfname] {min-retry (100-86400000)|max-retry (100-86400000)} [source-interface <WORD$srcif>]",
       NO_STR
       BMP_STR
       "Actively establish connection to monitoring station\n"
       "Monitoring station hostname or address\n"
       "TCP port\n"
       "TCP port\n"
+      "Open the connection in a VRF\n"
+      "VRF name\n"
       "Minimum connection retry interval\n"
       "Minimum connection retry interval (milliseconds)\n"
       "Maximum connection retry interval\n"
@@ -3987,7 +4018,7 @@ DEFPY(bmp_connect,
 	struct bmp_active *ba;
 
 	if (no) {
-		ba = bmp_active_find(bt, hostname, port);
+		ba = bmp_active_find(bt, hostname, port, vrfname);
 		if (!ba) {
 			vty_out(vty, "%% No such active connection found\n");
 			return CMD_WARNING;
@@ -4004,7 +4035,7 @@ DEFPY(bmp_connect,
 		return CMD_SUCCESS;
 	}
 
-	ba = bmp_active_get(bt, hostname, port);
+	ba = bmp_active_get(bt, hostname, port, vrfname);
 	if (srcif) {
 		if (ba->ifsrc)
 			XFREE(MTYPE_TMP, ba->ifsrc);
@@ -4432,8 +4463,13 @@ static int bmp_config_write(struct bgp *bgp, struct vty *vty)
 			vty_out(vty, "   bmp listener %pSU port %d\n", &bl->addr, bl->port);
 
 		frr_each (bmp_actives, &bt->actives, ba) {
-			vty_out(vty, "  bmp connect %s port %u min-retry %u max-retry %u",
-				ba->hostname, ba->port,
+			vty_out(vty, "  bmp connect %s port %u", ba->hostname,
+				ba->port);
+
+			if (ba->vrfname)
+				vty_out(vty, " vrf %s", ba->vrfname);
+
+			vty_out(vty, " min-retry %u max-retry %u",
 				ba->minretry, ba->maxretry);
 
 			if (ba->ifsrc)
@@ -4524,9 +4560,21 @@ static int gbmp_config_write(struct vty *vty)
 				sockunion2str(&bl->addr, buf, SU_ADDRSTRLEN),
 				bl->port);
 
-		frr_each (bmp_actives, &bt->actives, ba)
-			vty_out(vty, "    bmp connect %s port %u min-retry %u max-retry %u\n",
-				ba->hostname, ba->port, ba->minretry, ba->maxretry);
+		frr_each (bmp_actives, &bt->actives, ba) {
+			vty_out(vty, "    bmp connect %s port %u", ba->hostname,
+				ba->port);
+
+			if (ba->vrfname)
+				vty_out(vty, " vrf %s", ba->vrfname);
+
+			vty_out(vty, " min-retry %u max-retry %u",
+				ba->minretry, ba->maxretry);
+
+			if (ba->ifsrc)
+				vty_out(vty, " source-interface %s\n", ba->ifsrc);
+			else
+				vty_out(vty, "\n");
+		}
 
 		if (bt->update_source)
 			vty_out(vty, "    bmp update-source %s\n",

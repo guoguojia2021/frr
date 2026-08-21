@@ -211,6 +211,8 @@ struct bmp_active {
 	char *hostname;
 	int port;
 	unsigned minretry, maxretry;
+	/* VRF the outbound connection is opened in; NULL means default VRF */
+	char *vrfname;
 	char *ifsrc;
 	union sockunion addrsrc;
 
