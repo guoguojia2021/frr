@@ -4345,12 +4345,13 @@ static int bmp_config_write(struct bgp *bgp, struct vty *vty)
 		FOREACH_AFI_SAFI (afi, safi) {
 			if (CHECK_FLAG(bt->afimon[afi][safi],
 				       BMP_MON_PREPOLICY))
-				vty_out(vty, "  bmp monitor %s %s pre-policy\n",
+				vty_out(vty,
+					"  bmp monitor %s %s adj-in pre-policy\n",
 					afi2str_lower(afi), safi2str(safi));
 			if (CHECK_FLAG(bt->afimon[afi][safi],
 				       BMP_MON_POSTPOLICY))
 				vty_out(vty,
-					"  bmp monitor %s %s post-policy\n",
+					"  bmp monitor %s %s adj-in post-policy\n",
 					afi2str_lower(afi), safi2str(safi));
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
 				vty_out(vty, "  bmp monitor %s %s loc-rib\n",
@@ -4435,10 +4436,12 @@ static int gbmp_config_write(struct vty *vty)
 			const char *afi_str = (afi == AFI_IP) ? "ipv4" : "ipv6";
 
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_PREPOLICY))
-				vty_out(vty, "    bmp monitor %s %s pre-policy\n",
+				vty_out(vty,
+					"    bmp monitor %s %s adj-in pre-policy\n",
 					afi_str, safi2str(safi));
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_POSTPOLICY))
-				vty_out(vty, "    bmp monitor %s %s post-policy\n",
+				vty_out(vty,
+					"    bmp monitor %s %s adj-in post-policy\n",
 					afi_str, safi2str(safi));
 			if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
 				vty_out(vty, "    bmp monitor %s %s loc-rib\n",
