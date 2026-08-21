@@ -150,7 +150,13 @@ static void bgp_start_interface_nbrs(struct bgp *bgp, struct interface *ifp)
 			connection = peer->connection;
 			if (peer_active(connection) == BGP_PEER_ACTIVE)
 				BGP_EVENT_ADD(connection, BGP_Stop);
-			if (!connection->t_start) {
+			if (!peer->established) {
+				/* First establishment starts immediately; the
+				 * start-timer damping is for reconnection
+				 * after interface flaps.
+				 */
+				BGP_EVENT_ADD(connection, BGP_Start);
+			} else if (!connection->t_start) {
 				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 					     peer->v_start);
 			}

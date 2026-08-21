@@ -492,7 +492,13 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 				connection = peer->connection;
 				if (peer_active(connection) == BGP_PEER_ACTIVE)
 					BGP_EVENT_ADD(connection, BGP_Stop);
-				if (!connection->t_start) {
+				if (!peer->established) {
+					/* first establishment: start
+					 * immediately, damping is only for
+					 * flap reconnection
+					 */
+					BGP_EVENT_ADD(connection, BGP_Start);
+				} else if (!connection->t_start) {
 					BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 						     peer->v_start);
 				}
@@ -541,7 +547,12 @@ void bgp_connected_add(struct bgp *bgp, struct connected *ifc)
 			connection = peer->connection;
 			if (peer_active(connection) == BGP_PEER_ACTIVE)
 				BGP_EVENT_ADD(connection, BGP_Stop);
-			if (!connection->t_start) {
+			if (!peer->established) {
+				/* first establishment: start immediately,
+				 * damping is only for flap reconnection
+				 */
+				BGP_EVENT_ADD(connection, BGP_Start);
+			} else if (!connection->t_start) {
 				BGP_TIMER_ON(connection->t_start, bgp_start_timer,
 					     peer->v_start);
 			}

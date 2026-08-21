@@ -2753,8 +2753,7 @@ void bgp_fsm_nht_update(struct peer_connection *connection, struct peer *peer,
 	case Active:
 		if (has_valid_nexthops) {
 			EVENT_OFF(connection->t_connect);
-			BGP_TIMER_ON(connection->t_connect, bgp_connect_timer,
-					     peer->v_start);
+			BGP_EVENT_ADD(connection, ConnectRetry_timer_expired);
 		}
 		break;
 	case OpenSent:
