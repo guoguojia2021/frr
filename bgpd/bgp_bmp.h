@@ -223,6 +223,8 @@ struct bmp_active {
 	union sockunion addrs[8];
 	int socket;
 	const char *last_err;
+	/* monotime when the current connect attempt started */
+	long connect_time;
 	struct event *t_timer, *t_read, *t_write;
 };
 

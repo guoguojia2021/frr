@@ -62,6 +62,7 @@ static void bmp_send_all_bgp(struct peer *peer, bool down);
 static struct bmp_imported_bgp *bmp_imported_bgp_find(struct bmp_targets *bt, char *name);
 static void bmp_stats_per_instance(struct bgp *bgp, struct bmp_targets *bt);
 static void bmp_bgp_peer_vrf(struct bmp_bgp_peer *bbpeer, struct bgp *bgp);
+static void bmp_statistics_peer_state_update(struct peer *peer, bool down);
 
 DEFINE_MGROUP(BMP, "BMP (BGP Monitoring Protocol)");
 
@@ -622,6 +623,7 @@ static int bmp_send_initiation(struct bmp *bmp)
 
 	pullwr_write_stream(bmp->pullwr, s);
 	stream_free(s);
+	bmp->bmp_stat.bmp_stat_initiation++;
 	return 0;
 }
 
@@ -804,6 +806,7 @@ static int bmp_send_peerup_per_instance(struct bmp *bmp, struct bgp *bgp)
 		if (s) {
 			pullwr_write_stream(bmp->pullwr, s);
 			stream_free(s);
+			bmp->bmp_stat.bmp_stat_peer_up++;
 		}
 	}
 	return 0;
@@ -1474,6 +1477,7 @@ static int bmp_peer_status_changed(struct peer *peer)
 	}
 
 	bmp_send_all_bgp(peer, false);
+	bmp_statistics_peer_state_update(peer, false);
 	return 0;
 }
 
@@ -1492,6 +1496,7 @@ static int bmp_peer_backward(struct peer *peer)
 	}
 
 	bmp_send_all_bgp(peer, true);
+	bmp_statistics_peer_state_update(peer, true);
 	return 0;
 }
 
@@ -1555,6 +1560,7 @@ static void bmp_eor(struct bmp *bmp, afi_t afi, safi_t safi, uint8_t flags, uint
 				stream_get_endp(s) + stream_get_endp(s2));
 
 		bmp->cnt_update++;
+		bmp->bmp_stat.bmp_stat_rm_eor++;
 		pullwr_write_stream(bmp->pullwr, s2);
 		pullwr_write_stream(bmp->pullwr, s);
 		stream_free(s2);
@@ -1990,6 +1996,10 @@ static void bmp_monitor(struct bmp *bmp, struct peer *peer, uint8_t flags,
 			stream_get_endp(hdr) + stream_get_endp(msg));
 
 	bmp->cnt_update++;
+	if (attr)
+		bmp->bmp_stat.bmp_stat_rm_update++;
+	else
+		bmp->bmp_stat.bmp_stat_rm_withdraw++;
 	pullwr_write_stream(bmp->pullwr, hdr);
 	pullwr_write_stream(bmp->pullwr, msg);
 	stream_free(hdr);
@@ -2549,6 +2559,7 @@ static bool bmp_wrqueue(struct bmp *bmp, struct pullwr *pullwr)
 		bmp_monitor(bmp, peer, 0, peer_type_flag, &bqe->p, prd, adjin ? adjin->attr : NULL,
 			    afi, safi, adjin ? adjin->uptime : monotime(NULL),
 			    adjin_num_labels ? &adjin->labels->label[0] : NULL, adjin_num_labels);
+		bmp->bmp_stat.bmp_stat_rm_adj_in_pre_policy++;
 		written = true;
 	}
 
@@ -3276,6 +3287,30 @@ static struct bmp_imported_bgp *bmp_imported_bgp_find(struct bmp_targets *bt, ch
 	return bmp_imported_bgps_find(&bt->imported_bgps, &dummy);
 }
 
+/* Feed the per-session peer-up/peer-down counters shown by "show bmp".
+ * Ported from dev-sonic8.2.2 commit 2a0f6c49a8.
+ */
+static void bmp_statistics_peer_state_update(struct peer *peer, bool down)
+{
+	struct bmp_bgp *bmpbgp;
+	struct bmp_targets *bt;
+	struct bmp *bmp;
+	bool up = !down && peer->connection->status == Established;
+
+	bmpbgp = is_gbmp_en() ? global_bmp_find() : bmp_bgp_find(peer->bgp);
+	if (!bmpbgp)
+		return;
+
+	frr_each (bmp_targets, &bmpbgp->targets, bt) {
+		frr_each (bmp_session, &bt->sessions, bmp) {
+			if (up)
+				bmp->bmp_stat.bmp_stat_peer_up++;
+			else
+				bmp->bmp_stat.bmp_stat_peer_down++;
+		}
+	}
+}
+
 static void bmp_send_all_bgp(struct peer *peer, bool down)
 {
 	struct bmp_bgp *bmpbgp = bmp_bgp_find(peer->bgp);
@@ -3642,6 +3677,7 @@ static void bmp_active_setup(struct bmp_active *ba)
 	EVENT_OFF(ba->t_timer);
 	EVENT_OFF(ba->t_read);
 	EVENT_OFF(ba->t_write);
+	ba->connect_time = 0;
 
 	if (ba->bmp)
 		return;
@@ -3655,6 +3691,7 @@ static void bmp_active_setup(struct bmp_active *ba)
 		event_add_timer_msec(bm->master, bmp_active_thread, ba,
 				     ba->curretry, &ba->t_timer);
 	else {
+		ba->connect_time = (long)monotime(NULL);
 		event_add_read(bm->master, bmp_active_thread, ba, ba->socket,
 			       &ba->t_read);
 		event_add_write(bm->master, bmp_active_thread, ba, ba->socket,
@@ -4264,6 +4301,276 @@ DEFPY(no_bmp_mirror_limit_cfg,
 }
 
 
+static void bmp_show_adj_policy(struct bmp_targets *bt, struct vty *vty)
+{
+	afi_t afi;
+	safi_t safi;
+
+	vty_out(vty, "  Targets \"%s\":\n", bt->name);
+	vty_out(vty, "    Route Mirroring %sabled\n",
+		bt->mirror ? "en" : "dis");
+
+	FOREACH_AFI_SAFI (afi, safi) {
+		if (!bt->afimon[afi][safi])
+			continue;
+
+		if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_ADJ_IN_PREPOLICY))
+			vty_out(vty, "    Route Monitoring %s %s adj-in pre-policy\n",
+				afi2str(afi), safi2str(safi));
+		if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_ADJ_IN_POSTPOLICY))
+			vty_out(vty, "    Route Monitoring %s %s adj-in post-policy\n",
+				afi2str(afi), safi2str(safi));
+		if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_LOC_RIB))
+			vty_out(vty, "    Route Monitoring %s %s loc-rib\n",
+				afi2str(afi), safi2str(safi));
+		if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_ADJ_OUT_PREPOLICY))
+			vty_out(vty, "    Route Monitoring %s %s adj-out pre-policy\n",
+				afi2str(afi), safi2str(safi));
+		if (CHECK_FLAG(bt->afimon[afi][safi], BMP_MON_ADJ_OUT_POSTPOLICY))
+			vty_out(vty, "    Route Monitoring %s %s adj-out post-policy\n",
+				afi2str(afi), safi2str(safi));
+	}
+}
+
+static void bmp_show_outbound_conn_info(struct bmp_targets *bt, struct vty *vty)
+{
+	struct bmp_active *ba;
+	struct ttable *tt;
+	char uptime[BGP_UPTIME_LEN];
+	char *out;
+
+	vty_out(vty, "\n    Outbound connections:\n");
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "remote|vrf|state|desc|timer|local|retry(min/max/cur)");
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	frr_each (bmp_actives, &bt->actives, ba) {
+		const char *state_str = "?";
+		const char *vrf_str = ba->vrfname ? ba->vrfname
+						  : VRF_DEFAULT_NAME;
+
+		if (ba->bmp) {
+			peer_uptime(ba->bmp->t_up.tv_sec, uptime,
+				    sizeof(uptime), false, NULL);
+			ttable_add_row(tt, "%s:%d|%s|Up|%s|%s|%pSU|%d/%d/%d",
+				       ba->hostname, ba->port, vrf_str,
+				       ba->bmp->remote, uptime, &ba->addrsrc,
+				       ba->minretry, ba->maxretry,
+				       ba->curretry);
+			continue;
+		}
+
+		uptime[0] = '\0';
+
+		if (ba->t_timer) {
+			long trem = event_timer_remain_second(ba->t_timer);
+
+			peer_uptime(monotime(NULL) - trem, uptime,
+				    sizeof(uptime), false, NULL);
+			state_str = "RetryWait";
+		} else if (ba->t_read) {
+			if (ba->connect_time)
+				peer_uptime((time_t)ba->connect_time, uptime,
+					    sizeof(uptime), false, NULL);
+			state_str = "Connecting";
+		} else if (ba->resq.callback) {
+			state_str = "Resolving";
+		}
+
+		ttable_add_row(tt, "%s:%d|%s|%s|%s|%s|%pSU|%d/%d/%d",
+			       ba->hostname, ba->port, vrf_str, state_str,
+			       ba->last_err ? ba->last_err : "", uptime,
+			       &ba->addrsrc, ba->minretry, ba->maxretry,
+			       ba->curretry);
+	}
+
+	out = ttable_dump(tt, "\n");
+	vty_out(vty, "%s", out);
+	XFREE(MTYPE_TMP_TTABLE, out);
+	ttable_del(tt);
+}
+
+static void bmp_show_connected_session_info(struct bmp_targets *bt,
+					    struct vty *vty)
+{
+	struct bmp *bmp;
+	struct ttable *tt;
+	char uptime[BGP_UPTIME_LEN];
+	char *out;
+
+	vty_out(vty, "\n    %zu connected clients:\n",
+		bmp_session_count(&bt->sessions));
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "remote|uptime|MonSent|MirrSent|MirrLost|ByteSent|ByteQ|ByteQKernel");
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	frr_each (bmp_session, &bt->sessions, bmp) {
+		uint64_t total;
+		size_t q, kq;
+
+		pullwr_stats(bmp->pullwr, &total, &q, &kq);
+		peer_uptime(bmp->t_up.tv_sec, uptime, sizeof(uptime), false,
+			    NULL);
+
+		ttable_add_row(tt, "%s|%s|%Lu|%Lu|%Lu|%Lu|%zu|%zu",
+			       bmp->remote, uptime, bmp->cnt_update,
+			       bmp->cnt_mirror, bmp->cnt_mirror_overruns,
+			       total, q, kq);
+	}
+
+	out = ttable_dump(tt, "\n");
+	vty_out(vty, "%s", out);
+	XFREE(MTYPE_TMP_TTABLE, out);
+	ttable_del(tt);
+	vty_out(vty, "\n");
+}
+
+static void bmp_show_msg_stat_info(struct bmp_targets *bt, struct vty *vty)
+{
+	struct bmp *bmp;
+
+	vty_out(vty, "\n  Targets \"%s\" Statistics:\n", bt->name);
+
+	frr_each (bmp_session, &bt->sessions, bmp) {
+		struct bmp_statistics *st = &bmp->bmp_stat;
+		uint64_t total;
+		size_t q, kq;
+		uint64_t total_msg;
+
+		pullwr_stats(bmp->pullwr, &total, &q, &kq);
+
+		total_msg = st->bmp_stat_initiation + st->bmp_stat_termination +
+			    st->bmp_stat_peer_up + st->bmp_stat_peer_down +
+			    bmp->cnt_update;
+
+		vty_out(vty, "    BMP Session %s\n", bmp->remote);
+		vty_out(vty, "      INITIATION    :  %Lu\n",
+			st->bmp_stat_initiation);
+		vty_out(vty, "      TERMINATION   :  %Lu\n",
+			st->bmp_stat_termination);
+		vty_out(vty, "      PEER-UP       :  %Lu\n",
+			st->bmp_stat_peer_up);
+		vty_out(vty, "      PEER-DOWN     :  %Lu\n",
+			st->bmp_stat_peer_down);
+		vty_out(vty, "      ROUTE-MON     :  %Lu\n", bmp->cnt_update);
+		vty_out(vty, "        EOR         :  %Lu\n",
+			st->bmp_stat_rm_eor);
+		vty_out(vty, "        UPDATE      :  %Lu\n",
+			st->bmp_stat_rm_update);
+		vty_out(vty, "        WITHDRAW    :  %Lu\n",
+			st->bmp_stat_rm_withdraw);
+		vty_out(vty, "        ADJIN-PRE   :  %Lu\n",
+			st->bmp_stat_rm_adj_in_pre_policy);
+		vty_out(vty, "        ADJIN-POST  :  %Lu\n",
+			st->bmp_stat_rm_adj_in_post_policy);
+		vty_out(vty, "        ADJOUT-POST :  %Lu\n",
+			st->bmp_stat_rm_adj_out_post_policy);
+		vty_out(vty, "    Total message sent    : %Lu\n", total_msg);
+		vty_out(vty, "    Total bytes sent      : %Lu\n", total);
+		vty_out(vty, "    Total message pending : %zu\n", q + kq);
+	}
+}
+
+static void bmp_show_bgp_peers_info(struct vty *vty)
+{
+	struct bgp *bgp;
+	struct peer *peer;
+	struct listnode *lnbgp, *lnpeer;
+	struct ttable *tt;
+	char *out;
+
+	vty_out(vty, "\nBGP Peers monitored by BMP:\n");
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "Neighbor|RemoteAS|LocalAS|VRF");
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	for (ALL_LIST_ELEMENTS_RO(bm->bgp, lnbgp, bgp)) {
+		for (ALL_LIST_ELEMENTS_RO(bgp->peer, lnpeer, peer))
+			ttable_add_row(tt, "%s|%u|%u|%s", peer->host, peer->as,
+				       peer->local_as,
+				       bgp->name ? bgp->name
+						 : VRF_DEFAULT_NAME);
+	}
+
+	out = ttable_dump(tt, "\n");
+	vty_out(vty, "%s", out);
+	XFREE(MTYPE_TMP_TTABLE, out);
+	ttable_del(tt);
+	vty_out(vty, "\n");
+}
+
+static void bmp_show_info(struct bmp_bgp *bmpbgp, struct vty *vty)
+{
+	struct bmp_targets *bt;
+	struct bmp_listener *bl;
+
+	if (is_gbmp_en())
+		vty_out(vty, "Global BMP state:\n\n");
+	else
+		vty_out(vty, "BMP state for BGP %s:\n\n",
+			bmpbgp->bgp->name_pretty);
+
+	vty_out(vty, "  Route Mirroring %9zu bytes (%zu messages) pending\n",
+		bmpbgp->mirror_qsize, bmp_mirrorq_count(&bmpbgp->mirrorq));
+	vty_out(vty, "                  %9zu bytes maximum buffer used\n",
+		bmpbgp->mirror_qsizemax);
+	if (bmpbgp->mirror_qsizelimit != ~0UL)
+		vty_out(vty, "                  %9zu bytes buffer size limit\n",
+			bmpbgp->mirror_qsizelimit);
+	vty_out(vty, "\n");
+
+	frr_each (bmp_targets, &bmpbgp->targets, bt) {
+		bmp_show_adj_policy(bt, vty);
+
+		vty_out(vty, "    Listeners:\n");
+		frr_each (bmp_listeners, &bt->listeners, bl)
+			vty_out(vty, "      %pSU:%d\n", &bl->addr, bl->port);
+
+		bmp_show_outbound_conn_info(bt, vty);
+		bmp_show_connected_session_info(bt, vty);
+	}
+}
+
+/* per-target detail view, reachable through "show bmp NAME" */
+static void bmp_show_target(struct bmp_targets *bt, struct vty *vty)
+{
+	if (is_gbmp_en())
+		vty_out(vty, "Global BMP state:\n\n");
+	else
+		vty_out(vty, "BMP state for BGP %s:\n\n",
+			bt->bmpbgp->bgp->name_pretty);
+
+	vty_out(vty, "  Route Mirroring %9zu bytes (%zu messages) pending\n",
+		bt->bmpbgp->mirror_qsize,
+		bmp_mirrorq_count(&bt->bmpbgp->mirrorq));
+	vty_out(vty, "                  %9zu bytes maximum buffer used\n",
+		bt->bmpbgp->mirror_qsizemax);
+	if (bt->bmpbgp->mirror_qsizelimit != ~0UL)
+		vty_out(vty, "                  %9zu bytes buffer size limit\n",
+			bt->bmpbgp->mirror_qsizelimit);
+	vty_out(vty, "\n");
+
+	bmp_show_adj_policy(bt, vty);
+	bmp_show_outbound_conn_info(bt, vty);
+	bmp_show_connected_session_info(bt, vty);
+	bmp_show_msg_stat_info(bt, vty);
+	bmp_show_bgp_peers_info(vty);
+}
+
+/* extra per-session statistics appended to "show bmp" under global BMP */
+static void bmp_show_extend_info(struct bmp_bgp *bmpbgp, struct vty *vty)
+{
+	struct bmp_targets *bt;
+
+	if (!is_gbmp_en())
+		return;
+
+	frr_each (bmp_targets, &bmpbgp->targets, bt)
+		bmp_show_msg_stat_info(bt, vty);
+
+	bmp_show_bgp_peers_info(vty);
+}
+
 DEFPY(show_bmp,
       show_bmp_cmd,
       "show bmp",
@@ -4272,146 +4579,62 @@ DEFPY(show_bmp,
 {
 	struct bmp_bgp *bmpbgp;
 
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		if (!bmpbgp) {
+			vty_out(vty, "No global BMP state.\n");
+			return CMD_SUCCESS;
+		}
+		bmp_show_info(bmpbgp, vty);
+		bmp_show_extend_info(bmpbgp, vty);
+		return CMD_SUCCESS;
+	}
+
+	if (!bmp_has_target()) {
+		vty_out(vty, "BGP BMP has no valid targets.\n");
+		return CMD_SUCCESS;
+	}
+
+	frr_each (bmp_bgph, &bmp_bgph, bmpbgp)
+		bmp_show_info(bmpbgp, vty);
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(show_bmp_target,
+      show_bmp_target_cmd,
+      "show bmp WORD$name",
+      SHOW_STR
+      BMP_STR
+      "BMP targets name\n")
+{
+	struct bmp_targets dummy = { .name = (char *)name };
+	struct bmp_bgp *bmpbgp;
 	struct bmp_targets *bt;
-	struct bmp_listener *bl;
-	struct bmp_active *ba;
-	struct bmp *bmp;
-	struct ttable *tt;
-	char uptime[BGP_UPTIME_LEN];
-	char *out;
 
-	frr_each(bmp_bgph, &bmp_bgph, bmpbgp) {
-		vty_out(vty, "BMP state for BGP %s:\n\n",
-				bmpbgp->bgp->name_pretty);
-		vty_out(vty, "  Route Mirroring %9zu bytes (%zu messages) pending\n",
-				bmpbgp->mirror_qsize,
-				bmp_mirrorq_count(&bmpbgp->mirrorq));
-		vty_out(vty, "                  %9zu bytes maximum buffer used\n",
-				bmpbgp->mirror_qsizemax);
-		if (bmpbgp->mirror_qsizelimit != ~0UL)
-			vty_out(vty, "                  %9zu bytes buffer size limit\n",
-					bmpbgp->mirror_qsizelimit);
-		vty_out(vty, "\n");
+	if (is_gbmp_en()) {
+		bmpbgp = global_bmp_find();
+		bt = bmpbgp ? bmp_targets_find(&bmpbgp->targets, &dummy)
+			    : NULL;
+		if (!bt) {
+			vty_out(vty, "BMP targets named %s does not exist.\n",
+				name);
+			return CMD_WARNING;
+		}
+		bmp_show_target(bt, vty);
+		return CMD_SUCCESS;
+	}
 
-		frr_each(bmp_targets, &bmpbgp->targets, bt) {
-			vty_out(vty, "  Targets \"%s\":\n", bt->name);
-			vty_out(vty, "    Route Mirroring %sabled\n",
-				bt->mirror ? "en" : "dis");
-
-			afi_t afi;
-			safi_t safi;
-
-			FOREACH_AFI_SAFI (afi, safi) {
-
-				uint8_t afimon_flag = bt->afimon[afi][safi];
-
-				if (!afimon_flag)
-					continue;
-
-				const char *pre_str =
-					CHECK_FLAG(afimon_flag,
-						   BMP_MON_PREPOLICY)
-						? "pre-policy "
-						: "";
-				const char *post_str =
-					CHECK_FLAG(afimon_flag,
-						   BMP_MON_POSTPOLICY)
-						? "post-policy "
-						: "";
-				const char *locrib_str =
-					CHECK_FLAG(afimon_flag, BMP_MON_LOC_RIB)
-						? "loc-rib"
-						: "";
-
-				vty_out(vty,
-					"    Route Monitoring %s %s %s%s%s\n",
-					afi2str(afi), safi2str(safi), pre_str,
-					post_str, locrib_str);
-			}
-
-			vty_out(vty, "    Listeners:\n");
-			frr_each (bmp_listeners, &bt->listeners, bl)
-				vty_out(vty, "      %pSU:%d\n", &bl->addr,
-					bl->port);
-
-			vty_out(vty, "\n    Outbound connections:\n");
-			tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
-			ttable_add_row(tt, "remote|state||timer|local");
-			ttable_rowseps(tt, 0, BOTTOM, true, '-');
-			frr_each (bmp_actives, &bt->actives, ba) {
-				const char *state_str = "?";
-
-				if (ba->bmp) {
-					peer_uptime(ba->bmp->t_up.tv_sec,
-						    uptime, sizeof(uptime),
-						    false, NULL);
-					ttable_add_row(tt,
-						       "%s:%d|Up|%s|%s|%pSU",
-						       ba->hostname, ba->port,
-						       ba->bmp->remote, uptime,
-						       &ba->addrsrc);
-					continue;
-				}
-
-				uptime[0] = '\0';
-
-				if (ba->t_timer) {
-					long trem = event_timer_remain_second(
-						ba->t_timer);
-
-					peer_uptime(monotime(NULL) - trem,
-						    uptime, sizeof(uptime),
-						    false, NULL);
-					state_str = "RetryWait";
-				} else if (ba->t_read) {
-					state_str = "Connecting";
-				} else if (ba->resq.callback) {
-					state_str = "Resolving";
-				}
-
-				ttable_add_row(tt, "%s:%d|%s|%s|%s|%pSU",
-					       ba->hostname, ba->port,
-					       state_str,
-					       ba->last_err ? ba->last_err : "",
-					       uptime, &ba->addrsrc);
-				continue;
-			}
-			out = ttable_dump(tt, "\n");
-			vty_out(vty, "%s", out);
-			XFREE(MTYPE_TMP_TTABLE, out);
-			ttable_del(tt);
-
-			vty_out(vty, "\n    %zu connected clients:\n",
-					bmp_session_count(&bt->sessions));
-			tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
-			ttable_add_row(tt, "remote|uptime|MonSent|MirrSent|MirrLost|ByteSent|ByteQ|ByteQKernel");
-			ttable_rowseps(tt, 0, BOTTOM, true, '-');
-
-			frr_each (bmp_session, &bt->sessions, bmp) {
-				uint64_t total;
-				size_t q, kq;
-
-				pullwr_stats(bmp->pullwr, &total, &q, &kq);
-
-				peer_uptime(bmp->t_up.tv_sec, uptime,
-					    sizeof(uptime), false, NULL);
-
-				ttable_add_row(tt, "%s|%s|%Lu|%Lu|%Lu|%Lu|%zu|%zu",
-					       bmp->remote, uptime,
-					       bmp->cnt_update,
-					       bmp->cnt_mirror,
-					       bmp->cnt_mirror_overruns,
-					       total, q, kq);
-			}
-			out = ttable_dump(tt, "\n");
-			vty_out(vty, "%s", out);
-			XFREE(MTYPE_TMP_TTABLE, out);
-			ttable_del(tt);
-			vty_out(vty, "\n");
+	frr_each (bmp_bgph, &bmp_bgph, bmpbgp) {
+		bt = bmp_targets_find(&bmpbgp->targets, &dummy);
+		if (bt) {
+			bmp_show_target(bt, vty);
+			return CMD_SUCCESS;
 		}
 	}
 
-	return CMD_SUCCESS;
+	vty_out(vty, "BMP targets named %s does not exist.\n", name);
+	return CMD_WARNING;
 }
 
 static int bmp_config_write(struct bgp *bgp, struct vty *vty)
@@ -4652,6 +4875,7 @@ static int bgp_bmp_init(struct event_loop *tm)
 	install_element(BGP_NODE, &no_bmp_mirror_limit_cmd);
 
 	install_element(VIEW_NODE, &show_bmp_cmd);
+	install_element(VIEW_NODE, &show_bmp_target_cmd);
 
 	resolver_init(tm);
 	return 0;
