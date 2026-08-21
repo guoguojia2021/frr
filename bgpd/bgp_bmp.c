@@ -840,6 +840,13 @@ static void bmp_send_peerup_vrf_per_instance(struct bmp *bmp, enum bmp_vrf_state
 {
 	struct stream *s;
 
+	/* The global BMP instance is not tied to a single bgp instance, so
+	 * there is no peer_self to report here; bmp_send_peerup() walks every
+	 * instance for that case.
+	 */
+	if (!bgp)
+		return;
+
 	/* send unconditionally because state may has been set before the
 	 * session was up. and in this case the peer up has not been sent.
 	 */
