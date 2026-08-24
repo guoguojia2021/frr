@@ -4908,6 +4908,14 @@ static int bmp_route_update(struct bgp *bgp, afi_t afi, safi_t safi,
 		return 0;
 	}
 
+	/*
+	 * Fast path: the walk over all BGP instances below costs one hash
+	 * lookup per instance per route update; with no BMP configured at
+	 * all (no global BMP and an empty bmp_bgp hash) it is pure waste.
+	 */
+	if (!is_gbmp_en() && bmp_bgph_count(&bmp_bgph) == 0)
+		return 0;
+
 	/* Global BMP: send loc-rib updates to global targets */
 	if (is_gbmp_en()) {
 		bmpbgp = global_bmp_find();

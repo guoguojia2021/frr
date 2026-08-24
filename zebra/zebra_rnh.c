@@ -925,9 +925,30 @@ static void zebra_rnh_eval_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
 
 	if (state_changed || force ||
 	    (re && CHECK_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL))) {
+		if (IS_ZEBRA_DEBUG_NHT) {
+			if (prn && re)
+				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=%d) via %pRN",
+					   VRF_LOGNAME(zvrf->vrf),
+					   zvrf->vrf->vrf_id, nrn,
+					   listcount(rnh->client_list),
+					   state_changed, force,
+					   CHECK_FLAG(re->status,
+						      ROUTE_ENTRY_SEND_NHT_REMOVAL) ? 1 : 0,
+					   prn);
+			else
+				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=0), unresolved",
+					   VRF_LOGNAME(zvrf->vrf),
+					   zvrf->vrf->vrf_id, nrn,
+					   listcount(rnh->client_list),
+					   state_changed, force);
+		}
 		if (re && CHECK_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL)) {
 			struct rnh rnh_empty = *rnh;
 
+			if (IS_ZEBRA_DEBUG_NHT)
+				zlog_debug("%s(%u):%pRN: send extra NHT removal notification (ROUTE_ENTRY_SEND_NHT_REMOVAL)",
+					   VRF_LOGNAME(zvrf->vrf),
+					   zvrf->vrf->vrf_id, nrn);
 			rnh_empty.state = NULL;
 			zebra_rnh_notify_protocol_clients(zvrf, afi, &rnh_empty, prn, NULL);
 		}
@@ -1458,8 +1479,11 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 	rn = rnh->node;
 	re = rnh->state;
 
-	/* Get output stream. */
-	s = stream_new_expandable(ZEBRA_MAX_PACKET_SIZ);
+	/* Get output stream. NHT updates are typically 100-300 bytes;
+	 * start small and let the stream grow on demand, millions of
+	 * these can queue up to clients during NHT fan-out storms.
+	 */
+	s = stream_new_expandable(256);
 
 	zclient_create_header(s, ZEBRA_NEXTHOP_UPDATE, vrf_id);
 
