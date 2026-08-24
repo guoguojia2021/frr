@@ -891,10 +891,17 @@ int zebra_srv6_opcode_add(struct srv6_locator *locator,
 	    behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46) {
 		struct vrf *v = vrf_lookup_by_name(osid->vrfname);
 
-		if (v && vrf_is_enabled(v))
+		if (v && vrf_is_enabled(v)) {
 			osid->ctx.vrf_id = v->vrf_id;
-		else
+		} else {
+			/* Logged once per configured SID, so pending SIDs stay
+			 * enumerable instead of failing silently.
+			 */
+			zlog_warn("%s: SID %pI6 under locator %s deferred, VRF %s not ready; will retry when the VRF comes up",
+				  __func__, &osid->value, locator->name,
+				  osid->vrfname);
 			return 0;
+		}
 	}
 
 	/*
@@ -1052,6 +1059,26 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
 static void opcode_sid_resolve_deferred(struct zebra_srv6_opcode_sid *osid,
 					vrf_id_t vrf_id, bool warn_on_fail)
 {
+	/* A VRF that came back with a different id invalidates everything
+	 * pinned to the old one: the installed route points at the old VRF's
+	 * loopback, and the SID Manager entry is matched on ctx content, which
+	 * includes vrf_id. Tear both down before repinning the id.
+	 *
+	 * Clearing installed is what keeps this recoverable. The install below
+	 * routinely fails here because the VRF-enable hook can run before the
+	 * VRF netdev is registered in zebra's interface table, and leaving
+	 * installed set would then make every later retry guard skip this SID
+	 * for good - with its SID Manager registration already released.
+	 */
+	if (osid->ctx.vrf_id != vrf_id) {
+		if (osid->installed) {
+			zebra_srv6_opcode_push_del(osid);
+			opcode_sid_uninstall(osid);
+		}
+		if (osid->sm_sid)
+			opcode_sid_release_sm(osid);
+	}
+
 	/* Pin the now-resolved VRF id into the SID context so that
 	 * each opcode SID has a unique ctx for the SID Manager.
 	 */
@@ -1099,7 +1126,11 @@ void zebra_srv6_opcode_vrf_enable(struct vrf *vrf)
 		return;
 
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
-		if (osid->installed)
+		/* Skip only if installed against *this* VRF instance. A stale
+		 * ctx.vrf_id means the VRF was deleted and recreated with a new
+		 * ifindex, so the SID must be re-resolved onto the new one.
+		 */
+		if (osid->installed && osid->ctx.vrf_id == vrf->vrf_id)
 			continue;
 		if (!opcode_sid_is_dt(osid))
 			continue;
@@ -1160,8 +1191,6 @@ void zebra_srv6_opcode_ifp_up(struct interface *ifp)
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
 		struct vrf *vrf;
 
-		if (osid->installed)
-			continue;
 		if (!opcode_sid_is_dt(osid))
 			continue;
 		/*
@@ -1172,6 +1201,11 @@ void zebra_srv6_opcode_ifp_up(struct interface *ifp)
 		 */
 		vrf = vrf_lookup_by_name(osid->vrfname);
 		if (!vrf || vrf != ifp->vrf || !vrf_is_enabled(vrf))
+			continue;
+		/* Skip only if already installed against this VRF instance;
+		 * a stale ctx.vrf_id after VRF recreation must be re-resolved.
+		 */
+		if (osid->installed && osid->ctx.vrf_id == vrf->vrf_id)
 			continue;
 
 		opcode_sid_resolve_deferred(osid, vrf->vrf_id, false);
