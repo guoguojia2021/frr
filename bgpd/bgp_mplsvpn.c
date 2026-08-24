@@ -1198,6 +1198,15 @@ static bool leak_update_nexthop_valid(struct bgp *to_bgp, struct bgp_dest *bn,
 	else
 		bgp_nexthop = bgp_orig;
 
+	if (source_bpi->extra && source_bpi->extra->vrfleak &&
+	    source_bpi->extra->vrfleak->parent) {
+		struct bgp_path_info *parent_pi =
+			(struct bgp_path_info *)source_bpi->extra->vrfleak->parent;
+
+		if (parent_pi->peer && parent_pi->peer->bgp)
+			bgp_nexthop = parent_pi->peer->bgp;
+	}
+
 	/*
 	 * No nexthop tracking for redistributed routes, for
 	 * EVPN-imported routes that get leaked, or for routes
