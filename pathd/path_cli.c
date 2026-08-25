@@ -882,46 +882,38 @@ void cli_show_srte_policy_name(struct vty *vty, const struct lyd_node *dnode,
  */
 DEFPY_YANG(srte_policy_binding_sid,
       srte_policy_binding_sid_cmd,
-      "binding-sid (16-1048575)$label",
+      "binding-sid <(16-1048575)$label|X:X::X:X$v6_sid>",
       "Segment Routing Policy Binding-SID\n"
-      "SR Policy Binding-SID label\n")
-{
-	nb_cli_enqueue_change(vty, "./binding-sid", NB_OP_CREATE, label_str);
-
-	return nb_cli_apply_changes(vty, NULL);
-}
-
-DEFPY_YANG(srte_policy_binding_v6_sid,
-      srte_policy_binding_v6_sid_cmd,
-      "binding-sid X:X::X:X$v6_sid",
-      "Segment Routing Policy Binding-SID\n"
+      "SR Policy Binding-SID label\n"
       "SR Policy Binding-SID v6 sid\n")
 {
-	nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_CREATE, v6_sid_str);
+	if (label_str)
+		nb_cli_enqueue_change(vty, "./binding-sid", NB_OP_CREATE, label_str);
+	else
+		nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_CREATE,
+				      v6_sid_str);
 
 	return nb_cli_apply_changes(vty, NULL);
 }
 
 DEFPY_YANG(srte_policy_no_binding_sid,
       srte_policy_no_binding_sid_cmd,
-      "no binding-sid [(16-1048575)]",
+      "no binding-sid [<(16-1048575)$label|X:X::X:X$v6_sid>]",
       NO_STR
       "Segment Routing Policy Binding-SID\n"
-      "SR Policy Binding-SID label\n")
-{
-	nb_cli_enqueue_change(vty, "./binding-sid", NB_OP_DESTROY, NULL);
-
-	return nb_cli_apply_changes(vty, NULL);
-}
-
-DEFPY_YANG(srte_policy_no_binding_v6_sid,
-      srte_policy_no_binding_v6_sid_cmd,
-      "no binding-sid [X:X::X:X$v6_sid]",
-      NO_STR
-      "Segment Routing Policy Binding-SID\n"
+      "SR Policy Binding-SID label\n"
       "SR Policy Binding-SID v6 sid\n")
 {
-	nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_DESTROY, NULL);
+	if (label_str) {
+		nb_cli_enqueue_change(vty, "./binding-sid", NB_OP_DESTROY, NULL);
+	} else if (v6_sid_str) {
+		nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_DESTROY,
+				      NULL);
+	} else {
+		nb_cli_enqueue_change(vty, "./binding-sid", NB_OP_DESTROY, NULL);
+		nb_cli_enqueue_change(vty, "./binding-v6-sid", NB_OP_DESTROY,
+				      NULL);
+	}
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -1734,9 +1726,7 @@ void path_cli_init(void)
 	install_element(SR_POLICY_NODE, &srte_policy_name_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_name_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_binding_sid_cmd);
-	install_element(SR_POLICY_NODE, &srte_policy_binding_v6_sid_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_binding_sid_cmd);
-	install_element(SR_POLICY_NODE, &srte_policy_no_binding_v6_sid_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_binding_locator_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_no_binding_locator_cmd);
 	install_element(SR_POLICY_NODE, &srte_policy_candidate_exp_cmd);
