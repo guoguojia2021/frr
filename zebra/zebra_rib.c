@@ -689,13 +689,9 @@ void rib_install_kernel(struct route_node *rn, struct route_entry *re,
 	/*
 	 * Install the resolved nexthop object first.
 	 */
-	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)) {
-		if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_BSID)) {
-			/* TODO: zebra_bsid_install(rn, re); */
-			return;
-		}
+	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
 		zebra_nhg_srv6_install_kernel(re->nhe);
-	} else
+	else
 		zebra_nhg_install_kernel(re->nhe, re->type);
 
 	/*
@@ -778,11 +774,6 @@ void rib_uninstall_kernel(struct route_node *rn, struct route_entry *re)
 	 * the dataplane.
 	 */
 	hook_call(rib_update, rn, "uninstalling from kernel");
-
-	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_BSID)) {
-		/* TODO: zebra_bsid_uninstall(rn, re); */
-		return;
-	}
 
 	switch (dplane_route_delete(rn, re)) {
 	case ZEBRA_DPLANE_REQUEST_QUEUED:

@@ -127,6 +127,7 @@ enum custom_rtattr_srv6_localsid {
 	FPM_SRV6_LOCALSID_SIDLIST			= 10,
 	FPM_SRV6_LOCALSID_ENCAP_SRC_ADDR		= 11,
 	FPM_SRV6_LOCALSID_MARKING			= 12,
+	FPM_SRV6_LOCALSID_NH_ID				= 13,
 };
 
 enum custom_rtattr_encap_srv6 {
@@ -1531,10 +1532,19 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 			return -1;
 		break;
 	}
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
+		if (!nl_attr_put32(&req->n, datalen,
+					FPM_SRV6_LOCALSID_ACTION,
+					FPM_SRV6_LOCALSID_ACTION_B6_ENCAPS))
+			return -1;
+		if (!nl_attr_put32(&req->n, datalen,
+					FPM_SRV6_LOCALSID_NH_ID,
+					dplane_ctx_get_nhe_id(ctx)))
+			return -1;
+		break;
 	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_B6:
-	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_BM:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_S:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_AS:
@@ -2497,9 +2507,7 @@ static ssize_t netlink_sidlist_msg_encode(int cmd,
 
 /*
  * Helper: is this seg6local behavior encodable by
- * netlink_srv6_localsid_msg_encode()? Routes carrying other behaviors (e.g.
- * SR-TE binding SIDs with End.B6.Encap) have their own downstream channel and
- * must not be redirected here.
+ * netlink_srv6_localsid_msg_encode()?
  */
 static bool fpm_srv6_localsid_action_supported(enum seg6local_action_t action)
 {
@@ -2512,11 +2520,11 @@ static bool fpm_srv6_localsid_action_supported(enum seg6local_action_t action)
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT4:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT6:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DT46:
+	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
 		return true;
 	case ZEBRA_SEG6_LOCAL_ACTION_UNSPEC:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_DX2:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_B6:
-	case ZEBRA_SEG6_LOCAL_ACTION_END_B6_ENCAP:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_BM:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_S:
 	case ZEBRA_SEG6_LOCAL_ACTION_END_AS:
