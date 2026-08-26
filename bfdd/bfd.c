@@ -209,11 +209,17 @@ void bfd_session_apply(struct bfd_session *bs)
 			bs->timers.desired_min_echo_tx =
 				bs->peer_profile.min_echo_tx;
 
-		/* Toggle echo if default value. */
-		if (bs->peer_profile.echo_mode == false)
-			bfd_set_echo(bs, bp->echo_mode);
-		else
-			bfd_set_echo(bs, bs->peer_profile.echo_mode);
+		/* Toggle echo if default value. sBFD sessions drive their own
+		 * echo timers and have no remote to negotiate with, so the
+		 * RFC 5880 echo handling must not touch them.
+		 */
+		if (bs->bfd_mode != BFD_MODE_TYPE_SBFD_ECHO &&
+		    bs->bfd_mode != BFD_MODE_TYPE_SBFD_INIT) {
+			if (bs->peer_profile.echo_mode == false)
+				bfd_set_echo(bs, bp->echo_mode);
+			else
+				bfd_set_echo(bs, bs->peer_profile.echo_mode);
+		}
 	} else {
 		/* Configure the TTL packet filter. */
 		if (bs->peer_profile.minimum_ttl == BFD_DEF_MHOP_TTL)
