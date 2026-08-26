@@ -1246,6 +1246,15 @@ int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
 
 	bep = (struct bfd_echo_pkt *)(msgbuf + bfd_offset);
 
+#if 0
+	/*
+	 * Disabled, as in 8.2.2: an sBFD echo reply legitimately returns with
+	 * hop limit 255 whenever this node is the decapsulating node, so this
+	 * block mistook a session's own reply for a foreign packet awaiting
+	 * reflection. gen_bfd_key() is not given a bfd-name here, so the
+	 * lookup could never match an sBFD echo session and the reply was
+	 * dropped, leaving the session with no echo input at all.
+	 */
 	/* Test for loopback for ipv6, ipv4 is looped in forwarding plane */
 	if ((*ttl == BFD_TTL_VAL) && (sd == bvrf->bg_echov6)) {
 		struct bfd_key key;
@@ -1281,6 +1290,7 @@ int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
 			    (sd == bvrf->bg_echo) ? sizeof(peer.sa_sin) : sizeof(peer.sa_sin6));
 		return -1;
 	}
+#endif
 
 	/* Read my discriminator from BFD Echo packet. */
 	*my_discr = ntohl(bep->my_discr);
