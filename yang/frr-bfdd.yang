@@ -528,9 +528,9 @@ module frr-bfdd {
           }
         }
 
-        list sbfd-echo {
+        list srte-sbfd-echo {
           key "source-addr bfd-name vrf";
-          description "support a special echo SBFD session in RFC7880, and enhanced with SRv6 encapsulation";
+          description "List of srte sbfd echo sessions";
 
           leaf source-addr {
             type inet:ip-address;
@@ -542,15 +542,10 @@ module frr-bfdd {
             description "IP address of the peer";
           }
 
-          leaf outer-dest-addr {
-            type inet:ip-address;
-            description "outer dest IP address for echo packet";
-          }
-
           leaf bfd-name {
             type string;
             default "";
-            description "Bfd session name.";
+            description "Bfd session name.";           
           }
 
           leaf vrf {
@@ -563,26 +558,24 @@ module frr-bfdd {
             description "Override defaults with profile.";
           }
 
-          leaf-list srv6-encap-data {
-            type inet:ipv6-address;
-            max-elements 6;
-
-            description "segment list ipv6 addresses for srv6 encapsulation";
+          leaf segment-list {
+            type string;
+            description "segment list address of sbfd session packet";
           }
 
-          leaf srv6-source-ipv6 {
-            type inet:ipv6-address;
-            description "source ipv6 address for srv6 encapsulation";
+          leaf source-ipv6 {
+            type inet:ip-address;
+            description "source ipv6 address of sbfd session packet";
           }
 
           leaf bfd-mode {
             type uint32;
-            description "Bfd session mode.";
+            description "Bfd session mode.";           
           }
 
-          leaf multi-hop {
-            type boolean;
-            description "Use multi hop session instead of single hop.";
+          leaf outer-dest-addr {
+            type inet:ip-address;
+            description "outer dest IP address for echo packet";
           }
 
           uses session-common;
@@ -595,9 +588,9 @@ module frr-bfdd {
           }
         }
 
-        list sbfd-init {
+        list srte-sbfd-init {
           key "source-addr dest-addr bfd-name vrf";
-          description "support SBFD session in RFC7880, and optional with SRv6 encapsulation";
+          description "List of srte sbfd echo sessions";
 
           leaf source-addr {
             type inet:ip-address;
@@ -612,7 +605,7 @@ module frr-bfdd {
           leaf bfd-name {
             type string;
             default "";
-            description "Bfd session name.";
+            description "Bfd session name.";           
           }
 
           leaf vrf {
@@ -625,33 +618,26 @@ module frr-bfdd {
             description "Override defaults with profile.";
           }
 
-          leaf-list srv6-encap-data {
-            type inet:ipv6-address;
-            max-elements 6;
-
-            description "segment list ipv6 addresses for srv6 encapsulation";
+          leaf segment-list {
+            type string;
+            description "segment list address of sbfd session packet";
           }
 
-          leaf srv6-source-ipv6 {
+          leaf source-ipv6 {
             type inet:ip-address;
-            description "source ipv6 address for srv6 encapsulation";
+            description "source ipv6 address of sbfd session packet";
           }
 
           leaf remote-discr {
             type uint32;
             default 0;
             description
-              "Remote session identifier";
+              "sbfd-init remote discriminator.";
           }
 
           leaf bfd-mode {
             type uint32;
-            description "Bfd session mode.";
-          }
-
-          leaf multi-hop {
-            type boolean;
-            description "Use multi hop session instead of single hop.";
+            description "Bfd session mode.";           
           }
 
           uses session-common;

@@ -119,22 +119,49 @@ static int session_iter_cb(const struct lyd_node *dnode, void *arg)
 	return YANG_ITER_CONTINUE;
 }
 
-static int segment_list_iter_cb(const struct lyd_node *dnode, void *arg)
+static int segment_list_resolve(const char* list, struct in6_addr *seg_list, uint8_t segnum)
 {
-	struct bfd_session *bs = arg;
-	uint8_t segnum = bs->segnum;
-	const char *addr;
-	struct sockaddr_any sa;
+	char *ips = NULL;
+	uint8_t i = 0;
 
-	addr = yang_dnode_get_string(dnode, NULL);
+	if (!list || strlen(list) <= 0)
+	{
+		return -1;
+	}
 
-	if (strtosa(addr, &sa) < 0 || sa.sa_sin6.sin6_family != AF_INET6)
-		return YANG_ITER_STOP;
+	ips = strndup(list, strlen(list));
+	if (!ips)
+	{
+		return -1;
+	}
 
-	memcpy(&bs->seg_list[segnum], &sa.sa_sin6.sin6_addr, sizeof(struct in6_addr));
-	bs->segnum = segnum + 1;
+	char *ip = strtok(ips, ",");
+	while(ip)
+	{
+		struct sockaddr_any sa;
+		if (strtosa(ip, &sa) < 0 || sa.sa_sin6.sin6_family != AF_INET6) {
+			free(ips);
+			return -1;
+		}
 
-	return YANG_ITER_CONTINUE;
+		memcpy(&seg_list[i], &sa.sa_sin6.sin6_addr, sizeof(struct in6_addr));
+		i++;
+
+		if (i > segnum) {
+			free(ips);
+			return -2;
+		}
+
+		ip = strtok(NULL, ",");
+	}
+
+	free(ips);
+
+	if (i != segnum) {
+		return -3;
+	}
+
+	return 0;
 }
 
 static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_t bfd_mode)
@@ -148,6 +175,7 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 	struct bfd_key bk;
 	struct prefix p;
 	const char *bfd_name = NULL;
+	uint8_t segnum = 1;
 	struct sockaddr_any out_sip6;
 
 	switch (args->event) {
@@ -259,16 +287,26 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 				break;
 			}
 
-			if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO &&
-			    !yang_dnode_exists(args->dnode, "srv6-encap-data")) {
-				//srv6-encap-data should not be null for sbfd echo
+			if (!yang_dnode_exists(args->dnode, "segment-list")) {
+				/* currently segment-list should not be null */
 				snprintf(args->errmsg, args->errmsg_len,
-					 "srv6-encap-data should not be null");
+					 "segment-list should not be null");
 				return NB_ERR_RESOURCE;
+			} else {
+				const char *list = yang_dnode_get_string(args->dnode, "./segment-list");
+				for (size_t i = 0; i < strlen(list); i++) {
+					if (list[i] == ',')
+						segnum++;
+				}
+
+				if (segnum > SRV6_MAX_SEGS) {
+					snprintf(args->errmsg, args->errmsg_len,
+						 "segment-list ipv6 num exceeds");
+					return NB_ERR_RESOURCE;
+				}
 			}
 
-			if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO &&
-			    !yang_dnode_exists(args->dnode, "srv6-source-ipv6")) {
+			if (!yang_dnode_exists(args->dnode, "source-ipv6")) {
 				snprintf(args->errmsg, args->errmsg_len,
 					 "source_ipv6 should not be null");
 				return NB_ERR_RESOURCE;
@@ -294,25 +332,27 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 			sbfd_session_get_key(mhop, args->dnode, &bs->key);
 			strlcpy(bs->bfd_name, bfd_name, sizeof(bs->bfd_name));
 
-			if (yang_dnode_exists(args->dnode, "srv6-encap-data")) {
-				yang_dnode_iterate(segment_list_iter_cb, bs, args->dnode,
-						   "./srv6-encap-data");
+			bs->segnum = segnum;
 
-
-				strtosa(yang_dnode_get_string(args->dnode, "./srv6-source-ipv6"),
-					&out_sip6);
-				memcpy(&bs->out_sip6, &out_sip6.sa_sin6.sin6_addr,
-				       sizeof(struct in6_addr));
-
-				if (bs->segnum == 2 &&
-				    bs->seg_list[0].s6_addr32[0] != bs->seg_list[1].s6_addr32[0]) {
-					//offload only allowed when 2 IPs have same 32bits prefix on Q200
-					bs->allow_offload = false;
-				}
-
-				if (bs->segnum > 2)
-					bs->allow_offload = false;
+			if (segment_list_resolve(yang_dnode_get_string(args->dnode, "./segment-list"),
+						 bs->seg_list, segnum) < 0) {
+				snprintf(args->errmsg, args->errmsg_len,
+					 "failed to extract ipv6 from segment-list");
+				bfd_session_free(bs);
+				return NB_ERR_RESOURCE;
 			}
+
+			strtosa(yang_dnode_get_string(args->dnode, "./source-ipv6"), &out_sip6);
+			memcpy(&bs->out_sip6, &out_sip6.sa_sin6.sin6_addr, sizeof(struct in6_addr));
+
+			if (bs->segnum == 2 &&
+			    bs->seg_list[0].s6_addr32[0] != bs->seg_list[1].s6_addr32[0]) {
+				/* offload only allowed when 2 IPs have same 32bits prefix on Q200 */
+				bs->allow_offload = false;
+			}
+
+			if (bs->segnum > 2)
+				bs->allow_offload = false;
 
 			if (bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
 				bs->discrs.remote_discr = yang_dnode_get_uint32(args->dnode,
@@ -947,8 +987,8 @@ int bfdd_bfd_sessions_single_hop_passive_mode_modify(
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init/bfd-mode
- *        /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/bfd-mode
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init/bfd-mode
+ *        /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/bfd-mode
  */
 int bfdd_bfd_sessions_bfd_mode_modify(struct nb_cb_modify_args *args)
 {
@@ -1120,26 +1160,23 @@ int bfdd_bfd_sessions_multi_hop_minimum_ttl_modify(
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo
  */
-int bfdd_bfd_sessions_sbfd_echo_create(struct nb_cb_create_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_create(struct nb_cb_create_args *args)
 {
-	return bfd_session_create(args, yang_dnode_exists(args->dnode, "multi-hop"),
-				  BFD_MODE_TYPE_SBFD_ECHO);
+	return bfd_session_create(args, false, BFD_MODE_TYPE_SBFD_ECHO);
 }
 
-int bfdd_bfd_sessions_sbfd_echo_destroy(struct nb_cb_destroy_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_destroy(struct nb_cb_destroy_args *args)
 {
-	return bfd_session_destroy(args->event, args->dnode,
-				   yang_dnode_exists(args->dnode, "multi-hop"),
-				   BFD_MODE_TYPE_SBFD_ECHO);
+	return bfd_session_destroy(args->event, args->dnode, false, BFD_MODE_TYPE_SBFD_ECHO);
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/srv6-encap-data
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init/srv6-encap-data
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/segment-list
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init/segment-list
  */
-int bfdd_bfd_sessions_segment_list_create(struct nb_cb_create_args *args)
+int bfdd_bfd_sessions_segment_list_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
@@ -1150,87 +1187,75 @@ int bfdd_bfd_sessions_segment_list_destroy(struct nb_cb_destroy_args *args)
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/dest-addr
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/dest-addr
  */
-int bfdd_bfd_sessions_sbfd_echo_dest_addr_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_dest_addr_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
 
-int bfdd_bfd_sessions_sbfd_echo_dest_addr_destroy(struct nb_cb_destroy_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_dest_addr_destroy(struct nb_cb_destroy_args *args)
 {
 	return NB_OK;
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/outer-dest-addr
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/outer-dest-addr
  */
-int bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_outer_dest_addr_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
 
-int bfdd_bfd_sessions_sbfd_echo_outer_dest_addr_destroy(struct nb_cb_destroy_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_outer_dest_addr_destroy(struct nb_cb_destroy_args *args)
 {
 	return NB_OK;
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/echo-mode
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/echo-mode
  */
-int bfdd_bfd_sessions_sbfd_echo_mode_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_mode_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/srv6-source-ipv6
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init/srv6-source-ipv6
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo/source-ipv6
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init/source-ipv6
  */
-int bfdd_bfd_sessions_sbfd_srv6_source_ipv6_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_source_ipv6_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
 
-int bfdd_bfd_sessions_sbfd_srv6_source_ipv6_destroy(struct nb_cb_destroy_args *args)
-{
-	return NB_OK;
-}
-
-/*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init
- */
-int bfdd_bfd_sessions_sbfd_init_create(struct nb_cb_create_args *args)
-{
-	return bfd_session_create(args, yang_dnode_exists(args->dnode, "multi-hop"),
-				  BFD_MODE_TYPE_SBFD_INIT);
-}
-
-int bfdd_bfd_sessions_sbfd_init_destroy(struct nb_cb_destroy_args *args)
-{
-	return bfd_session_destroy(args->event, args->dnode,
-				   yang_dnode_exists(args->dnode, "multi-hop"),
-				   BFD_MODE_TYPE_SBFD_INIT);
-}
-
-/*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init/remote-discr
- */
-int bfdd_bfd_sessions_sbfd_init_remote_discr_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_source_ipv6_destroy(struct nb_cb_destroy_args *args)
 {
 	return NB_OK;
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo/multi-hop
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init/multi-hop
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init
  */
-int bfdd_bfd_sessions_sbfd_multi_hop_modify(struct nb_cb_modify_args *args)
+int bfdd_bfd_sessions_srte_sbfd_init_create(struct nb_cb_create_args *args)
+{
+	return bfd_session_create(args, false, BFD_MODE_TYPE_SBFD_INIT);
+}
+
+int bfdd_bfd_sessions_srte_sbfd_init_destroy(struct nb_cb_destroy_args *args)
+{
+	return bfd_session_destroy(args->event, args->dnode, false, BFD_MODE_TYPE_SBFD_INIT);
+}
+
+/*
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init/remote-discr
+ */
+int bfdd_bfd_sessions_srte_sbfd_init_remote_discr_modify(struct nb_cb_modify_args *args)
 {
 	return NB_OK;
 }
 
-int bfdd_bfd_sessions_sbfd_multi_hop_destroy(struct nb_cb_destroy_args *args)
+int bfdd_bfd_sessions_srte_sbfd_init_remote_discr_destroy(struct nb_cb_destroy_args *args)
 {
 	return NB_OK;
 }

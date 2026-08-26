@@ -360,14 +360,14 @@ bfdd_bfd_sessions_multi_hop_lookup_entry(struct nb_cb_lookup_entry_args *args)
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-echo
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo
  */
-const void *bfdd_bfd_sessions_sbfd_echo_get_next(struct nb_cb_get_next_args *args)
+const void *bfdd_bfd_sessions_srte_sbfd_echo_get_next(struct nb_cb_get_next_args *args)
 {
 	return bfd_session_next(args->list_entry, true, BFD_MODE_TYPE_SBFD_ECHO);
 }
 
-int bfdd_bfd_sessions_sbfd_echo_get_keys(struct nb_cb_get_keys_args *args)
+int bfdd_bfd_sessions_srte_sbfd_echo_get_keys(struct nb_cb_get_keys_args *args)
 {
 	const struct bfd_session *bs = args->list_entry;
 	char srcbuf[INET6_ADDRSTRLEN];
@@ -382,7 +382,7 @@ int bfdd_bfd_sessions_sbfd_echo_get_keys(struct nb_cb_get_keys_args *args)
 	return NB_OK;
 }
 
-const void *bfdd_bfd_sessions_sbfd_echo_lookup_entry(struct nb_cb_lookup_entry_args *args)
+const void *bfdd_bfd_sessions_srte_sbfd_echo_lookup_entry(struct nb_cb_lookup_entry_args *args)
 {
 	const char *source_addr = args->keys->key[0];
 	const char *bfdname = args->keys->key[1];
@@ -398,14 +398,14 @@ const void *bfdd_bfd_sessions_sbfd_echo_lookup_entry(struct nb_cb_lookup_entry_a
 }
 
 /*
- * XPath: /frr-bfdd:bfdd/bfd/sessions/sbfd-init
+ * XPath: /frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init
  */
-const void *bfdd_bfd_sessions_sbfd_init_get_next(struct nb_cb_get_next_args *args)
+const void *bfdd_bfd_sessions_srte_sbfd_init_get_next(struct nb_cb_get_next_args *args)
 {
 	return bfd_session_next(args->list_entry, true, BFD_MODE_TYPE_SBFD_INIT);
 }
 
-int bfdd_bfd_sessions_sbfd_init_get_keys(struct nb_cb_get_keys_args *args)
+int bfdd_bfd_sessions_srte_sbfd_init_get_keys(struct nb_cb_get_keys_args *args)
 {
 	const struct bfd_session *bs = args->list_entry;
 	char srcbuf[INET6_ADDRSTRLEN];
@@ -423,7 +423,7 @@ int bfdd_bfd_sessions_sbfd_init_get_keys(struct nb_cb_get_keys_args *args)
 	return NB_OK;
 }
 
-const void *bfdd_bfd_sessions_sbfd_init_lookup_entry(struct nb_cb_lookup_entry_args *args)
+const void *bfdd_bfd_sessions_srte_sbfd_init_lookup_entry(struct nb_cb_lookup_entry_args *args)
 {
 	const char *source_addr = args->keys->key[0];
 	const char *dest_addr = args->keys->key[1];

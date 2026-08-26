@@ -105,7 +105,7 @@ static const char *bfd_mode_type_to_string(enum bfd_mode_type mode)
 	case BFD_MODE_TYPE_SBFD_ECHO:
 		return "sbfd-echo";
 	case BFD_MODE_TYPE_SBFD_INIT:
-		return "sbfd-init";
+		return "sbfd";
 	default:
 		return "Unknown";
 	}
@@ -113,19 +113,32 @@ static const char *bfd_mode_type_to_string(enum bfd_mode_type mode)
 
 static char *sbfd_sidlist_to_string(struct in6_addr *sidlist, uint8_t segnum)
 {
-	static char buf[INET6_ADDRSTRLEN * SRV6_MAX_SEGS];
-	int pos = 0;
-	uint8_t i = 0;
+	static char buf[INET6_ADDRSTRLEN * SRV6_MAX_SEGS + SRV6_MAX_SEGS];
+	size_t pos = 0;
+	uint8_t i;
 	char addr_buf[INET6_ADDRSTRLEN];
 
-	memset(buf, 0, 256);
+	memset(buf, 0, sizeof(buf));
 
-	pos = snprintf(buf, sizeof(buf), "%s",
-		       inet_ntop(AF_INET6, &sidlist[0], addr_buf, sizeof(addr_buf)));
+	if (segnum == 0)
+		return buf;
 
-	for (i = 1; i < segnum; i++)
-		pos += snprintf(buf + pos, sizeof(buf) - pos, " %s",
-				inet_ntop(AF_INET6, &sidlist[i], addr_buf, sizeof(addr_buf)));
+	if (segnum > SRV6_MAX_SEGS)
+		segnum = SRV6_MAX_SEGS;
+
+	for (i = 0; i < segnum; i++) {
+		int ret;
+
+		if (i > 0 && pos < sizeof(buf))
+			buf[pos++] = ',';
+
+		ret = snprintf(buf + pos, sizeof(buf) - pos, "%s",
+			       inet_ntop(AF_INET6, &sidlist[i], addr_buf,
+					 sizeof(addr_buf)));
+		if (ret < 0 || pos + (size_t)ret >= sizeof(buf))
+			break;
+		pos += (size_t)ret;
+	}
 
 	return buf;
 }
@@ -159,32 +172,31 @@ static void _display_peer_header(struct vty *vty, struct bfd_session *bs)
 	if (bs->outer_dip.sa_sin.sin_family != AF_UNSPEC)
 		vty_out(vty, " outer-dest-addr %s", satostr(&bs->outer_dip));
 
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
+		if (bs->bfd_name[0]) {
+			vty_out(vty, " segment-list %s",
+				sbfd_sidlist_to_string(bs->seg_list, bs->segnum));
+
+			vty_out(vty, " source-ipv6 %s",
+				inet_ntop(AF_INET6, &bs->out_sip6, addr_buf, sizeof(addr_buf)));
+
+			if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT)
+				vty_out(vty, " remote-discr %u", bs->discrs.remote_discr);
+		} else {
+			/* Client (SR-TE policy) created sessions have no bfd-name. */
+			vty_out(vty, " (endpoint %s color %u sidlist %s)",
+				inet_ntop(bs->key.family, &bs->key.peer,
+					  addr_buf, sizeof(addr_buf)),
+				bs->key.srte_color, bs->key.seglist_name);
+		}
+	}
+
 	if (bs->key.vrfaliasname[0])
 		vty_out(vty, " vrf %s", bs->key.vrfaliasname);
 	else if (bs->key.vrfname[0])
 		vty_out(vty, " vrf %s", bs->key.vrfname);
 	if (bs->key.ifname[0])
 		vty_out(vty, " interface %s", bs->key.ifname);
-
-	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
-		if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT)
-			vty_out(vty, " remote-discr %u", bs->discrs.remote_discr);
-
-		if (bs->bfd_name[0] && bs->segnum) {
-			vty_out(vty, " srv6-source-ipv6 %s",
-				inet_ntop(AF_INET6, &bs->out_sip6, addr_buf, sizeof(addr_buf)));
-
-			vty_out(vty, " srv6-encap-data %s",
-				sbfd_sidlist_to_string(bs->seg_list, bs->segnum));
-		}
-
-		/* Client (SR-TE policy) created sessions have no bfd-name. */
-		if (!bs->bfd_name[0] && bs->key.seglist_name[0])
-			vty_out(vty, " (endpoint %s color %u sidlist %s)",
-				inet_ntop(bs->key.family, &bs->key.peer,
-					  addr_buf, sizeof(addr_buf)),
-				bs->key.srte_color, bs->key.seglist_name);
-	}
 
 	vty_out(vty, "\n");
 }
@@ -277,25 +289,6 @@ static void _display_peer(struct vty *vty, struct bfd_session *bs, bool is_detai
 	} else
 		vty_out(vty, "\t\t\tEcho transmission interval: disabled\n");
 
-	if (is_detail) {
-		if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
-			if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
-				vty_out(vty, "\t\tCreated by hardware success.\n");
-			else if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
-				vty_out(vty, "\t\tCreated by hardware.\n");
-			else
-				vty_out(vty, "\t\tCreated by hardware delay.\n");
-		}
-	} else {
-		if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE)) {
-			if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
-				vty_out(vty, "\t\tCreated by hardware success.\n");
-			else
-				vty_out(vty, "\t\tCreated by hardware.\n");
-		}
-	}
-
-
 	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT || bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
 		vty_out(vty, "\t\tRemote timers:\n");
 		vty_out(vty, "\t\t\tDetect-multiplier: -\n");
@@ -314,6 +307,24 @@ static void _display_peer(struct vty *vty, struct bfd_session *bs, bool is_detai
 				bs->remote_timers.required_min_echo / 1000);
 		else
 			vty_out(vty, "\t\t\tEcho receive interval: disabled\n");
+	}
+
+	if (is_detail) {
+		if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_DELAYSENDCREATE)) {
+			if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
+				vty_out(vty, "\t\tCreated by hardware success.\n");
+			else if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+				vty_out(vty, "\t\tCreated by hardware.\n");
+			else
+				vty_out(vty, "\t\tCreated by hardware delay.\n");
+		}
+	} else {
+		if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE)) {
+			if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
+				vty_out(vty, "\t\tCreated by hardware success.\n");
+			else
+				vty_out(vty, "\t\tCreated by hardware.\n");
+		}
 	}
 
 	vty_out(vty, "\n");

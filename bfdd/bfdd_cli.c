@@ -53,7 +53,7 @@ bfd_cli_is_single_hop(struct vty *vty)
 
 static bool bfd_cli_is_sbfd_echo(struct vty *vty)
 {
-	return strstr(VTY_CURR_XPATH, "/sbfd-echo") != NULL;
+	return strstr(VTY_CURR_XPATH, "/srte-sbfd-echo") != NULL;
 }
 
 
@@ -255,33 +255,30 @@ DEFPY_YANG(
 
 DEFPY_YANG_NOSH(
 	sbfd_echo_peer_enter, sbfd_echo_peer_enter_cmd,
-	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> \
-	[outer-dest-address <A.B.C.D|X:X::X:X>$outer_dest_address] [vrf NAME] \
-	srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
+	"peer <A.B.C.D|X:X::X:X> name BFDNAME$bfdname mode sbfd-echo local-address <A.B.C.D|X:X::X:X> [{outer-dest-address <A.B.C.D|X:X::X:X>}] segment-list LIST source-ipv6 X:X::X:X [{vrf NAME}]",
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-echo mode\n"
 	SESSION_NAME_STR
 	SET_SESSION_NAME_STR
-	MHOP_STR
+	SESSION_MODE_STR
+	"Enable sbfd-echo mode\n"
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
 	"Configure outer dst address\n"
 	"IPv4 outer dest address\n"
 	"IPv6 outer dest address\n"
+	"Configure bfd session segment list\n"
+	"Configure dest-ipv6 address\n"
+	"Configure bfd session source-ipv6 address\n"
+	"Configure source-ipv6 address\n"
 	VRF_STR
-	VRF_NAME_STR
-	"Configure source ipv6 address for srv6 encap\n"
-	LOCAL_IPV6_STR
-	"Configure sidlist data for srv6 encap\n"
-	"X:X::X:X IPv6 sid address\n")
+	VRF_NAME_STR)
 {
-	int ret, slen, data_idx = 11;
-	char xpath[XPATH_MAXLEN], xpath_sl[XPATH_MAXLEN + 32], xpath_mh[XPATH_MAXLEN + 32];
+	int ret, slen;
+	char value[32];
+	char xpath[XPATH_MAXLEN], xpath_sl[XPATH_MAXLEN + 32], xpath_bfdmode[XPATH_MAXLEN + 32];
 
 	if (!bfdname) {
 		vty_out(vty, "%% ERROR: bfd name is required\n");
@@ -295,39 +292,33 @@ DEFPY_YANG_NOSH(
 	}
 
 	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-echo[source-addr='%s'][bfd-name='%s']",
+			"/frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo[source-addr='%s'][bfd-name='%s']",
 			local_address_str, bfdname);
 
-	if (vrf) {
+	if (vrf)
 		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", vrf);
-		data_idx += 2;
-	} else
+	else
 		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", VRF_DEFAULT_NAME);
 
 	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
 
-	if (multihop) {
-		snprintf(xpath_mh, sizeof(xpath_mh), "%s/multi-hop", xpath);
-		nb_cli_enqueue_change(vty, xpath_mh, NB_OP_MODIFY, "true");
-		data_idx += 1;
-	}
+	snprintf(xpath_sl, sizeof(xpath_sl), "%s/segment-list", xpath);
+	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, list);
+
+	snprintf(xpath_sl, sizeof(xpath_sl), "%s/source-ipv6", xpath);
+	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, source_ipv6_str);
+
+	snprintf(xpath_sl, sizeof(xpath_sl), "%s/dest-addr", xpath);
+	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, peer_str);
 
 	if (outer_dest_address_str) {
 		snprintf(xpath_sl, sizeof(xpath_sl), "%s/outer-dest-addr", xpath);
 		nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, outer_dest_address_str);
-		data_idx += 2;
 	}
 
-	for (int i = data_idx; i < argc; i++) {
-		snprintf(xpath_sl, sizeof(xpath_sl), "%s/srv6-encap-data", xpath);
-		nb_cli_enqueue_change(vty, xpath_sl, NB_OP_CREATE, argv[i]->arg);
-	}
-
-	snprintf(xpath_sl, sizeof(xpath_sl), "%s/srv6-source-ipv6", xpath);
-	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, srv6_source_ipv6_str);
-
-	snprintf(xpath_sl, sizeof(xpath_sl), "%s/dest-addr", xpath);
-	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, peer_str);
+	snprintf(xpath_bfdmode, sizeof(xpath_bfdmode), "%s/bfd-mode", xpath);
+	snprintf(value, sizeof(value), "%d", BFD_MODE_TYPE_SBFD_ECHO);
+	nb_cli_enqueue_change(vty, xpath_bfdmode, NB_OP_MODIFY, value);
 
 	/* Apply settings immediately. */
 	ret = nb_cli_apply_changes(vty, NULL);
@@ -339,37 +330,33 @@ DEFPY_YANG_NOSH(
 
 DEFPY_YANG(
 	sbfd_echo_no_peer, sbfd_echo_no_peer_cmd,
-	"no peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-echo bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> \
-	[outer-dest-address <A.B.C.D|X:X::X:X>$outer_dest_address] [vrf NAME] \
-	srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
+	"no peer <A.B.C.D|X:X::X:X> name BFDNAME$bfdname mode sbfd-echo local-address <A.B.C.D|X:X::X:X> [{outer-dest-address <A.B.C.D|X:X::X:X>}] segment-list LIST source-ipv6 X:X::X:X [{vrf NAME}]",
 	NO_STR
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-echo mode\n"
 	SESSION_NAME_STR
 	SET_SESSION_NAME_STR
-	MHOP_STR
+	SESSION_MODE_STR
+	"Enable sbfd-echo mode\n"
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
 	"Configure outer dst address\n"
 	"IPv4 outer dest address\n"
 	"IPv6 outer dest address\n"
+	"Configure bfd session segment list\n"
+	"Configure dest-ipv6 address\n"
+	"Configure bfd session source-ipv6 address\n"
+	"Configure source-ipv6 address\n"
 	VRF_STR
-	VRF_NAME_STR
-	"Configure source ipv6 address for srv6 encap\n"
-	LOCAL_IPV6_STR
-	"Configure sidlist data for srv6 encap\n"
-	"X:X::X:X IPv6 sid address\n")
+	VRF_NAME_STR)
 {
 	int slen;
 	char xpath[XPATH_MAXLEN];
 
 	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-echo[source-addr='%s'][bfd-name='%s']",
+			"/frr-bfdd:bfdd/bfd/sessions/srte-sbfd-echo[source-addr='%s'][bfd-name='%s']",
 			local_address_str, bfdname);
 
 	if (vrf)
@@ -386,32 +373,30 @@ DEFPY_YANG(
 
 DEFPY_YANG_NOSH(
 	sbfd_init_peer_enter, sbfd_init_peer_enter_cmd,
-	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-init bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
-	remote-discr (1-4294967295)$discr srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
+	"peer  <A.B.C.D|X:X::X:X> name BFDNAME$bfdname mode sbfd local-address <A.B.C.D|X:X::X:X> segment-list LIST source-ipv6 X:X::X:X remote-discr (1-4294967295)$discr [{vrf NAME}]",
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-init mode\n"
 	SESSION_NAME_STR
 	SET_SESSION_NAME_STR
-	MHOP_STR
+	SESSION_MODE_STR
+	"Enable sbfd mode\n"
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
-	VRF_STR
-	VRF_NAME_STR
+	"Configure bfd session segment list\n"
+	"Configure dest-ipv6 address\n"
+	"Configure bfd session source-ipv6 address\n"
+	"Configure source-ipv6 address\n"
 	"Configure bfd session remote discriminator\n"
 	"Configure remote discriminator\n"
-	"Configure source ipv6 address for srv6 encap\n"
-	LOCAL_IPV6_STR
-	"Configure sidlist data for srv6 encap\n"
-	"X:X::X:X IPv6 sid address\n")
+	VRF_STR
+	VRF_NAME_STR)
 {
-	int ret, slen, data_idx = 13;
-	char xpath[XPATH_MAXLEN], xpath_sl[XPATH_MAXLEN + 32], xpath_rd[XPATH_MAXLEN + 32],
-		xpath_mh[XPATH_MAXLEN + 32];
+	int ret, slen;
+	char value[32];
+	char xpath[XPATH_MAXLEN], xpath_sl[XPATH_MAXLEN + 32], xpath_bfdmode[XPATH_MAXLEN + 32],
+		xpath_rd[XPATH_MAXLEN + 32];
 	struct ipaddr peer_addr = { 0 };
 	struct ipaddr local_addr = { 0 };
 
@@ -438,32 +423,25 @@ DEFPY_YANG_NOSH(
 	}
 
 	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
+			"/frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
 			local_address_str, peer_str, bfdname);
 
-	if (vrf) {
+	if (vrf)
 		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", vrf);
-		data_idx += 2;
-	} else
+	else
 		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", VRF_DEFAULT_NAME);
 
 	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
 
-	if (multihop) {
-		snprintf(xpath_mh, sizeof(xpath_mh), "%s/multi-hop", xpath);
-		nb_cli_enqueue_change(vty, xpath_mh, NB_OP_MODIFY, "true");
-		data_idx += 1;
-	}
+	snprintf(xpath_sl, sizeof(xpath_sl), "%s/segment-list", xpath);
+	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, list);
 
-	if (srv6_source_ipv6_str) {
-		for (int i = data_idx; i < argc; i++) {
-			snprintf(xpath_sl, sizeof(xpath_sl), "%s/srv6-encap-data", xpath);
-			nb_cli_enqueue_change(vty, xpath_sl, NB_OP_CREATE, argv[i]->arg);
-		}
+	snprintf(xpath_sl, sizeof(xpath_sl), "%s/source-ipv6", xpath);
+	nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, source_ipv6_str);
 
-		snprintf(xpath_sl, sizeof(xpath_sl), "%s/srv6-source-ipv6", xpath);
-		nb_cli_enqueue_change(vty, xpath_sl, NB_OP_MODIFY, srv6_source_ipv6_str);
-	}
+	snprintf(xpath_bfdmode, sizeof(xpath_bfdmode), "%s/bfd-mode", xpath);
+	snprintf(value, sizeof(value), "%d", BFD_MODE_TYPE_SBFD_INIT);
+	nb_cli_enqueue_change(vty, xpath_bfdmode, NB_OP_MODIFY, value);
 
 	snprintf(xpath_rd, sizeof(xpath_rd), "%s/remote-discr", xpath);
 	nb_cli_enqueue_change(vty, xpath_rd, NB_OP_MODIFY, discr_str);
@@ -478,150 +456,32 @@ DEFPY_YANG_NOSH(
 
 DEFPY_YANG(
 	sbfd_init_no_peer, sbfd_init_no_peer_cmd,
-	"no peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-init bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
-	remote-discr (0-4294967295)$discr srv6-source-ipv6 X:X::X:X srv6-encap-data X:X::X:X...",
+	"no peer  <A.B.C.D|X:X::X:X> name BFDNAME$bfdname mode sbfd local-address <A.B.C.D|X:X::X:X> segment-list LIST source-ipv6 X:X::X:X remote-discr (0-4294967295)$discr [{vrf NAME}]",
 	NO_STR
 	PEER_STR
 	PEER_IPV4_STR
 	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-init mode\n"
 	SESSION_NAME_STR
 	SET_SESSION_NAME_STR
-	MHOP_STR
+	SESSION_MODE_STR
+	"Enable sbfd mode\n"
 	LOCAL_STR
 	LOCAL_IPV4_STR
 	LOCAL_IPV6_STR
-	VRF_STR
-	VRF_NAME_STR
+	"Configure bfd session segment list\n"
+	"Configure dest-ipv6 address\n"
+	"Configure bfd session source-ipv6 address\n"
+	"Configure source-ipv6 address\n"
 	"Configure bfd session remote discriminator\n"
 	"Configure remote discriminator\n"
-	"Configure source ipv6 address for srv6 encap\n"
-	LOCAL_IPV6_STR
-	"Configure sidlist data for srv6 encap\n"
-	"X:X::X:X IPv6 sid address\n")
+	VRF_STR
+	VRF_NAME_STR)
 {
 	int slen;
 	char xpath[XPATH_MAXLEN];
 
 	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
-			local_address_str, peer_str, bfdname);
-
-	if (vrf)
-		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", vrf);
-	else
-		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", VRF_DEFAULT_NAME);
-
-	nb_cli_enqueue_change(vty, xpath, NB_OP_DESTROY, NULL);
-
-	/* Apply settings immediatly. */
-	return nb_cli_apply_changes(vty, NULL);
-}
-
-DEFPY_YANG_NOSH(
-	sbfd_init_peer_raw_enter, sbfd_init_peer_raw_enter_cmd,
-	"peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-init bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
-	remote-discr (1-4294967295)$discr",
-	PEER_STR
-	PEER_IPV4_STR
-	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-init mode\n"
-	SESSION_NAME_STR
-	SET_SESSION_NAME_STR
-	MHOP_STR
-	LOCAL_STR
-	LOCAL_IPV4_STR
-	LOCAL_IPV6_STR
-	VRF_STR
-	VRF_NAME_STR
-	"Configure bfd session remote discriminator\n"
-	"Configure remote discriminator\n")
-{
-	int ret, slen;
-	char xpath[XPATH_MAXLEN], xpath_rd[XPATH_MAXLEN + 32], xpath_mh[XPATH_MAXLEN + 32];
-	struct ipaddr peer_addr = { 0 };
-	struct ipaddr local_addr = { 0 };
-
-	if (!bfdname) {
-		vty_out(vty, "%% ERROR: bfd name is required\n");
-		return CMD_WARNING_CONFIG_FAILED;
-	}
-
-	str2ipaddr(peer_str, &peer_addr);
-	if (peer_addr.ipa_type == AF_UNSPEC) {
-		vty_out(vty, "%% ERROR: peer is invalid address\n");
-		return CMD_WARNING_CONFIG_FAILED;
-	}
-
-	str2ipaddr(local_address_str, &local_addr);
-	if (local_addr.ipa_type == AF_UNSPEC) {
-		vty_out(vty, "%% ERROR: local_address is invalid address\n");
-		return CMD_WARNING_CONFIG_FAILED;
-	}
-
-	if (peer_addr.ipa_type != local_addr.ipa_type) {
-		vty_out(vty, "%% ERROR: peer and local_address are not the same ip version\n");
-		return CMD_WARNING_CONFIG_FAILED;
-	}
-
-	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
-			local_address_str, peer_str, bfdname);
-
-	if (vrf)
-		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", vrf);
-	else
-		snprintf(xpath + slen, sizeof(xpath) - slen, "[vrf='%s']", VRF_DEFAULT_NAME);
-
-	nb_cli_enqueue_change(vty, xpath, NB_OP_CREATE, NULL);
-
-	if (multihop) {
-		snprintf(xpath_mh, sizeof(xpath_mh), "%s/multi-hop", xpath);
-		nb_cli_enqueue_change(vty, xpath_mh, NB_OP_MODIFY, "true");
-	}
-
-	snprintf(xpath_rd, sizeof(xpath_rd), "%s/remote-discr", xpath);
-	nb_cli_enqueue_change(vty, xpath_rd, NB_OP_MODIFY, discr_str);
-
-	/* Apply settings immediately. */
-	ret = nb_cli_apply_changes(vty, NULL);
-	if (ret == CMD_SUCCESS)
-		VTY_PUSH_XPATH(BFD_PEER_NODE, xpath);
-
-	return ret;
-}
-
-DEFPY_YANG(
-	sbfd_init_no_peer_raw, sbfd_init_no_peer_raw_cmd,
-	"no peer <A.B.C.D|X:X::X:X> bfd-mode sbfd-init bfd-name BFDNAME$bfdname \
-	[multihop$multihop] local-address <A.B.C.D|X:X::X:X> [vrf NAME] \
-	remote-discr (0-4294967295)$discr",
-	NO_STR
-	PEER_STR
-	PEER_IPV4_STR
-	PEER_IPV6_STR
-	SESSION_MODE_STR
-	"Enable sbfd-init mode\n"
-	SESSION_NAME_STR
-	SET_SESSION_NAME_STR
-	MHOP_STR
-	LOCAL_STR
-	LOCAL_IPV4_STR
-	LOCAL_IPV6_STR
-	VRF_STR
-	VRF_NAME_STR
-	"Configure bfd session remote discriminator\n"
-	"Configure remote discriminator\n")
-{
-	int slen;
-	char xpath[XPATH_MAXLEN];
-
-	slen = snprintf(xpath, sizeof(xpath),
-			"/frr-bfdd:bfdd/bfd/sessions/sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
+			"/frr-bfdd:bfdd/bfd/sessions/srte-sbfd-init[source-addr='%s'][dest-addr='%s'][bfd-name='%s']",
 			local_address_str, peer_str, bfdname);
 
 	if (vrf)
@@ -645,27 +505,10 @@ static const char *_bfd_cli_bfd_mode_type_to_string(enum bfd_mode_type mode)
 	case BFD_MODE_TYPE_SBFD_ECHO:
 		return "sbfd-echo";
 	case BFD_MODE_TYPE_SBFD_INIT:
-		return "sbfd-init";
+		return "sbfd";
 	default:
 		return "Unknown";
 	}
-}
-
-struct sidlist_show_iter {
-	char buf[INET6_ADDRSTRLEN * SRV6_MAX_SEGS];
-};
-
-static int sidlist_show_iter_cb(const struct lyd_node *dnode, void *arg)
-{
-	struct sidlist_show_iter *iter = arg;
-	const char *addr;
-
-	addr = yang_dnode_get_string(dnode, NULL);
-
-	strlcat(iter->buf, addr, INET6_ADDRSTRLEN * SRV6_MAX_SEGS);
-	strlcat(iter->buf, " ", INET6_ADDRSTRLEN * SRV6_MAX_SEGS);
-
-	return YANG_ITER_CONTINUE;
 }
 
 static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
@@ -673,7 +516,6 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 			       uint32_t bfd_mode)
 {
 	const char *vrf = yang_dnode_get_string(dnode, "vrf");
-	struct sidlist_show_iter iter = { 0 };
 
 	vty_out(vty, " peer %s", yang_dnode_get_string(dnode, "./dest-addr"));
 	if (yang_dnode_exists(dnode, "./bfd-name"))
@@ -699,12 +541,6 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 		}
 		vty_out(vty, "\n");
 	} else if (bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
-		if (yang_dnode_exists(dnode, "bfd-name"))
-			vty_out(vty, " name %s", yang_dnode_get_string(dnode, "bfd-name"));
-
-		if (mhop)
-			vty_out(vty, " multihop");
-
 		if (yang_dnode_exists(dnode, "source-addr"))
 			vty_out(vty, " local-address %s",
 				yang_dnode_get_string(dnode, "source-addr"));
@@ -713,8 +549,13 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 			vty_out(vty, " outer-dest-address %s",
 				yang_dnode_get_string(dnode, "outer-dest-addr"));
 
-		if (strcmp(vrf, VRF_DEFAULT_NAME))
-			vty_out(vty, " vrf %s", vrf);
+		if (yang_dnode_exists(dnode, "segment-list"))
+			vty_out(vty, " segment-list %s",
+				yang_dnode_get_string(dnode, "segment-list"));
+
+		if (yang_dnode_exists(dnode, "source-ipv6"))
+			vty_out(vty, " source-ipv6 %s",
+				yang_dnode_get_string(dnode, "source-ipv6"));
 
 		if (bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
 			if (yang_dnode_exists(dnode, "remote-discr"))
@@ -722,14 +563,8 @@ static void _bfd_cli_show_peer(struct vty *vty, const struct lyd_node *dnode,
 					yang_dnode_get_uint32(dnode, "remote-discr"));
 		}
 
-		if (yang_dnode_exists(dnode, "srv6-source-ipv6"))
-			vty_out(vty, " srv6-source-ipv6 %s",
-				yang_dnode_get_string(dnode, "srv6-source-ipv6"));
-
-		if (yang_dnode_exists(dnode, "srv6-encap-data")) {
-			yang_dnode_iterate(sidlist_show_iter_cb, &iter, dnode, "./srv6-encap-data");
-			vty_out(vty, " srv6-encap-data %s", iter.buf);
-		}
+		if (strcmp(vrf, VRF_DEFAULT_NAME))
+			vty_out(vty, " vrf %s", vrf);
 
 		vty_out(vty, "\n");
 	}
@@ -1164,7 +999,7 @@ DEFPY_YANG(bfd_peer_profile, bfd_peer_profile_cmd,
 
 DEFPY(
 	sbfd_reflector, sbfd_reflector_cmd,
-	"sbfd reflector source-address <A.B.C.D|X:X::X:X>$source_address discriminator WORD...",
+	"sbfd reflector source-address <A.B.C.D|X:X::X:X> discriminator WORD...",
     "seamless BFD\n"
     "sbfd reflector\n"
 	"binding source ip address\n"
@@ -1363,8 +1198,6 @@ bfdd_cli_init(void)
 
 	install_element(BFD_NODE, &sbfd_init_peer_enter_cmd);
 	install_element(BFD_NODE, &sbfd_init_no_peer_cmd);
-	install_element(BFD_NODE, &sbfd_init_peer_raw_enter_cmd);
-	install_element(BFD_NODE, &sbfd_init_no_peer_raw_cmd);
 
 	install_element(BFD_NODE, &sbfd_reflector_cmd);
 	install_element(BFD_NODE, &no_sbfd_reflector_all_cmd);
