@@ -119,12 +119,12 @@ zebra_find_pic_nhe(struct zebra_sr_policy *policy, struct rnh *rnh, bool backup)
 	if (!policy || !policy->zvrf || !policy->zvrf->vrf || !rnh || !rnh->node)
 		return NULL;
 
-	vrf_id = policy->zvrf->vrf->vrf_id;
+	vrf_id = rnh->vrf_id;
 	p = &rnh->node->p;
 
 	/* Use a temporary nhe to find pic nh */
 	lookup.type = ZEBRA_ROUTE_NHG;
-	lookup.vrf_id = vrf_id;
+	lookup.vrf_id = policy->zvrf->vrf->vrf_id;
 	SET_FLAG(lookup.flags, NEXTHOP_GROUP_PIC_NHT);
 	SET_FLAG(lookup.flags, NEXTHOP_GROUP_SEGMENTLIST);
 	if (CHECK_FLAG(policy->flags, ZEBRA_SR_POLICY_FLAG_COLOR_ONLY))
@@ -1593,7 +1593,8 @@ zebra_srv6_policy_copy_sidlist(struct zebra_sr_policy *policy,
 			policy->srv6_segment_list.sidlists[path_num]
 				.my_discriminator;
 		new_tunnel->sidlists_old[path_num].flags =
-			policy->srv6_segment_list.sidlists[path_num].flags;
+			policy->srv6_segment_list.sidlists[path_num].flags &
+			~(SRV6_SID_LIST_ADD | SRV6_SID_LIST_UPDATE | SRV6_SID_LIST_DEL);
 		SET_FLAG(new_tunnel->sidlists_old[path_num].flags,
 			 SRV6_SID_LIST_DEL);
 	}
