@@ -393,6 +393,18 @@ static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 	return (ret < 0) ? -1 : 0;
 }
 
+/* With service-sid-marking the last 4 function bits carry the marking
+ * value, so the RIB route must cover the whole marked range: install it
+ * 4 bits shorter (76 instead of 80). Ported from 8.2.2 (73e874fcf1).
+ */
+static uint16_t
+opcode_sid_route_prefixlen(const struct zebra_srv6_opcode_sid *osid)
+{
+	if (osid->service_sid_marking)
+		return osid->prefixlen - 4;
+	return osid->prefixlen;
+}
+
 static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 {
 	struct prefix p = {};
@@ -410,7 +422,7 @@ static int opcode_sid_install(struct zebra_srv6_opcode_sid *osid)
 		return -1;
 
 	p.family = AF_INET6;
-	p.prefixlen = osid->prefixlen;
+	p.prefixlen = opcode_sid_route_prefixlen(osid);
 	p.u.prefix6 = osid->value;
 
 	switch (osid->ctx.behavior) {
@@ -524,7 +536,7 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 		return;
 
 	p.family = AF_INET6;
-	p.prefixlen = osid->prefixlen;
+	p.prefixlen = opcode_sid_route_prefixlen(osid);
 	p.u.prefix6 = osid->value;
 
 	/*
