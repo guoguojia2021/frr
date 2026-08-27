@@ -1277,6 +1277,10 @@ void srte_candidate_del(struct srte_candidate *candidate)
 			     &cpath_group->candidate_paths)) {
 			RB_REMOVE(srte_candidate_group_head,
 				  &srte_policy->candidate_groups, cpath_group);
+			if (srte_policy->best_candidate_group == cpath_group)
+				srte_policy->best_candidate_group = NULL;
+			if (srte_policy->backup_candidate_group == cpath_group)
+				srte_policy->backup_candidate_group = NULL;
 			XFREE(MTYPE_PATH_SR_CANDIDATE_GROUP, cpath_group);
 		}
 	}
