@@ -1649,6 +1649,7 @@ int bfd_name_register(const char *bfd_name, vrf_id_t vrf_id)
 
 	args.command = ZEBRA_BFD_DEST_REGISTER;
 	args.vrf_id = vrf_id;
+	args.family = AF_INET6;
 	strlcpy(args.bfd_name, bfd_name, sizeof(args.bfd_name));
 
 	return zclient_bfd_command(bsglobal.zc, &args);
@@ -1666,6 +1667,7 @@ int bfd_name_deregister(const char *bfd_name, vrf_id_t vrf_id)
 
 	args.command = ZEBRA_BFD_DEST_DEREGISTER;
 	args.vrf_id = vrf_id;
+	args.family = AF_INET6;
 	strlcpy(args.bfd_name, bfd_name, sizeof(args.bfd_name));
 
 	return zclient_bfd_command(bsglobal.zc, &args);
