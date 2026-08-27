@@ -633,7 +633,7 @@ static void path_handle_locator_change(struct srv6_locator *loc, bool is_del)
 			!is_del && path_validate_sids_by_locator_name(
 					   loc->name, &policy->binding_v6_sid);
 
-		zlog_debug("  policy %s: binding_sid_valid %d → %d",
+		zlog_debug("  policy %s: binding_sid_valid %d -> %d",
 			   policy->name, old_valid,
 			   policy->binding_sid_valid);
 
