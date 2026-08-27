@@ -620,15 +620,28 @@ static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
 	debug_printbpc(&bpc, "ptm-add-dest: register peer");
 
 	/* Find or start new BFD session. */
-	bs = bs_peer_find(&bpc);
-	if (bs == NULL && bpc.bfd_name[0] != '\0') {
+	if (bpc.bfd_name[0] != '\0') {
+		/*
+		 * A named registration is identified by its name, and its peer
+		 * address may legitimately be unset: an SR-TE policy with an
+		 * unspecified endpoint sends one. Never fall back to creating
+		 * an address-keyed session here, or a bogus all-zero peer gets
+		 * installed under no name at all.
+		 */
 		bs = bfd_session_get_by_name(bpc.bfd_name);
-		if (bs != NULL) {
-			ptm_bfd_notify(bs, bs->ses_state);
-			pcn_new(pc, bs);
+		if (bs == NULL) {
+			if (bglobal.debug_zebra)
+				zlog_debug("ptm-add-dest: no session named %s",
+					   bpc.bfd_name);
 			return;
 		}
+
+		ptm_bfd_notify(bs, bs->ses_state);
+		pcn_new(pc, bs);
+		return;
 	}
+
+	bs = bs_peer_find(&bpc);
 	if (bs == NULL) {
 		bs = ptm_bfd_sess_new(&bpc);
 		if (bs == NULL) {
