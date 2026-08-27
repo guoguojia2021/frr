@@ -1555,6 +1555,7 @@ DEFUN_NOSH (router_bgp,
 	int idx_asnotation_kind = 4;
 	enum asnotation_mode asnotation = ASNOTATION_UNDEFINED;
 	int ret;
+	bool is_new_bgp = false;
 	as_t as;
 	struct bgp *bgp = NULL;
 	const char *name = NULL;
@@ -1622,10 +1623,12 @@ DEFUN_NOSH (router_bgp,
 						 inst_type, true);
 		if (bgp && ret == BGP_INSTANCE_EXISTS)
 			ret = CMD_SUCCESS;
-		else if (bgp == NULL && ret == CMD_SUCCESS)
+		else if (bgp == NULL && ret == CMD_SUCCESS) {
 			/* SUCCESS and bgp is NULL */
+			is_new_bgp = true;
 			ret = bgp_get_vty(&bgp, &as, name, inst_type, argv[idx_asn]->arg,
 					  asnotation);
+		}
 		switch (ret) {
 		case BGP_ERR_AS_MISMATCH:
 			vty_out(vty, "BGP is already running; AS is %s\n",
@@ -1648,7 +1651,7 @@ DEFUN_NOSH (router_bgp,
 		 * any pending VRF-VPN leaking that was configured via
 		 * earlier "router bgp X vrf FOO" blocks.
 		 */
-		if (inst_type == BGP_INSTANCE_TYPE_DEFAULT)
+		if (is_new_bgp && inst_type == BGP_INSTANCE_TYPE_DEFAULT)
 			vpn_leak_postchange_all();
 
 		if (inst_type == BGP_INSTANCE_TYPE_VRF || IS_BGP_INSTANCE_HIDDEN(bgp)) {
