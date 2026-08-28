@@ -182,6 +182,14 @@ static void if_down_nhg_dependents(const struct interface *ifp)
 
 	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep)
 		zebra_nhg_check_valid(rb_node_dep->nhe);
+
+	/*
+	 * Now that all members on this interface are marked inactive,
+	 * re-program the groups they belong to so the dataplane NHGs no
+	 * longer carry the inactive members.
+	 */
+	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep)
+		zebra_nhg_update_dependents(rb_node_dep->nhe);
 }
 
 static void if_nhg_dependents_release(const struct interface *ifp)

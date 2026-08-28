@@ -1905,6 +1905,55 @@ void zebra_nhg_check_valid(struct nhg_hash_entry *nhe)
 	zebra_nhg_set_valid(nhe, valid);
 }
 
+/*
+ * After a member nexthop became inactive (e.g. its interface went down),
+ * the group NHGs depending on it may still be programmed in the dataplane
+ * including the now-dead member. Re-push every dependent group that is
+ * still valid and already installed/queued so that the dataplane group is
+ * reprogrammed without the inactive member.
+ *
+ * The member filtering itself happens at dplane context build time:
+ * zebra_nhg_nhe2grp() skips member NHGs whose NEXTHOP_GROUP_VALID flag is
+ * cleared, so the re-pushed group only carries active members.
+ */
+void zebra_nhg_update_dependents(struct nhg_hash_entry *nhe)
+{
+	struct nhg_connected *rb_node_dep = NULL;
+
+	frr_each(nhg_connected_tree, &nhe->nhg_dependents, rb_node_dep) {
+		struct nhg_hash_entry *dep = rb_node_dep->nhe;
+
+		/* Reach groups nested above this one */
+		if (!zebra_nhg_dependents_is_empty(dep))
+			zebra_nhg_update_dependents(dep);
+
+		/* Only interested in groups */
+		if (zebra_nhg_depends_is_empty(dep))
+			continue;
+
+		/* Recursive groups are resolved before being programmed */
+		if (CHECK_FLAG(dep->flags, NEXTHOP_GROUP_RECURSIVE))
+			continue;
+
+		/*
+		 * All members are gone: the route using this group will be
+		 * withdrawn and the group uninstalled from there.
+		 */
+		if (!CHECK_FLAG(dep->flags, NEXTHOP_GROUP_VALID))
+			continue;
+
+		if (!CHECK_FLAG(dep->flags, NEXTHOP_GROUP_INSTALLED) &&
+		    !CHECK_FLAG(dep->flags, NEXTHOP_GROUP_QUEUED))
+			continue;
+
+		if (IS_ZEBRA_DEBUG_NHG)
+			zlog_debug("%s: re-programming dependent NHG %pNG after member %pNG became inactive",
+				   __func__, dep, nhe);
+
+		dplane_nexthop_update(dep);
+	}
+}
+
 /* SRv6 validity lifecycle functions */
 static void zebra_nhg_srv6_set_valid(struct nhg_hash_entry *nhe)
 {
