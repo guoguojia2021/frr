@@ -1887,7 +1887,7 @@ void zebra_nhg_check_valid(struct nhg_hash_entry *nhe)
 	 * I am depending on then this is a
 	 * singleton nhe so set this nexthops flag as appropriate.
 	 */
-	if (nhg_connected_tree_count(&nhe->nhg_depends) ||
+	if (nhg_connected_tree_count(&nhe->nhg_depends) == 0 ||
 	    nhg_connected_tree_count(&nhe->nhg_dependents) == 0) {
 		UNSET_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_FIB);
 		UNSET_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_ACTIVE);
