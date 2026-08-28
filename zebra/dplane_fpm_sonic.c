@@ -2156,6 +2156,15 @@ static ssize_t netlink_pic_context_msg_encode(uint16_t cmd,
 			const struct nexthop *nh =
 				dplane_ctx_get_nhe_ng(ctx)->nexthop;
 			afi_t afi = dplane_ctx_get_nhe_afi(ctx);
+			struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+			struct in6_addr seg6_src = {};
+
+			if (nh->nh_srv6)
+				seg6_src = nh->nh_srv6->seg6_src;
+
+			if (srv6 &&
+			    !IPV6_ADDR_SAME(&srv6->encap_src_addr, &in6addr_any))
+				seg6_src = srv6->encap_src_addr;
 
 			if (afi == AFI_IP)
 				req->nhm.nh_family = AF_INET;
@@ -2400,11 +2409,11 @@ static ssize_t netlink_pic_context_msg_encode(uint16_t cmd,
 					    NHA_ENCAP | NLA_F_NESTED);
 					if (!nest)
 						return 0;
-					if (!sid_zero_ipv6(&nh->nh_srv6->seg6_src)) {
+					if (!sid_zero_ipv6(&seg6_src)) {
 						tun_len = fill_seg6ipt_encap_private(tun_buf,
 						    sizeof(tun_buf),
 						    nh->nh_srv6->seg6_segs,
-						    &nh->nh_srv6->seg6_src, NULL);
+						    &seg6_src, NULL);
 					}
 					else {
 						tun_len = fill_seg6ipt_encap_private(tun_buf,

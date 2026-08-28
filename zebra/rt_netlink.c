@@ -67,6 +67,7 @@
 #include "zebra/zebra_evpn_mh.h"
 #include "zebra/zebra_trace.h"
 #include "zebra/zebra_neigh.h"
+#include "zebra/zebra_srv6.h"
 #include "lib/srv6.h"
 
 #ifndef AF_MPLS
@@ -3340,6 +3341,12 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 			const struct nexthop *nh =
 				dplane_ctx_get_nhe_ng(ctx)->nexthop;
 			afi_t afi = dplane_ctx_get_nhe_afi(ctx);
+			struct zebra_srv6 *srv6 = zebra_srv6_get_default();
+			struct in6_addr seg6_src = nh->seg6_src;
+
+			if (srv6 &&
+			    !IPV6_ADDR_SAME(&srv6->encap_src_addr, &in6addr_any))
+				seg6_src = srv6->encap_src_addr;
 
 			if (afi == AFI_IP)
 				req->nhm.nh_family = AF_INET;
@@ -3673,10 +3680,18 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 					if (!nest)
 						return 0;
 					if (fpm) {
+						struct in6_addr segs_src =
+							nh->nh_srv6->seg6_src;
+
+						if (srv6 &&
+						    !IPV6_ADDR_SAME(&srv6->encap_src_addr,
+								    &in6addr_any))
+							segs_src = srv6->encap_src_addr;
+
 						tun_len = fill_seg6ipt_encap_private(tun_buf,
 						    sizeof(tun_buf),
 						    &nh->nh_srv6->seg6_segs->seg[0],
-						    &nh->nh_srv6->seg6_src, NULL, 0);
+						    &segs_src, NULL, 0);
 					}
 					else {
 						tun_len = fill_seg6ipt_encap(tun_buf,
@@ -3711,18 +3726,18 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 						&& strcmp(nh->sidlist_name, "hidden-segment") == 0)
 						tun_len = fill_seg6ipt_encap_private(tun_buf,
 								sizeof(tun_buf), &segs,
-								&nh->seg6_src, NULL, 0);
+								&seg6_src, NULL, 0);
 					else
 						tun_len = fill_seg6ipt_encap_private(tun_buf,
 								sizeof(tun_buf), &segs,
-								&nh->seg6_src, nh->sidlist_name, nh->my_discriminator);
+								&seg6_src, nh->sidlist_name, nh->my_discriminator);
 
 					if (tun_len < 0)
 						return 0;
 
 					if (IS_ZEBRA_DEBUG_KERNEL)
 						zlog_debug("%s: id %d src %pI6 segment %s flag %d discriminator %u",
-							__func__, id, &nh->seg6_src, nh->sidlist_name, flag, nh->my_discriminator);
+							__func__, id, &seg6_src, nh->sidlist_name, flag, nh->my_discriminator);
 
 					if (!nl_attr_put(&req->n, buflen,
 							 SEG6_IPTUNNEL_SRH,
@@ -3730,7 +3745,7 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 						return 0;
 
 					nl_attr_nest_end(&req->n, nest);
-			} else if (!sid_zero_ipv6(&nh->seg6_src)) {
+			} else if (!sid_zero_ipv6(&seg6_src)) {
 				encap = LWTUNNEL_ENCAP_IP6;
 				if (!nl_attr_put16(&req->n, buflen,
 						   NHA_ENCAP_TYPE, encap))
@@ -3742,7 +3757,7 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 
 				if (!nl_attr_put(
 						    &req->n, buflen,
-						    LWTUNNEL_IP6_SRC, &nh->seg6_src,
+						    LWTUNNEL_IP6_SRC, &seg6_src,
 						    sizeof(struct in6_addr)))
 					return 0;
 
