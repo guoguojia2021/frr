@@ -1860,6 +1860,7 @@ static void zebra_nhg_set_valid(struct nhg_hash_entry *nhe, bool valid)
 				if (nexthop_same(nexthop, nhe->nhg.nexthop)) {
 					/* Invalid Nexthop */
 					UNSET_FLAG(nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+					nexthop->inactive_reason = 25;
 				} else {
 					/*
 					 * If other nexthops in the nexthop
@@ -1890,6 +1891,7 @@ void zebra_nhg_check_valid(struct nhg_hash_entry *nhe)
 	    nhg_connected_tree_count(&nhe->nhg_dependents) == 0) {
 		UNSET_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_FIB);
 		UNSET_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		nhe->nhg.nexthop->inactive_reason = 26;
 	}
 
 	/* If anthing else in the group is valid, the group is valid */
@@ -4148,8 +4150,10 @@ static uint32_t nexthop_list_active_update(struct route_node *rn,
 			struct nexthop *nh;
 
 			/* Set it and its resolved nexthop as inactive. */
-			for (nh = nexthop; nh; nh = nh->resolved)
+			for (nh = nexthop; nh; nh = nh->resolved) {
 				UNSET_FLAG(nh->flags, NEXTHOP_FLAG_ACTIVE);
+				nh->inactive_reason = 27;
+			}
 
 			new_active = 0;
 		}

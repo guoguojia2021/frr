@@ -250,6 +250,42 @@ static void vty_show_inactive_route_debug_info(struct vty *vty,
 		case 11:
 			vty_out(vty, "\tnexthop_active_update:: nexthop_list_active_update:: it's updated to  be inactive.\n");
 			break;
+		case 12:
+			vty_out(vty, "\tnexthop_active:: NEXTHOP_TYPE_IPV6_IFINDEX: link-local interface does not exist or is not operative.\n");
+			break;
+		case 13:
+			vty_out(vty, "\tnexthop_active:: Nexthop marked onlink but nhif doesn't exist.\n");
+			break;
+		case 14:
+			vty_out(vty, "\tnexthop_active:: Nexthop marked onlink but nhif is not operational.\n");
+			break;
+		case 15:
+			vty_out(vty, "\tnexthop_active:: Attempting to install a max prefixlength route through itself.\n");
+			break;
+		case 16:
+			vty_out(vty, "\tnexthop_active:: Table not found.\n");
+			break;
+		case 18:
+			vty_out(vty, "\tnexthop_active:: Resolved against default route.\n");
+			break;
+		case 21:
+			vty_out(vty, "\tnexthop_active:: Nexthop did not lookup in table.\n");
+			break;
+		case 23:
+			vty_out(vty, "\tnexthop_srv6_active:: SRv6 policy not up or no usable path.\n");
+			break;
+		case 24:
+			vty_out(vty, "\tnexthop_srv6_active:: Nexthop did not lookup in table.\n");
+			break;
+		case 25:
+			vty_out(vty, "\tzebra_nhg_set_valid:: NHG dependency became invalid, nexthop marked inactive.\n");
+			break;
+		case 26:
+			vty_out(vty, "\tzebra_nhg_check_valid:: NHE has no valid dependency, nexthop marked inactive.\n");
+			break;
+		case 27:
+			vty_out(vty, "\tnexthop_list_active_update:: nexthop exceeds multipath limit, marked inactive.\n");
+			break;
 		default:
 			vty_out(vty, "\tReason was missed out!\n");
 			break;
