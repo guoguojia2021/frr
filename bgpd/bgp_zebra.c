@@ -48,6 +48,7 @@
 #endif
 #include "bgpd/bgp_evpn.h"
 #include "bgpd/bgp_mplsvpn.h"
+#include "bgpd/bgp_ecommunity.h"
 #include "bgpd/bgp_labelpool.h"
 #include "bgpd/bgp_pbr.h"
 #include "bgpd/bgp_evpn_private.h"
@@ -228,6 +229,88 @@ static int bgp_ifp_destroy(struct interface *ifp)
 	return 0;
 }
 
+/* Recompute the vpn route leak for a single VRF instance only.
+ *
+ * Leaked routes of a VRF instance are deferred while its vrf_id is
+ * VRF_UNKNOWN, and interface events (create/up/down) of one VRF can only
+ * change the leak state of that one VRF. vpn_leak_postchange_all() would
+ * re-walk the whole VPN table for every bgp instance, which is
+ * O(bgp instances * VPN routes) per interface event and pins the main
+ * thread at 100% CPU on deployments with thousands of VRFs.
+ */
+static void vpn_leak_postchange_one_vrf(struct bgp *bgp)
+{
+	struct bgp *bgp_default = bgp_get_default();
+
+	if (vpn_leak_to_vpn_active(bgp, AFI_IP, NULL, false))
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP,
+				    bgp_default, bgp);
+	if (vpn_leak_to_vpn_active(bgp, AFI_IP6, NULL, false))
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
+				    bgp_default, bgp);
+	if (bgp->vpn_policy[AFI_IP].rtlist[BGP_VPN_POLICY_DIR_FROMVPN])
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_FROMVPN, AFI_IP,
+				    bgp_default, bgp);
+	if (bgp->vpn_policy[AFI_IP6].rtlist[BGP_VPN_POLICY_DIR_FROMVPN])
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_FROMVPN, AFI_IP6,
+				    bgp_default, bgp);
+}
+
+/* Routes leaked into a VRF Y via "import vrf X" carry a cross-VRF nexthop
+ * into X (through X's VRF device). When X's VRF device goes down/up, those
+ * nexthops change reachability, so every importer of X must re-import from
+ * the VPN RIB to re-evaluate them. Importers are found two ways: instances
+ * with "import vrf X" (their import_vrf list holds X's name) and instances
+ * whose import RT list intersects X's export RT list. Only those importers
+ * are touched instead of re-running the leak for every bgp instance.
+ */
+static void vpn_leak_update_importers_of_vrf(struct bgp *bgp)
+{
+	struct bgp *bgp_default = bgp_get_default();
+	struct vpn_policy *policy, *ipolicy;
+	const char *name = bgp->name ? bgp->name : VRF_DEFAULT_NAME;
+	struct listnode *node, *vnode;
+	char *vname;
+	struct bgp *importer;
+	afi_t afi;
+
+	for (afi = AFI_IP; afi <= AFI_IP6; afi++) {
+		policy = &bgp->vpn_policy[afi];
+
+		for (ALL_LIST_ELEMENTS_RO(bm->bgp, node, importer)) {
+			ipolicy = &importer->vpn_policy[afi];
+			bool is_importer = false;
+
+			if (importer == bgp ||
+			    !ipolicy->rtlist[BGP_VPN_POLICY_DIR_FROMVPN])
+				continue;
+
+			if (ipolicy->import_vrf) {
+				for (ALL_LIST_ELEMENTS_RO(ipolicy->import_vrf,
+							  vnode, vname)) {
+					if (strcmp(name, vname) == 0) {
+						is_importer = true;
+						break;
+					}
+				}
+			}
+
+			if (!is_importer &&
+			    policy->rtlist[BGP_VPN_POLICY_DIR_TOVPN] &&
+			    ecommunity_include(
+				    ipolicy->rtlist[BGP_VPN_POLICY_DIR_FROMVPN],
+				    policy->rtlist[BGP_VPN_POLICY_DIR_TOVPN]))
+				is_importer = true;
+
+			if (!is_importer)
+				continue;
+
+			vpn_leak_postchange(BGP_VPN_POLICY_DIR_FROMVPN, afi,
+					    bgp_default, importer);
+		}
+	}
+}
+
 static int bgp_ifp_up(struct interface *ifp)
 {
 	struct connected *c;
@@ -266,7 +349,8 @@ static int bgp_ifp_up(struct interface *ifp)
 		vpn_leak_zebra_vrf_label_update(bgp, AFI_IP6);
 		vpn_leak_zebra_vrf_sid_update(bgp, AFI_IP);
 		vpn_leak_zebra_vrf_sid_update(bgp, AFI_IP6);
-		vpn_leak_postchange_all();
+		vpn_leak_postchange_one_vrf(bgp);
+		vpn_leak_update_importers_of_vrf(bgp);
 	}
 
 	return 0;
@@ -323,7 +407,8 @@ static int bgp_ifp_down(struct interface *ifp)
 		vpn_leak_zebra_vrf_label_withdraw(bgp, AFI_IP6);
 		vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP);
 		vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP6);
-		vpn_leak_postchange_all();
+		vpn_leak_postchange_one_vrf(bgp);
+		vpn_leak_update_importers_of_vrf(bgp);
 	}
 
 	return 0;
@@ -3750,7 +3835,21 @@ static int bgp_ifp_create(struct interface *ifp)
 		vpn_leak_zebra_vrf_label_update(bgp, AFI_IP6);
 		vpn_leak_zebra_vrf_sid_update(bgp, AFI_IP);
 		vpn_leak_zebra_vrf_sid_update(bgp, AFI_IP6);
-		vpn_leak_postchange_all();
+
+		/* A VRF interface appearing can only un-defer the leaked
+		 * routes of that one VRF; a non-VRF loopback cannot
+		 * un-defer any leaked route, so no postchange for it.
+		 */
+		if (if_is_vrf(ifp)) {
+			vpn_leak_postchange_one_vrf(bgp);
+			/* The VRF_ADD notification that exported this VRF's
+			 * routes ran before the interface object existed, so
+			 * importers resolved nh_ifindex to 0. Now that the
+			 * VRF interface is known, re-import so leaked routes
+			 * carry the correct nexthop interface.
+			 */
+			vpn_leak_update_importers_of_vrf(bgp);
+		}
 	}
 
 	return 0;
