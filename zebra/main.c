@@ -94,9 +94,12 @@ uint32_t rt_table_main_id = RT_TABLE_MAIN;
 
 bool fpm_pic_nexthop = true;
 
+bool v6_fib_single_weight = false;
+
 #define OPTION_V6_RR_SEMANTICS 2000
 #define OPTION_ASIC_OFFLOAD    2001
 #define OPTION_V6_WITH_V4_NEXTHOP 2002
+#define OPTION_V6_FIB_SINGLE_WEIGHT 2003
 
 /* Command line options. */
 const struct option longopts[] = {
@@ -116,6 +119,7 @@ const struct option longopts[] = {
 #endif /* HAVE_NETLINK */
 	{ "routing-table", optional_argument, NULL, 'R' },
 	{ "preserve_bgp", no_argument, NULL, 'p' },
+	{ "v6-fib-single-weight", no_argument, NULL, OPTION_V6_FIB_SINGLE_WEIGHT },
 	{ 0 }
 };
 
@@ -405,7 +409,8 @@ int main(int argc, char **argv)
 		    "  -s,                       Set kernel socket receive buffer size\n"
 #endif /* HAVE_NETLINK */
 		    "  -R, --routing-table       Set kernel routing table\n"
-		    "  -p, --preserve_bgp When bgp client is down, preserve routes added by bgp.\n");
+		    "  -p, --preserve_bgp When bgp client is down, preserve routes added by bgp.\n"
+		    "      --v6-fib-single-weight   Count ipv6 fib entries as 1 (instead of 2) against large_fib limit\n");
 
 	while (1) {
 		int opt = frr_getopt(argc, argv, NULL);
@@ -458,6 +463,9 @@ int main(int argc, char **argv)
 		case 'p':
 			preserve_bgp = 1;
 			break;
+		case OPTION_V6_FIB_SINGLE_WEIGHT:
+			v6_fib_single_weight = true;
+			break;
 		case 's':
 			rcvbufsize = atoi(optarg);
 			if (rcvbufsize < RCVBUFSIZE_MIN)
@@ -494,6 +502,9 @@ int main(int argc, char **argv)
 	}
 
 	zebra_config_fib_max = ZEBRA_TABLE_FIB_MAX;
+	zlog_warn(
+		"zebra startup config: large_fib=%lu v6_fib_single_weight=%s",
+		zebra_config_fib_max, v6_fib_single_weight ? "true" : "false");
 
 	zrouter.master = frr_init();
 

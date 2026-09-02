@@ -91,6 +91,7 @@ extern unsigned long ip4_sent_fib_count;
 extern unsigned long ip4_pending_fib_count;
 extern unsigned long ip6_sent_fib_count;
 extern unsigned long ip6_pending_fib_count;
+extern bool v6_fib_single_weight;
 
 static void show_ip_route_dump_vty(struct vty *vty, struct route_table *table, afi_t afi,
 				   safi_t safi);
@@ -4649,7 +4650,10 @@ DEFUN (show_fib_route_statistics,
 	vty_out(vty, "%-40s %10lu\n", "IP4 pending fib count", ip4_pending_fib_count);
 	vty_out(vty, "%-40s %10lu\n", "IP6 sent fib count", ip6_sent_fib_count);
 	vty_out(vty, "%-40s %10lu\n", "IP6 pending fib count", ip6_pending_fib_count);
-	vty_out(vty, "%-40s %10lu\n", "The total fib count", ip4_sent_fib_count + ip6_sent_fib_count * 2);
+	vty_out(vty, "%-40s %10lu\n", "The total fib count",
+		ip4_sent_fib_count
+			+ (v6_fib_single_weight ? ip6_sent_fib_count
+						: ip6_sent_fib_count * 2));
 	return CMD_SUCCESS;
 }
 

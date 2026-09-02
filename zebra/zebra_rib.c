@@ -1284,7 +1284,9 @@ static void rib_install_pending_to_fib(void)
 
 static inline unsigned long fib_total_count(void)
 {
-	unsigned long ip6_sent_count = ip6_sent_fib_count << 1;
+	unsigned long ip6_sent_count = v6_fib_single_weight
+					      ? ip6_sent_fib_count
+					      : (ip6_sent_fib_count << 1);
 	return ip4_sent_fib_count + ip6_sent_count;
 }
 

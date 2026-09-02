@@ -703,6 +703,11 @@ extern bool v6_rr_semantics;
 extern bool fpm_pic_nexthop;
 extern uint32_t rt_table_main_id;
 
+/* When set, ipv6 fib entries count as 1 (instead of 2) towards
+ * fib_total_count()'s large_fib limit. Some platforms consume the same
+ * amount of hw resource for v4 and v6 routes. */
+extern bool v6_fib_single_weight;
+
 void route_entry_dump_nh(const struct route_entry *re, const char *straddr,
 			 const struct vrf *re_vrf,
 			 const struct nexthop *nexthop);
