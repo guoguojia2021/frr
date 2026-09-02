@@ -4571,9 +4571,21 @@ backups_done:
 		remove = new_nhe;
 
 		if (old_re && old_re->type == re->type && old_re->instance == re->instance &&
-		    new_nhe != old_re->nhe)
-			new_nhe = zebra_nhg_rib_compare_old_nhe(rn, re, new_nhe,
-								old_re->nhe);
+		    new_nhe != old_re->nhe) {
+			/*
+			 * Only enter the old NHE compare/reuse logic when
+			 * neither the curr nor the old NHE carries the
+			 * segment list flag.  SRv6-TE NHEs skip it entirely
+			 * (same behavior as dev-sonic8.2.2, which has no
+			 * such logic) and just use the NHE that resolution
+			 * produced.
+			 */
+			if (!CHECK_FLAG(curr_nhe->flags, NEXTHOP_GROUP_SEGMENTLIST) &&
+			    !CHECK_FLAG(old_re->nhe->flags, NEXTHOP_GROUP_SEGMENTLIST))
+				new_nhe = zebra_nhg_rib_compare_old_nhe(rn, re,
+									new_nhe,
+									old_re->nhe);
+		}
 
 		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 			zlog_debug("%s: re %p CHANGED: nhe %p (%pNG) => new_nhe %p (%pNG) rib_find_nhe returned %p (%pNG) refcnt: %d",
