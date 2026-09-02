@@ -1993,10 +1993,15 @@ static bool zapi_read_nexthops(struct zserv *client, struct prefix *p,
 			nexthop->backup_num = 0;
 		}
 
-		/* Labels for MPLS BGP-LU or Segment Routing or EVPN */
+		/* Labels for MPLS BGP-LU or Segment Routing or EVPN.
+		 * SRv6 TE tunnel nexthops forward via the policy SID list; a
+		 * service label would pollute PIC NHE keys and resolved
+		 * children.
+		 */
 		if (CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_LABEL)
 		    && api_nh->type != NEXTHOP_TYPE_IFINDEX
 		    && api_nh->type != NEXTHOP_TYPE_BLACKHOLE
+		    && !CHECK_FLAG(api_nh->flags, ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL)
 		    && api_nh->label_num > 0) {
 
 			/* If label type was passed, use it */
