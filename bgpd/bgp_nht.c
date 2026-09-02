@@ -1190,6 +1190,7 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 	if (bnc_cond && bnc_cond->srte_color == 0)
 		bgp_process_cond_nexthop_update(bnc_cond, nhr);
 
+#if 0
 	/*
 	 * HACK: if any BGP route is dependant on an SR-policy that doesn't
 	 * exist, zebra will never send NH updates relative to that policy. In
@@ -1213,6 +1214,7 @@ void bgp_nexthop_update(struct vrf *vrf, struct prefix *match,
 			bgp_process_nexthop_update(bnc_iter, nhr, false);
 		}
 	}
+#endif 
 }
 
 /*
