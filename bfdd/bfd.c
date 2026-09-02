@@ -292,11 +292,17 @@ void gen_bfd_key(struct bfd_key *key, struct sockaddr_any *peer, struct sockaddr
 		vrf = vrf_lookup_by_name(vrfname);
 		if (vrf) {
 			strlcpy(key->vrfname, vrf->name, sizeof(key->vrfname));
+			strlcpy(key->vrfaliasname, vrf->aliasName,
+				sizeof(key->vrfaliasname));
 		} else {
 			strlcpy(key->vrfname, vrfname, sizeof(key->vrfname));
+			strlcpy(key->vrfaliasname, vrfname,
+				sizeof(key->vrfaliasname));
 		}
 	} else {
 		strlcpy(key->vrfname, VRF_DEFAULT_NAME, sizeof(key->vrfname));
+		strlcpy(key->vrfaliasname, VRF_DEFAULT_NAME,
+			sizeof(key->vrfaliasname));
 	}
 
 	if (bfdname && bfdname[0]) {
