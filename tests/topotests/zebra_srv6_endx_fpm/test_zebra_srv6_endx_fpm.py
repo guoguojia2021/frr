@@ -5,8 +5,9 @@
 # test_zebra_srv6_endx_fpm.py
 #
 # Verify that SRv6 End.X opcode SIDs (single member, ECMP members and the
-# compressed-locator uA twin) are encoded into RTM_NEWSRV6LOCALSID FPM
-# messages, observed through fpm_listener.
+# compressed-locator uA form) are encoded into RTM_NEWSRV6LOCALSID FPM
+# messages, observed through fpm_listener. On compressed locators the
+# node-hidden uA form is a real RIB route published as its own message.
 #
 
 import os
@@ -198,20 +199,27 @@ def test_endx_compressed_dual_entry():
         )
     )
 
-    # uN+uA (/64) and the uA twin (/48, node bits hidden), both action=15 (UA)
+    # the locator's own uN entry (/48, action=14 UN), plus the uN+uA (/64)
+    # and the node-hidden uA form (/48) of the opcode SID, both action=2
+    # (END_X); each is its own RIB route and thus its own message
     expect_line(
         tgen,
-        r"op=NEW dst_len=64 sid=2001:db8:1:fff1:: format=32/16/16/64 action=15",
+        r"op=NEW dst_len=48 sid=2001:db8:1:: format=32/16/0/64 action=14",
     )
     expect_line(
         tgen,
-        r"op=NEW dst_len=48 sid=2001:db8:fff1:: format=32/0/16/64 action=15",
+        r"op=NEW dst_len=64 sid=2001:db8:1:fff1:: format=32/16/16/64 action=2",
+    )
+    expect_line(
+        tgen,
+        r"op=NEW dst_len=48 sid=2001:db8:fff1:: format=32/0/16/64 action=2",
     )
 
-    # only the /64 lives in the RIB
+    # all three prefixes live in the RIB
     out = r1.vtysh_cmd("show ipv6 route static")
+    assert "2001:db8:1::/48" in out
     assert "2001:db8:1:fff1::/64" in out
-    assert "2001:db8:fff1::/48" not in out
+    assert "2001:db8:fff1::/48" in out
 
     # deleting drops both entries
     locator_cfg(
