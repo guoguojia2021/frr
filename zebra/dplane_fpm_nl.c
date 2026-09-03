@@ -1116,34 +1116,9 @@ static bool fpm_srv6_put_endx_member(struct nlmsghdr *n, size_t datalen,
 			   strlen(ifname) + 1);
 }
 
-/*
- * Compressed (uSID) locators need the End.X SID published twice, matching the
- * 8.2.2 APP_DB layout: once as the full uN+uA entry (/block+node+func) and
- * once as the uA entry (/block+func) whose value drops the node bytes.
- */
-enum fpm_localsid_variant {
-	FPM_LOCALSID_PRIMARY,	/* SID exactly as installed in the RIB */
-	FPM_LOCALSID_UA_TWIN,	/* node bytes stripped: uA (/block+func) */
-};
-
-/* 8.2.2 combine_hide_sid(UA): remove the node bytes, shift the rest left. */
-static void fpm_srv6_hide_node(const struct in6_addr *in, uint8_t block_len,
-			       uint8_t node_len, struct in6_addr *out)
-{
-	uint8_t blk = block_len / 8, nod = node_len / 8;
-	uint8_t i, j = 0;
-
-	memset(out, 0, sizeof(*out));
-	for (i = 0; i < blk && i < sizeof(out->s6_addr); i++)
-		out->s6_addr[i] = in->s6_addr[i];
-	for (i = blk + nod; i < sizeof(in->s6_addr); i++)
-		out->s6_addr[blk + j++] = in->s6_addr[i];
-}
-
 static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 						struct zebra_dplane_ctx *ctx,
-						uint8_t *data, size_t datalen,
-						enum fpm_localsid_variant variant)
+						uint8_t *data, size_t datalen)
 {
 	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
 	struct srv6_locator *l, *locator = NULL;
@@ -1202,25 +1177,13 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 
 	seg6local_ctx = &nexthop->nh_srv6->seg6local_ctx;
 
-	if (variant == FPM_LOCALSID_UA_TWIN)
-		req->r.rtm_dst_len =
-			seg6local_ctx->block_len + seg6local_ctx->function_len;
-
 	if (cmd == RTM_DELSRV6LOCALSID)
 		req->r.rtm_protocol = zebra2proto(dplane_ctx_get_old_type(ctx));
 	else
 		req->r.rtm_protocol = zebra2proto(dplane_ctx_get_type(ctx));
 
-	if (variant == FPM_LOCALSID_UA_TWIN) {
-		struct in6_addr ua_sid;
-
-		fpm_srv6_hide_node(&p->u.prefix6, seg6local_ctx->block_len,
-				   seg6local_ctx->node_len, &ua_sid);
-		if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE,
-				 &ua_sid, bytelen))
-			return 0;
-	} else if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE,
-				&p->u.prefix, bytelen))
+	if (!nl_attr_put(&req->n, datalen, FPM_SRV6_LOCALSID_SID_VALUE,
+			 &p->u.prefix, bytelen))
 		return 0;
 
 	/* For FPM payload we encode the VRF id (not the routing-table id)
@@ -1257,10 +1220,6 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 		func_len = DEFAULT_SRV6_LOCALSID_FORMAT_FUNCTION_LEN;
 		arg_len = DEFAULT_SRV6_LOCALSID_FORMAT_ARGUMENT_LEN;
 	}
-
-	/* The uA twin hides the node bits entirely (8.2.2 semantics). */
-	if (variant == FPM_LOCALSID_UA_TWIN)
-		node_len = 0;
 
 	if (!nl_attr_put8(&req->n, datalen, FPM_SRV6_LOCALSID_FORMAT_BLOCK_LEN,
 			  block_len))
@@ -1304,10 +1263,7 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X: {
 		const struct nexthop *member;
 
-		action = (locator &&
-			  CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID))
-				 ? FPM_SRV6_LOCALSID_ACTION_UA
-				 : FPM_SRV6_LOCALSID_ACTION_END_X;
+		action = FPM_SRV6_LOCALSID_ACTION_END_X;
 		if (!nl_attr_put32(&req->n, datalen, FPM_SRV6_LOCALSID_ACTION,
 				   action))
 			return -1;
@@ -1512,39 +1468,6 @@ static bool fpm_ctx_is_srv6_localsid(const struct zebra_dplane_ctx *ctx)
 	       fpm_srv6_localsid_action_supported(nh->nh_srv6->seg6local_action);
 }
 
-/*
- * Compressed-locator End.X SIDs are published twice (uN+uA and uA); see
- * enum fpm_localsid_variant.
- */
-static bool fpm_ctx_needs_ua_twin(const struct zebra_dplane_ctx *ctx)
-{
-	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
-	const struct nexthop_group *ng = dplane_ctx_get_ng(ctx);
-	const struct nexthop *nh = ng ? ng->nexthop : NULL;
-	const struct seg6local_context *sctx;
-	const struct prefix *p;
-	struct srv6_locator *l, *locator = NULL;
-	struct listnode *node;
-
-	if (!nh || !nh->nh_srv6 ||
-	    nh->nh_srv6->seg6local_action != ZEBRA_SEG6_LOCAL_ACTION_END_X)
-		return false;
-
-	sctx = &nh->nh_srv6->seg6local_ctx;
-	if (!sctx->node_len || sctx->block_len % 8 || sctx->node_len % 8)
-		return false;
-
-	p = dplane_ctx_get_dest(ctx);
-	for (ALL_LIST_ELEMENTS_RO(srv6->locators, node, l)) {
-		if (prefix_match(&l->prefix, p)) {
-			locator = l;
-			break;
-		}
-	}
-
-	return locator && CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID);
-}
-
 static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 {
 	uint8_t nl_buf[DPLANE_FPM_NL_BUF_SIZE];
@@ -1598,17 +1521,7 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 		if (fpm_ctx_is_srv6_localsid(ctx)) {
 			rv = netlink_srv6_localsid_msg_encode(RTM_DELSRV6LOCALSID,
 							      ctx, nl_buf,
-							      sizeof(nl_buf),
-							      FPM_LOCALSID_PRIMARY);
-			if (rv > 0 && fpm_ctx_needs_ua_twin(ctx)) {
-				ssize_t rv2 = netlink_srv6_localsid_msg_encode(
-					RTM_DELSRV6LOCALSID, ctx,
-					&nl_buf[(size_t)rv],
-					sizeof(nl_buf) - (size_t)rv,
-					FPM_LOCALSID_UA_TWIN);
-				if (rv2 > 0)
-					rv += rv2;
-			}
+							      sizeof(nl_buf));
 		} else
 			rv = netlink_route_multipath_msg_encode(
 				RTM_DELROUTE, ctx, nl_buf, sizeof(nl_buf), true,
@@ -1631,17 +1544,7 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 		if (fpm_ctx_is_srv6_localsid(ctx)) {
 			rv = netlink_srv6_localsid_msg_encode(
 				RTM_NEWSRV6LOCALSID, ctx, &nl_buf[nl_buf_len],
-				sizeof(nl_buf) - nl_buf_len,
-				FPM_LOCALSID_PRIMARY);
-			if (rv > 0 && fpm_ctx_needs_ua_twin(ctx)) {
-				ssize_t rv2 = netlink_srv6_localsid_msg_encode(
-					RTM_NEWSRV6LOCALSID, ctx,
-					&nl_buf[nl_buf_len + (size_t)rv],
-					sizeof(nl_buf) - nl_buf_len - (size_t)rv,
-					FPM_LOCALSID_UA_TWIN);
-				if (rv2 > 0)
-					rv += rv2;
-			}
+				sizeof(nl_buf) - nl_buf_len);
 		} else
 			rv = netlink_route_multipath_msg_encode(
 				RTM_NEWROUTE, ctx, &nl_buf[nl_buf_len],

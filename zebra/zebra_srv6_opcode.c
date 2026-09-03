@@ -295,23 +295,90 @@ static void opcode_sid_ctx_format(const struct zebra_srv6_opcode_sid *osid,
 }
 
 /*
+ * Compressed (uSID) locators publish every End.X opcode SID as two RIB
+ * routes, mirroring the 8.2.2 dual-entry layout: the full SID
+ * (/block+node+func) and the compressed uA form with the node bits stripped
+ * (/block+func).
+ */
+static bool
+opcode_sid_endx_compressed(const struct srv6_locator *locator,
+			   enum seg6local_action_t behavior)
+{
+	if (!locator || behavior != ZEBRA_SEG6_LOCAL_ACTION_END_X)
+		return false;
+	if (!CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID))
+		return false;
+	if (locator->node_bits_length == 0 || locator->block_bits_length % 8 ||
+	    locator->node_bits_length % 8)
+		return false;
+	return true;
+}
+
+/* 8.2.2 combine_hide_sid(UA): remove the node bytes, shift the rest left.
+ * Block and node lengths are byte-aligned on compress-16 locators, so the
+ * hide is byte-granular.
+ */
+static void opcode_sid_hide_node(const struct srv6_locator *locator,
+				 const struct in6_addr *sid,
+				 struct in6_addr *out)
+{
+	uint8_t blk = locator->block_bits_length / 8;
+	uint8_t nod = locator->node_bits_length / 8;
+	uint8_t i, j = 0;
+
+	memset(out, 0, sizeof(*out));
+	for (i = 0; i < blk && i < (uint8_t)sizeof(out->s6_addr); i++)
+		out->s6_addr[i] = sid->s6_addr[i];
+	for (i = blk + nod; i < (uint8_t)sizeof(sid->s6_addr); i++)
+		out->s6_addr[blk + j++] = sid->s6_addr[i];
+}
+
+static struct nexthop *
+opcode_sid_endx_nexthop_new(const struct zebra_srv6_opcode_sid *osid,
+			    struct interface *ifp, struct seg6local_context *ctx)
+{
+	struct nexthop *nexthop;
+
+	nexthop = nexthop_new();
+	nexthop->vrf_id = VRF_DEFAULT;
+	nexthop->ifindex = ifp->ifindex;
+	if (IS_IPADDR_V4(&osid->endx_nexthop)) {
+		nexthop->type = NEXTHOP_TYPE_IPV4_IFINDEX;
+		nexthop->gate.ipv4 = osid->endx_nexthop.ipaddr_v4;
+		ctx->nh4 = osid->endx_nexthop.ipaddr_v4;
+	} else {
+		nexthop->type = NEXTHOP_TYPE_IPV6_IFINDEX;
+		nexthop->gate.ipv6 = osid->endx_nexthop.ipaddr_v6;
+		ctx->nh6 = osid->endx_nexthop.ipaddr_v6;
+	}
+	nexthop_add_srv6_seg6local(nexthop, ZEBRA_SEG6_LOCAL_ACTION_END_X, ctx);
+	return nexthop;
+}
+
+/*
  * Install (or refresh) the route of an End.X SID.
  *
  * Every configured member of the SID becomes one nexthop of a single route, so
  * that a re-install after a member was added or removed replaces the whole
  * nexthop set at once. Members whose interface is not known yet are skipped;
  * zebra_srv6_opcode_ifp_up() retries once the interface shows up.
+ *
+ * On a compressed (uSID) locator the compressed uA form (node bits stripped,
+ * /block+func) is installed as a second route alongside the full SID.
  */
 static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 				     const struct in6_addr *sid_value,
 				     uint16_t prefixlen)
 {
 	struct nexthop_group *ng;
+	struct nexthop_group *ng_ua = NULL;
 	struct route_entry *re;
 	struct zebra_vrf *zvrf;
 	struct listnode *node;
 	struct zebra_srv6_opcode_sid *osid;
 	struct prefix p = {};
+	struct prefix p_ua = {};
+	bool compressed;
 	uint32_t members = 0;
 	int ret;
 
@@ -319,13 +386,23 @@ static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 	if (!zvrf || !g_opcode_sids)
 		return -1;
 
+	compressed = opcode_sid_endx_compressed(
+		locator, ZEBRA_SEG6_LOCAL_ACTION_END_X);
+
 	ng = nexthop_group_new();
 	if (!ng)
 		return -1;
 
+	if (compressed) {
+		ng_ua = nexthop_group_new();
+		if (!ng_ua) {
+			nexthop_group_delete(&ng);
+			return -1;
+		}
+	}
+
 	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
 		struct seg6local_context ctx = {};
-		struct nexthop *nexthop;
 		struct interface *ifp;
 
 		if (osid->locator != locator)
@@ -342,38 +419,52 @@ static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 		}
 
 		opcode_sid_ctx_format(osid, &ctx);
-
-		nexthop = nexthop_new();
-		nexthop->vrf_id = VRF_DEFAULT;
-		nexthop->ifindex = ifp->ifindex;
-		if (IS_IPADDR_V4(&osid->endx_nexthop)) {
-			nexthop->type = NEXTHOP_TYPE_IPV4_IFINDEX;
-			nexthop->gate.ipv4 = osid->endx_nexthop.ipaddr_v4;
-			ctx.nh4 = osid->endx_nexthop.ipaddr_v4;
-		} else {
-			nexthop->type = NEXTHOP_TYPE_IPV6_IFINDEX;
-			nexthop->gate.ipv6 = osid->endx_nexthop.ipaddr_v6;
-			ctx.nh6 = osid->endx_nexthop.ipaddr_v6;
-		}
-		nexthop_add_srv6_seg6local(nexthop, ZEBRA_SEG6_LOCAL_ACTION_END_X,
-					   &ctx);
-		nexthop_group_add_sorted(ng, nexthop);
+		nexthop_group_add_sorted(ng,
+					 opcode_sid_endx_nexthop_new(osid, ifp,
+								     &ctx));
 		osid->installed = true;
 		members++;
+
+		if (compressed) {
+			struct seg6local_context ctx_ua = ctx;
+
+			/* The uA form hides the node bits entirely. */
+			ctx_ua.node_len = 0;
+			nexthop_group_add_sorted(
+				ng_ua, opcode_sid_endx_nexthop_new(osid, ifp,
+								    &ctx_ua));
+		}
 	}
 
 	p.family = AF_INET6;
 	p.prefixlen = prefixlen;
 	p.u.prefix6 = *sid_value;
 
-	/* No usable member left: withdraw the route entirely. */
+	if (compressed) {
+		p_ua.family = AF_INET6;
+		p_ua.prefixlen = locator->block_bits_length +
+				 locator->function_bits_length;
+		opcode_sid_hide_node(locator, sid_value, &p_ua.u.prefix6);
+	}
+
+	/* No usable member left: withdraw the routes entirely. */
 	if (!members) {
 		nexthop_group_delete(&ng);
+		if (ng_ua)
+			nexthop_group_delete(&ng_ua);
 		rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT, ZEBRA_ROUTE_STATIC,
 			   0,
 			   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE |
 				   ZEBRA_FLAG_FIB_BYPASS,
 			   &p, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
+		if (compressed)
+			rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT,
+				   ZEBRA_ROUTE_STATIC, 0,
+				   ZEBRA_FLAG_ALLOW_RECURSION |
+					   ZEBRA_FLAG_LOCAL_SID_ROUTE |
+					   ZEBRA_FLAG_FIB_BYPASS,
+				   &p_ua, NULL, NULL, 0, zvrf->table_id, 0, 0,
+				   false);
 		return 0;
 	}
 
@@ -384,11 +475,32 @@ static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 				       0, zvrf->table_id, 0, 0, 0, 0);
 	if (!re) {
 		nexthop_group_delete(&ng);
+		if (ng_ua)
+			nexthop_group_delete(&ng_ua);
 		return -1;
 	}
 
 	ret = rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p, NULL, re, ng, false);
 	nexthop_group_delete(&ng);
+
+	if (compressed) {
+		struct route_entry *re_ua;
+
+		re_ua = zebra_rib_route_entry_new(
+			VRF_DEFAULT, ZEBRA_ROUTE_STATIC, 0,
+			ZEBRA_FLAG_ALLOW_RECURSION |
+				ZEBRA_FLAG_LOCAL_SID_ROUTE |
+				ZEBRA_FLAG_FIB_BYPASS,
+			0, zvrf->table_id, 0, 0, 0, 0);
+		if (!re_ua) {
+			nexthop_group_delete(&ng_ua);
+			return -1;
+		}
+		if (rib_add_multipath(AFI_IP6, SAFI_UNICAST, &p_ua, NULL, re_ua,
+				     ng_ua, false) < 0)
+			ret = -1;
+		nexthop_group_delete(&ng_ua);
+	}
 
 	return (ret < 0) ? -1 : 0;
 }
@@ -549,6 +661,24 @@ static void opcode_sid_uninstall(struct zebra_srv6_opcode_sid *osid)
 		   ZEBRA_FLAG_ALLOW_RECURSION | ZEBRA_FLAG_LOCAL_SID_ROUTE |
 			   ZEBRA_FLAG_FIB_BYPASS,
 		   &p, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
+
+	/* Withdraw the compressed uA companion route too. */
+	if (opcode_sid_endx_compressed(osid->locator, osid->ctx.behavior)) {
+		struct prefix p_ua = {};
+
+		p_ua.family = AF_INET6;
+		p_ua.prefixlen = osid->locator->block_bits_length +
+				 osid->locator->function_bits_length;
+		opcode_sid_hide_node(osid->locator, &osid->value,
+				     &p_ua.u.prefix6);
+
+		rib_delete(AFI_IP6, SAFI_UNICAST, VRF_DEFAULT,
+			   ZEBRA_ROUTE_STATIC, 0,
+			   ZEBRA_FLAG_ALLOW_RECURSION |
+				   ZEBRA_FLAG_LOCAL_SID_ROUTE |
+				   ZEBRA_FLAG_FIB_BYPASS,
+			   &p_ua, NULL, NULL, 0, zvrf->table_id, 0, 0, false);
+	}
 
 	osid->installed = false;
 }
