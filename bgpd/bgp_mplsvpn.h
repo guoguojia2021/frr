@@ -96,6 +96,9 @@ extern void vpn_leak_zebra_vrf_sid_update_per_vrf(struct bgp *bgp);
 extern void vpn_leak_zebra_vrf_sid_withdraw(struct bgp *bgp, afi_t afi);
 extern void vpn_leak_zebra_vrf_sid_withdraw_per_af(struct bgp *bgp, afi_t afi);
 extern void vpn_leak_zebra_vrf_sid_withdraw_per_vrf(struct bgp *bgp);
+extern void vpn_leak_zebra_vrf_sid_withdraw_static_per_af(struct bgp *bgp, afi_t afi);
+extern void vpn_leak_zebra_vrf_sid_withdraw_static_per_vrf(struct bgp *bgp);
+extern void vpn_leak_zebra_vrf_sid_withdraw_static(struct bgp *bgp, afi_t afi);
 extern int vpn_leak_label_callback(mpls_label_t label, void *lblid, bool alloc);
 extern void ensure_vrf_tovpn_sid(struct bgp *vpn, struct bgp *vrf, afi_t afi);
 extern void delete_vrf_tovpn_sid(struct bgp *vpn, struct bgp *vrf, afi_t afi);
@@ -107,9 +110,11 @@ extern void ensure_vrf_tovpn_sid_per_af(struct bgp *vpn, struct bgp *vrf,
 extern void ensure_vrf_tovpn_sid_per_vrf(struct bgp *vpn, struct bgp *vrf);
 /* alibgp: 8.2.2-style static-mode SID for a bgp_vrf that has
  * "srv6-locator WORD" configured. Resolved locally from the opcode SIDs
- * zebra pushes down, so neither of these emits ZAPI traffic.
+ * zebra pushes down, so none of these emits ZAPI traffic.
  */
-extern void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf);
+extern void ensure_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf, afi_t afi);
+extern void delete_vrf_tovpn_sid_static_locator_per_af(struct bgp *bgp_vrf, afi_t afi);
+extern void delete_vrf_tovpn_sid_static_locator_per_vrf(struct bgp *bgp_vrf);
 extern void delete_vrf_tovpn_sid_static_locator(struct bgp *bgp_vrf);
 extern void transpose_sid(struct in6_addr *sid, uint32_t label, uint8_t offset,
 			  uint8_t size);
@@ -305,8 +310,7 @@ static inline void vpn_leak_postchange(enum vpn_policy_direction direction,
 		 * heuristic each postchange, otherwise the SID is released
 		 * and re-requested on every leak event, producing an
 		 * unbounded ZAPI ping-pong with zebra. The `no srv6-locator`
-		 * de-config path clears srv6_vrf_locator_name BEFORE calling
-		 * postchange, so cleanup still works.
+		 * path withdraws static localsids before clearing the name.
 		 */
 		if (bgp_vrf->vpn_policy[afi].tovpn_sid_index == 0 &&
 		    !CHECK_FLAG(bgp_vrf->vpn_policy[afi].flags,
@@ -316,14 +320,20 @@ static inline void vpn_leak_postchange(enum vpn_policy_direction direction,
 		    bgp_vrf->srv6_vrf_locator_name[0] == '\0')
 			delete_vrf_tovpn_sid(bgp_vpn, bgp_vrf, afi);
 
-		if (!bgp_vrf->vpn_policy[afi].tovpn_sid && !bgp_vrf->tovpn_sid)
+		/* A static DT46 SID must not hide a newly available DT4/DT6 SID. */
+		if (bgp_vrf->srv6_vrf_locator_name[0] != '\0')
+			ensure_vrf_tovpn_sid_static_locator(bgp_vrf, afi);
+		else if (!bgp_vrf->vpn_policy[afi].tovpn_sid && !bgp_vrf->tovpn_sid)
 			ensure_vrf_tovpn_sid(bgp_vpn, bgp_vrf, afi);
 
 		if ((!bgp_vrf->vpn_policy[afi].tovpn_sid &&
 		     bgp_vrf->vpn_policy[afi].tovpn_zebra_vrf_sid_last_sent) ||
-		    (!bgp_vrf->tovpn_sid &&
-		     bgp_vrf->tovpn_zebra_vrf_sid_last_sent))
-			vpn_leak_zebra_vrf_sid_withdraw(bgp_vrf, afi);
+		    (!bgp_vrf->tovpn_sid && bgp_vrf->tovpn_zebra_vrf_sid_last_sent)) {
+			if (bgp_vrf->srv6_vrf_locator_name[0] != '\0')
+				vpn_leak_zebra_vrf_sid_withdraw_static(bgp_vrf, afi);
+			else
+				vpn_leak_zebra_vrf_sid_withdraw(bgp_vrf, afi);
+		}
 
 		if (bgp_vrf->vpn_policy[afi].tovpn_sid) {
 			if (sid_diff(bgp_vrf->vpn_policy[afi].tovpn_sid,

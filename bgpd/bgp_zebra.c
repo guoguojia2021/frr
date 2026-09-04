@@ -4017,47 +4017,120 @@ static void bgp_srv6_static_sid_flush(void)
 	hash_clean(bgp_srv6_static_sids, bgp_srv6_static_sid_free);
 }
 
-/* Does the SID we currently advertise already match what zebra told us? */
-static bool bgp_srv6_static_sid_is_current(struct bgp *bgp_vrf)
+enum bgp_srv6_static_sid_source {
+	BGP_SRV6_STATIC_SID_NONE,
+	BGP_SRV6_STATIC_SID_PER_AF,
+	BGP_SRV6_STATIC_SID_PER_VRF,
+};
+
+/* Does one AFI's effective SID and its behavior source match zebra's cache? */
+static bool bgp_srv6_static_sid_is_current(struct bgp *bgp_vrf, afi_t afi)
 {
 	const struct srv6_locator_sid *z;
+	const struct in6_addr *current_sid;
+	enum bgp_srv6_static_sid_source expected_source;
+	enum bgp_srv6_static_sid_source current_source;
+	enum seg6local_action_t behavior;
+
+	behavior = afi == AFI_IP ? ZEBRA_SEG6_LOCAL_ACTION_END_DT4 : ZEBRA_SEG6_LOCAL_ACTION_END_DT6;
+	z = bgp_srv6_static_sid_lookup(bgp_vrf->srv6_vrf_locator_name, bgp_vrf->vrf_id, behavior);
+	if (z)
+		expected_source = BGP_SRV6_STATIC_SID_PER_AF;
+	else {
+		z = bgp_srv6_static_sid_lookup(bgp_vrf->srv6_vrf_locator_name, bgp_vrf->vrf_id,
+					       ZEBRA_SEG6_LOCAL_ACTION_END_DT46);
+		expected_source = z ? BGP_SRV6_STATIC_SID_PER_VRF : BGP_SRV6_STATIC_SID_NONE;
+	}
+
+	if (bgp_vrf->vpn_policy[afi].tovpn_sid) {
+		current_source = BGP_SRV6_STATIC_SID_PER_AF;
+		current_sid = bgp_vrf->vpn_policy[afi].tovpn_sid;
+	} else if (bgp_vrf->tovpn_sid) {
+		current_source = BGP_SRV6_STATIC_SID_PER_VRF;
+		current_sid = bgp_vrf->tovpn_sid;
+	} else {
+		current_source = BGP_SRV6_STATIC_SID_NONE;
+		current_sid = NULL;
+	}
+
+	if (current_source != expected_source)
+		return false;
+	if (expected_source == BGP_SRV6_STATIC_SID_NONE)
+		return true;
+
+	return IPV6_ADDR_SAME(current_sid, &z->value);
+}
+
+static bool bgp_srv6_static_shared_sid_is_current(struct bgp *bgp_vrf)
+{
+	const struct srv6_locator_sid *z;
+
+	if (!bgp_vrf->tovpn_sid)
+		return true;
 
 	z = bgp_srv6_static_sid_lookup(bgp_vrf->srv6_vrf_locator_name,
 				       bgp_vrf->vrf_id,
 				       ZEBRA_SEG6_LOCAL_ACTION_END_DT46);
-	if (!z)
-		return bgp_vrf->tovpn_sid == NULL;
-
-	return bgp_vrf->tovpn_sid &&
-	       IPV6_ADDR_SAME(bgp_vrf->tovpn_sid, &z->value);
+	return z && IPV6_ADDR_SAME(bgp_vrf->tovpn_sid, &z->value);
 }
 
 /*
- * Re-resolve one VRF's static SID and re-leak only that VRF.
+ * Re-resolve one VRF's changed static SIDs and re-leak only changed AFIs.
  *
  * Never call vpn_leak_postchange_all() from here: this runs once per pushed
  * SID, so a full sweep would make config load O(VRFs * SIDs) again, which is
  * exactly the blow-up this whole change removes.
  */
-static void bgp_srv6_static_vrf_resync(struct bgp *bgp_vrf)
+static void bgp_srv6_static_vrf_resync(struct bgp *bgp_vrf, bool check_ipv4, bool check_ipv6,
+				       bool check_shared)
 {
 	struct bgp *bgp_vpn = bgp_get_default();
+	bool ipv4_changed;
+	bool ipv6_changed;
+	bool shared_deleted = false;
 
 	if (!bgp_vpn || bgp_vrf->srv6_vrf_locator_name[0] == '\0')
 		return;
 
-	if (bgp_srv6_static_sid_is_current(bgp_vrf))
+	/* Compute both decisions before clearing the shared DT46 state. */
+	ipv4_changed = check_ipv4 && !bgp_srv6_static_sid_is_current(bgp_vrf, AFI_IP);
+	ipv6_changed = check_ipv6 && !bgp_srv6_static_sid_is_current(bgp_vrf, AFI_IP6);
+
+	if (!ipv4_changed && !ipv6_changed &&
+	    (!check_shared || bgp_srv6_static_shared_sid_is_current(bgp_vrf)))
 		return;
 
-	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
-	vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn, bgp_vrf);
+	if (ipv4_changed)
+		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
+	if (ipv6_changed)
+		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn, bgp_vrf);
 
-	delete_vrf_tovpn_sid_static_locator(bgp_vrf);
-	ensure_vrf_tovpn_sid_static_locator(bgp_vrf);
+	if (ipv4_changed)
+		delete_vrf_tovpn_sid_static_locator_per_af(bgp_vrf, AFI_IP);
+	if (ipv6_changed)
+		delete_vrf_tovpn_sid_static_locator_per_af(bgp_vrf, AFI_IP6);
+	if (check_shared && !bgp_srv6_static_shared_sid_is_current(bgp_vrf)) {
+		delete_vrf_tovpn_sid_static_locator_per_vrf(bgp_vrf);
+		shared_deleted = true;
+	}
 
-	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
-	vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn,
-			    bgp_vrf);
+	if (ipv4_changed)
+		ensure_vrf_tovpn_sid_static_locator(bgp_vrf, AFI_IP);
+	if (ipv6_changed)
+		ensure_vrf_tovpn_sid_static_locator(bgp_vrf, AFI_IP6);
+
+	if (ipv4_changed)
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP, bgp_vpn, bgp_vrf);
+	if (ipv6_changed)
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6, bgp_vpn, bgp_vrf);
+
+	/*
+	 * If neither AFI changed, no postchange ran, but the shared DT46 SID
+	 * was deleted: clean up the per-VRF localsid and last_sent explicitly.
+	 * Postchange would have handled this if it ran for any AFI.
+	 */
+	if (!ipv4_changed && !ipv6_changed && shared_deleted)
+		vpn_leak_zebra_vrf_sid_withdraw_static_per_vrf(bgp_vrf);
 }
 
 /* Apply a pushed SID to the one VRF it concerns, if that VRF is up here. */
@@ -4072,7 +4145,12 @@ static void bgp_srv6_static_sid_apply(const struct srv6_locator_sid *z)
 	if (strcmp(bgp_vrf->srv6_vrf_locator_name, z->locator_name) != 0)
 		return;
 
-	bgp_srv6_static_vrf_resync(bgp_vrf);
+	if (z->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT4)
+		bgp_srv6_static_vrf_resync(bgp_vrf, true, false, false);
+	else if (z->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT6)
+		bgp_srv6_static_vrf_resync(bgp_vrf, false, true, false);
+	else if (z->behavior == ZEBRA_SEG6_LOCAL_ACTION_END_DT46)
+		bgp_srv6_static_vrf_resync(bgp_vrf, true, true, true);
 }
 
 static int bgp_zebra_process_srv6_locator_sid_add(ZAPI_CALLBACK_ARGS)
@@ -4171,7 +4249,7 @@ static int bgp_zebra_process_srv6_locator_internal(struct srv6_locator *locator)
 				   bgp_vrf->name_pretty);
 
 		if (!default_updated)
-			bgp_srv6_static_vrf_resync(bgp_vrf);
+			bgp_srv6_static_vrf_resync(bgp_vrf, true, true, true);
 	}
 
 	/*

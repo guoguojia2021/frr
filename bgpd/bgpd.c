@@ -4266,18 +4266,26 @@ int bgp_delete(struct bgp *bgp, int check_gr)
 	bgp_vpn_leak_unimport(bgp);
 
 	/*
-	 * Release SRv6 SIDs, like it's done in `vpn_leak_postchange()`
-	 * and bgp_sid_vpn_export_cmd/af_sid_vpn_export_cmd commands.
+	 * Auto/index SIDs release their SID Manager allocations;
+	 * static-locator SIDs are only unregistered and freed locally, never released back to zebra.
 	 */
-	bgp->tovpn_sid_index = 0;
-	UNSET_FLAG(bgp->vrf_flags, BGP_VRF_TOVPN_SID_AUTO);
-	delete_vrf_tovpn_sid_per_vrf(bgp_default, bgp);
+	if (bgp->srv6_vrf_locator_name[0] != '\0') {
+		delete_vrf_tovpn_sid_static_locator(bgp);
+	} else {
+		bgp->tovpn_sid_index = 0;
+		UNSET_FLAG(bgp->vrf_flags, BGP_VRF_TOVPN_SID_AUTO);
+		delete_vrf_tovpn_sid_per_vrf(bgp_default, bgp);
+		for (afi = AFI_IP; afi < AFI_MAX; afi++) {
+			bgp->vpn_policy[afi].tovpn_sid_index = 0;
+			UNSET_FLAG(bgp->vpn_policy[afi].flags, BGP_VPN_POLICY_TOVPN_SID_AUTO);
+			delete_vrf_tovpn_sid_per_af(bgp_default, bgp, afi);
+		}
+	}
 	for (afi = AFI_IP; afi < AFI_MAX; afi++) {
-		bgp->vpn_policy[afi].tovpn_sid_index = 0;
-		UNSET_FLAG(bgp->vpn_policy[afi].flags, BGP_VPN_POLICY_TOVPN_SID_AUTO);
-		delete_vrf_tovpn_sid_per_af(bgp_default, bgp, afi);
-
-		vpn_leak_zebra_vrf_sid_withdraw(bgp, afi);
+		if (bgp->srv6_vrf_locator_name[0] != '\0')
+			vpn_leak_zebra_vrf_sid_withdraw_static(bgp, afi);
+		else
+			vpn_leak_zebra_vrf_sid_withdraw(bgp, afi);
 	}
 
 	/* release auto vpn labels */

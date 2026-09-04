@@ -10886,9 +10886,9 @@ ALIAS (bgp_sid_vpn_export,
  * alibgp: 8.2.2-compatible "srv6-locator WORD" CLI at per-VRF BGP level.
  *
  * Binds this VRF's BGP instance to a zebra-side SRv6 locator so that
- * vpn_leak_from_vrf_update advertises a STATIC SID (looked up from the
- * zebra opcode table for this locator + vrf + END_DT46) instead of
- * auto-allocating a function via "sid vpn export auto".
+ * vpn_leak_from_vrf_update advertises a STATIC SID. IPv4 and IPv6 prefer the
+ * locator's DT4 and DT6 opcodes respectively, with DT46 as their shared
+ * fallback, instead of auto-allocating a function via "sid vpn export auto".
  *
  * Mutually exclusive with "sid vpn export auto|<idx>" on any AF of the
  * same VRF, and with "sid vpn per-vrf export auto|<idx>".
@@ -10928,12 +10928,16 @@ DEFPY (bgp_vrf_srv6_locator,
 		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, AFI_IP6,
 				   bgp_get_default(), bgp);
 
-		/*
-		 * Drop the locally resolved SID while we still know it came
-		 * from a static locator. Once the name is cleared the generic
-		 * teardown would try to release it back to zebra, which never
-		 * handed it out in the first place.
-		 */
+		vpn_leak_zebra_vrf_sid_withdraw_static_per_af(bgp, AFI_IP);
+		vpn_leak_zebra_vrf_sid_withdraw_static_per_af(bgp, AFI_IP6);
+		vpn_leak_zebra_vrf_sid_withdraw_static_per_vrf(bgp);
+
+        /*
+         * Drop the locally resolved SID while we still know it came
+         * from a static locator. Once the name is cleared the generic
+         * teardown would try to release it back to zebra, which never
+         * handed it out in the first place.
+         */
 		delete_vrf_tovpn_sid_static_locator(bgp);
 
 		bgp->srv6_vrf_locator_name[0] = '\0';
