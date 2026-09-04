@@ -704,11 +704,14 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 	if (BGP_DEBUG(nht, NHT)) {
 		char bnc_buf[BNC_FLAG_DUMP_SIZE];
 
-		zlog_debug("%s(%u): Rcvd NH update %pFX(%u)(%u) - metric %d/%d #nhops %d/%d flags %s redistributing protocol %s",
+		zlog_debug("%s(%u): Rcvd NH update %pFX(%u)(%u)(%u) - metric %d/%d #nhops %d/%d message 0x%x flags 0x%x(%s) change_flags 0x%x redistributing protocol %s",
 			   bnc->bgp->name_pretty, bnc->bgp->vrf_id, &nhr->prefix,
-			   bnc->ifindex_ipv6_ll, bnc->srte_color, nhr->metric, bnc->metric,
-			   nhr->nexthop_num, bnc->nexthop_num,
+			   bnc->ifindex_ipv6_ll, bnc->srte_color,
+			   bnc->srte_backup_color, nhr->metric, bnc->metric,
+			   nhr->nexthop_num, bnc->nexthop_num, nhr->message,
+			   bnc->flags,
 			   bgp_nexthop_dump_bnc_flags(bnc, bnc_buf, sizeof(bnc_buf)),
+			   bnc->change_flags,
 			   zebra_route_string(nhr->type));
 	}
 
@@ -1533,11 +1536,13 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		char chg_buf[BNC_FLAG_DUMP_SIZE];
 
 		zlog_debug(
-			"NH update for %pFX(%d)(%u)(%s) - flags %s chgflags %s- evaluate paths",
+			"NH update for %pFX(%d)(%u)(%u)(%s) - flags 0x%x(%s) chgflags 0x%x(%s)- evaluate paths",
 			&bnc->prefix, bnc->ifindex_ipv6_ll, bnc->srte_color,
-			bnc->bgp->name_pretty,
+			bnc->srte_backup_color, bnc->bgp->name_pretty,
+			bnc->flags,
 			bgp_nexthop_dump_bnc_flags(bnc, bnc_buf,
 						   sizeof(bnc_buf)),
+			bnc->change_flags,
 			bgp_nexthop_dump_bnc_change_flags(bnc, chg_buf,
 							  sizeof(bnc_buf)));
 	}
