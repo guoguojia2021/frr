@@ -627,6 +627,12 @@ static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
 		 * unspecified endpoint sends one. Never fall back to creating
 		 * an address-keyed session here, or a bogus all-zero peer gets
 		 * installed under no name at all.
+		 *
+		 * No client notification register either. Only the CLI can
+		 * create a named session, so a protocol daemon never owns one:
+		 * taking a reference here would outvote the CLI in
+		 * bfd_session_destroy() and leave the session behind, out of
+		 * reach of any configuration, once `no bfd` runs.
 		 */
 		bs = bfd_session_get_by_name(bpc.bfd_name);
 		if (bs == NULL) {
@@ -637,7 +643,6 @@ static void bfdd_dest_register(struct stream *msg, vrf_id_t vrf_id)
 		}
 
 		ptm_bfd_notify(bs, bs->ses_state);
-		pcn_new(pc, bs);
 		return;
 	}
 
