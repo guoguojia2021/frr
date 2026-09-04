@@ -966,31 +966,28 @@ static void zebra_rnh_eval_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
 
 /* Evaluate one tracked entry */
 static void zebra_rnh_evaluate_entry(struct zebra_vrf *zvrf, afi_t afi,
-				     int force, struct route_node *nrn)
+				     int force, struct route_node *nrn,
+				     struct rnh *rnh)
 {
 	struct route_entry *re;
 	struct route_node *prn;
-	struct rnh *rnh;
 
 	if (IS_ZEBRA_DEBUG_NHT) {
 		zlog_debug("%pRN: Evaluate RNH, %s", nrn,
 			   force ? "(force)" : "");
 	}
 
-	rnh = nrn->info;
-	for (; rnh; rnh = rnh->next) {
-		/* Identify route entry (RE) resolving this tracked entry. */
-		re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, nrn, rnh, &prn);
+	/* Identify route entry (RE) resolving this tracked entry. */
+	re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, nrn, rnh, &prn);
 
-		/* If the entry cannot be resolved and that is also the existing state,
-		 * there is nothing further to do.
-		 */
-		if (!re && rnh->state == NULL && !force)
-			continue;
+	/* If the entry cannot be resolved and that is also the existing state,
+	 * there is nothing further to do.
+	 */
+	if (!re && rnh->state == NULL && !force)
+		return;
 
-		/* Process based on type of entry. */
-		zebra_rnh_eval_nexthop_entry(zvrf, afi, force, nrn, rnh, prn, re);
-	}
+	/* Process based on type of entry. */
+	zebra_rnh_eval_nexthop_entry(zvrf, afi, force, nrn, rnh, prn, re);
 }
 
 /*
@@ -1003,19 +1000,16 @@ static void zebra_rnh_evaluate_entry(struct zebra_vrf *zvrf, afi_t afi,
  * covers multiple nexthops we are interested in.
  */
 static void zebra_rnh_clear_nhc_flag(struct zebra_vrf *zvrf, afi_t afi,
-				     struct route_node *nrn)
+				     struct rnh *rnh)
 {
 	struct route_entry *re;
 	struct route_node *prn;
-	struct rnh *rnh;
 
-	for (rnh = nrn->info; rnh; rnh = rnh->next) {
-		/* Identify route entry (RIB) resolving this tracked entry. */
-		re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, nrn, rnh, &prn);
+	/* Identify route entry (RIB) resolving this tracked entry. */
+	re = zebra_rnh_resolve_nexthop_entry(zvrf, afi, rnh->node, rnh, &prn);
 
-		if (re)
-			UNSET_FLAG(re->status, ROUTE_ENTRY_LABELS_CHANGED);
-	}
+	if (re)
+		UNSET_FLAG(re->status, ROUTE_ENTRY_LABELS_CHANGED);
 }
 
 /* Evaluate all tracked entries (nexthops or routes for import into BGP)
@@ -1026,26 +1020,34 @@ void zebra_evaluate_rnh(struct zebra_vrf *zvrf, afi_t afi, int force,
 {
 	struct route_table *rnh_table;
 	struct route_node *nrn;
+	struct rnh *rnh_tmp = NULL;
 
 	rnh_table = get_rnh_table(zvrf->vrf->vrf_id, afi, safi);
 	if (!rnh_table) // unexpected
 		return;
 
 	if (rnh) {
-		zebra_rnh_evaluate_entry(zvrf, afi, force, rnh->node);
+		zebra_rnh_evaluate_entry(zvrf, afi, force, rnh->node, rnh);
 	} else {
 		/* Evaluate entire table. */
 		nrn = route_top(rnh_table);
 		while (nrn) {
-			if (nrn->info)
-				zebra_rnh_evaluate_entry(zvrf, afi, force, nrn);
+			if (nrn->info) {
+				rnh_tmp = nrn->info;
+				for (; rnh_tmp; rnh_tmp = rnh_tmp->next)
+					zebra_rnh_evaluate_entry(zvrf, afi, force,
+								 nrn, rnh_tmp);
+			}
 
 			nrn = route_next(nrn); /* this will also unlock nrn */
 		}
 		nrn = route_top(rnh_table);
 		while (nrn) {
-			if (nrn->info)
-				zebra_rnh_clear_nhc_flag(zvrf, afi, nrn);
+			if (nrn->info) {
+				rnh_tmp = nrn->info;
+				for (; rnh_tmp; rnh_tmp = rnh_tmp->next)
+					zebra_rnh_clear_nhc_flag(zvrf, afi, rnh_tmp);
+			}
 			nrn = route_next(nrn); /* this will also unlock nrn */
 		}
 	}
