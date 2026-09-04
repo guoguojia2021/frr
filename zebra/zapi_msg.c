@@ -1908,6 +1908,7 @@ static bool zapi_read_nexthops(struct zserv *client, struct prefix *p,
 	bool same_weight = true;
 	uint64_t max_weight = 0;
 	uint64_t tmp;
+	struct zebra_srv6 *srv6 = zebra_srv6_get_default();
 
 	assert(!(png && pbnhg));
 
@@ -2034,8 +2035,16 @@ static bool zapi_read_nexthops(struct zserv *client, struct prefix *p,
 			if (IS_ZEBRA_DEBUG_RECV)
 				zlog_debug("%s: adding seg6", __func__);
 
-			nexthop_add_srv6_seg6(nexthop, &api_nh->seg6_segs[0],
-					      api_nh->seg_num, &api_nh->seg6_src);
+			if (!IPV6_ADDR_SAME(&srv6->encap_src_addr, &in6addr_any))
+				nexthop_add_srv6_seg6(nexthop,
+						      &api_nh->seg6_segs[0],
+						      api_nh->seg_num,
+						      &srv6->encap_src_addr);
+			else
+				nexthop_add_srv6_seg6(nexthop,
+						      &api_nh->seg6_segs[0],
+						      api_nh->seg_num,
+						      &api_nh->seg6_src);
 		}
 
 		if (IS_ZEBRA_DEBUG_RECV) {

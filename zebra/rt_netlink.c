@@ -3745,6 +3745,23 @@ ssize_t netlink_nexthop_msg_encode(uint16_t cmd,
 						return 0;
 
 					nl_attr_nest_end(&req->n, nest);
+			} else if (!sid_zero_ipv6(&nh->seg6_src)) {
+				encap = LWTUNNEL_ENCAP_IP6;
+				if (!nl_attr_put16(&req->n, buflen,
+						   NHA_ENCAP_TYPE, encap))
+					return 0;
+
+				nest = nl_attr_nest(&req->n, buflen, NHA_ENCAP);
+				if (!nest)
+					return 0;
+
+				if (!nl_attr_put(&req->n, buflen,
+						 LWTUNNEL_IP6_SRC,
+						 &nh->seg6_src,
+						 sizeof(struct in6_addr)))
+					return 0;
+
+				nl_attr_nest_end(&req->n, nest);
 			}
 
 nexthop_done:
