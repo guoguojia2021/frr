@@ -652,6 +652,29 @@ static const char *ecommunity_gettoken(const char *str, void *eval_ptr,
 		goto error;
 	}
 
+	/* "bwp" (bandwidth path) */
+	if (tolower((unsigned char)*p) == 'b') {
+		p++;
+		if (tolower((unsigned char)*p) == 'w') {
+			p++;
+			if (tolower((unsigned char)*p) == 'p') {
+				p++;
+				*token = ecommunity_token_bw_path;
+				return p;
+			}
+			if (isspace((unsigned char)*p) || *p == '\0') {
+				*token = ecommunity_token_bw_path;
+				return p;
+			}
+			goto error;
+		}
+		if (isspace((unsigned char)*p) || *p == '\0') {
+			*token = ecommunity_token_bw_path;
+			return p;
+		}
+		goto error;
+	}
+
 	/* "color" */
 	if (tolower((unsigned char)*p) == 'c') {
 		ptr_color = &str_color[0];
@@ -665,28 +688,6 @@ static const char *ecommunity_gettoken(const char *str, void *eval_ptr,
 		if (isspace((unsigned char)*p) || *p == '\0') {
 			*token = ecommunity_token_color;
 			return p;
-		}
-		/* "bandwidth path" match check. */
-		else if (tolower((unsigned char)*p) == 'b') {
-			p++;
-			if (tolower((unsigned char)*p) == 'w') {
-				p++;
-				if (tolower((unsigned char)*p) == 'p') {
-					p++;
-					*token = ecommunity_token_bw_path;
-					return p;
-				}
-				if (isspace((unsigned char)*p) || *p == '\0') {
-					*token = ecommunity_token_bw_path;
-					return p;
-				}
-				goto error;
-			}
-			if (isspace((unsigned char)*p) || *p == '\0') {
-				*token = ecommunity_token_bw_path;
-				return p;
-			}
-			goto error;
 		}
 		goto error;
 	}
