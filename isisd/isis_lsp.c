@@ -442,9 +442,7 @@ void set_overload_on_start_timer(struct event *thread)
 	area->t_overload_on_startup_timer = NULL;
 
 	area->overload_advertise_high_metrics = false;
-	/* Only clear the overload bit if it's not explicitly configured */
-	if (!area->overload_configured)
-		isis_area_overload_bit_set(area, false);
+	isis_area_overload_bit_set(area, false);
 }
 
 static uint8_t lsp_bits_generate(int level, int overload_bit, int attached_bit,
@@ -1469,7 +1467,6 @@ int lsp_generate(struct isis_area *area, int level)
 	uint32_t seq_num = 0;
 	uint8_t lspid[ISIS_SYS_ID_LEN + 2];
 	uint16_t rem_lifetime, refresh_time;
-	uint32_t overload_time;
 
 	if ((area == NULL) || (area->is_type & level) != level)
 		return ISIS_ERROR;
@@ -1484,11 +1481,10 @@ int lsp_generate(struct isis_area *area, int level)
 
 	/* Check if device should be overloaded on startup */
 	if (device_startup) {
-		overload_time = isis_restart_read_overload_time(area);
-		if (overload_time > 0) {
+		if (area->overload_on_startup_time > 0) {
 			isis_area_overload_bit_set(area, true);
 			event_add_timer(master, set_overload_on_start_timer,
-					area, overload_time,
+					area, area->overload_on_startup_time,
 					&area->t_overload_on_startup_timer);
 		}
 		struct isis_area_mt_setting *mt6 =
