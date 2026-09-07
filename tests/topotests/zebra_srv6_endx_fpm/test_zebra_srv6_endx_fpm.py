@@ -200,19 +200,19 @@ def test_endx_compressed_dual_entry():
     )
 
     # the locator's own uN entry (/48, action=14 UN), plus the uN+uA (/64)
-    # and the node-hidden uA form (/48) of the opcode SID, both action=2
-    # (END_X); each is its own RIB route and thus its own message
+    # and the node-hidden uA form (/48) of the opcode SID, both action=15
+    # (UA); each is its own RIB route and thus its own message
     expect_line(
         tgen,
         r"op=NEW dst_len=48 sid=2001:db8:1:: format=32/16/0/64 action=14",
     )
     expect_line(
         tgen,
-        r"op=NEW dst_len=64 sid=2001:db8:1:fff1:: format=32/16/16/64 action=2",
+        r"op=NEW dst_len=64 sid=2001:db8:1:fff1:: format=32/16/16/64 action=15",
     )
     expect_line(
         tgen,
-        r"op=NEW dst_len=48 sid=2001:db8:fff1:: format=32/0/16/64 action=2",
+        r"op=NEW dst_len=48 sid=2001:db8:fff1:: format=32/0/16/64 action=15",
     )
 
     # all three prefixes live in the RIB

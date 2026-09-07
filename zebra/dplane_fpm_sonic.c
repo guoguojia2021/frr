@@ -1345,6 +1345,27 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 		}
 	}
 
+	/*
+	 * A node-hidden SID (uA form of a compressed End.X) no longer matches
+	 * the locator prefix once the node bits are stripped; fall back to
+	 * matching the block prefix alone.
+	 */
+	if (!locator && seg6local_ctx->node_len == 0) {
+		for (ALL_LIST_ELEMENTS_RO(srv6->locators, node, l)) {
+			struct prefix_ipv6 blk;
+
+			if (!CHECK_FLAG(l->flags, SRV6_LOCATOR_USID))
+				continue;
+			blk = l->prefix;
+			blk.prefixlen = l->block_bits_length;
+			apply_mask_ipv6(&blk);
+			if (prefix_match(&blk, p)) {
+				locator = l;
+				break;
+			}
+		}
+	}
+
 	switch (nexthop->nh_srv6->seg6local_action) {
 	case ZEBRA_SEG6_LOCAL_ACTION_END:
 		action = (locator && CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID)) ? FPM_SRV6_LOCALSID_ACTION_UN : FPM_SRV6_LOCALSID_ACTION_END;
@@ -1359,7 +1380,9 @@ static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 	case ZEBRA_SEG6_LOCAL_ACTION_END_X: {
 		const struct nexthop *member;
 
-		action = FPM_SRV6_LOCALSID_ACTION_END_X;
+		action = (locator && CHECK_FLAG(locator->flags, SRV6_LOCATOR_USID))
+				 ? FPM_SRV6_LOCALSID_ACTION_UA
+				 : FPM_SRV6_LOCALSID_ACTION_END_X;
 		if (!nl_attr_put32(&req->n, datalen, 
 					FPM_SRV6_LOCALSID_ACTION,
 					action))
