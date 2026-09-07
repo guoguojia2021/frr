@@ -58,13 +58,19 @@ def setup_module(mod):
 
     router_list = tgen.routers()
 
-    logger.info("Testing with Linux VRF support and udp_l3mdev=0")
-    if os.system("echo 0 > /proc/sys/net/ipv4/udp_l3mdev_accept") != 0:
+    # bfdd opens its global RX socket set only in the default VRF and relies on
+    # l3mdev to deliver every VRF's packets to that wildcard socket, so run the
+    # test the way AliNOS ships it: udp_l3mdev_accept=1.
+    logger.info("Testing with Linux VRF support and udp_l3mdev_accept=1")
+    if os.system("echo 1 > /proc/sys/net/ipv4/udp_l3mdev_accept") != 0:
         return pytest.skip(
             "Skipping BFD vrflite Topo1 Test. Linux VRF not available on System"
         )
 
     for rname, router in router_list.items():
+        # Each router is its own netns; bfdd reads this knob from its own netns,
+        # so the host-level write above is not enough.
+        router.cmd_raises("sysctl -w net.ipv4.udp_l3mdev_accept=1")
         router.net.add_l3vrf("vrf1", 10)
         router.net.add_l3vrf("vrf2", 20)
         router.net.add_l3vrf("vrf3", 30)
