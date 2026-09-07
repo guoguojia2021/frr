@@ -1693,8 +1693,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 			bpi_ultimate->extra->igpmetric = 0;
 
 		if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_METRIC_CHANGED) ||
-		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED) ||
-		    bgp_attr_get_color(path->attr))
+		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 		else if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
 			 !path->attr->srv6_l3vpn && !path->attr->srv6_vpn &&
