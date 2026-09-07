@@ -2745,31 +2745,44 @@ static int bfd_vrf_enable(struct vrf *vrf)
 	if (bglobal.bg_use_dplane)
 		goto skip_sockets;
 
-	if (bvrf->bg_shop == -1)
-		bvrf->bg_shop = bp_udp_shop(vrf);
-	if (bvrf->bg_mhop == -1)
-		bvrf->bg_mhop = bp_udp_mhop(vrf);
-	if (bvrf->bg_shop6 == -1)
-		bvrf->bg_shop6 = bp_udp6_shop(vrf);
-	if (bvrf->bg_mhop6 == -1)
-		bvrf->bg_mhop6 = bp_udp6_mhop(vrf);
-	if (bvrf->bg_initv6 == -1)
-		bvrf->bg_initv6 = bp_initv6_socket(vrf);
+	/*
+	 * In the l3mdev (VRF-lite) model a single set of wildcard sockets in
+	 * the default VRF receives every VRF's packets (udp/raw_l3mdev_accept
+	 * is enabled and the sockets are wildcard-bound), and bfd_recv_cb
+	 * resolves the real vrf_id from the packet ifindex. Only the netns
+	 * backend gives each VRF its own netns and thus needs per-VRF sockets.
+	 * Opening them for every VRF in l3mdev mode adds thousands of redundant
+	 * polled fds, and the resulting O(nfds) ppoll scan starves the single
+	 * bfdd event loop so it can no longer drain the echo socket.
+	 */
+	if (vrf->vrf_id == VRF_DEFAULT || vrf_is_backend_netns()) {
+		if (bvrf->bg_shop == -1)
+			bvrf->bg_shop = bp_udp_shop(vrf);
+		if (bvrf->bg_mhop == -1)
+			bvrf->bg_mhop = bp_udp_mhop(vrf);
+		if (bvrf->bg_shop6 == -1)
+			bvrf->bg_shop6 = bp_udp6_shop(vrf);
+		if (bvrf->bg_mhop6 == -1)
+			bvrf->bg_mhop6 = bp_udp6_mhop(vrf);
+		if (bvrf->bg_initv6 == -1)
+			bvrf->bg_initv6 = bp_initv6_socket(vrf);
 
-	if (bvrf->bg_ev[0] == NULL && bvrf->bg_shop != -1)
-		event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_shop,
-			       &bvrf->bg_ev[0]);
-	if (bvrf->bg_ev[1] == NULL && bvrf->bg_mhop != -1)
-		event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_mhop,
-			       &bvrf->bg_ev[1]);
-	if (bvrf->bg_ev[2] == NULL && bvrf->bg_shop6 != -1)
-		event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_shop6,
-			       &bvrf->bg_ev[2]);
-	if (bvrf->bg_ev[3] == NULL && bvrf->bg_mhop6 != -1)
-		event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_mhop6,
-			       &bvrf->bg_ev[3]);
-	if (bvrf->bg_ev[6] == NULL && bvrf->bg_initv6 != -1)
-		event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_initv6, &bvrf->bg_ev[6]);
+		if (bvrf->bg_ev[0] == NULL && bvrf->bg_shop != -1)
+			event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_shop,
+				       &bvrf->bg_ev[0]);
+		if (bvrf->bg_ev[1] == NULL && bvrf->bg_mhop != -1)
+			event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_mhop,
+				       &bvrf->bg_ev[1]);
+		if (bvrf->bg_ev[2] == NULL && bvrf->bg_shop6 != -1)
+			event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_shop6,
+				       &bvrf->bg_ev[2]);
+		if (bvrf->bg_ev[3] == NULL && bvrf->bg_mhop6 != -1)
+			event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_mhop6,
+				       &bvrf->bg_ev[3]);
+		if (bvrf->bg_ev[6] == NULL && bvrf->bg_initv6 != -1)
+			event_add_read(master, bfd_recv_cb, bvrf, bvrf->bg_initv6,
+				       &bvrf->bg_ev[6]);
+	}
 
 	/* Toggle echo if VRF was disabled. */
 	bfd_vrf_toggle_echo(bvrf);
