@@ -1102,6 +1102,13 @@ void bfd_recv_cb(struct event *t)
 		bfd->detect_TO = bfd->detect_mult * bfd->xmt_TO;
 		sbfd_init_recvtimer_update(bfd);
 
+		/* Try to offload detection to hwbfd; hardware owns detection once
+		 * the create message is out, so the soft receive timer goes away.
+		 */
+		bfd_fpm_peer_sendmsg(bfd, true);
+		if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+			sbfd_init_recvtimer_delete(bfd);
+
 		if (bfd->polling && BFD_GETFBIT(cp->flags)) {
 			/* Disable polling. */
 			bfd->polling = 0;
