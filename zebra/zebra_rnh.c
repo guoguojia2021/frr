@@ -43,6 +43,32 @@ DEFINE_MTYPE_STATIC(ZEBRA, RNH, "Nexthop tracking object");
  */
 static bool rnh_hide_backups;
 
+/*
+ * The endpoint of the policy this RNH is bound to. It is the policy's endpoint
+ * rather than the tracked prefix because a color-only match binds to a wildcard
+ * endpoint, which the prefix alone does not reveal.
+ */
+static struct prefix *rnh_endpoint(struct rnh *rnh)
+{
+	if (rnh->policy)
+		return &rnh->policy->endpoint;
+	if (rnh->backup_policy)
+		return &rnh->backup_policy->endpoint;
+	return &rnh->node->p;
+}
+
+/*
+ * An RNH is keyed by (prefix, color tuple, type_flags), so one prefix can hold
+ * many entries. They share a route_node, hence %pRN alone cannot tell their
+ * logs apart and a single route change fanning out to one notify per color
+ * looks like the same line repeated.
+ */
+#define RNH_KEY_FMT "color %u/%u bcolor %u/%u endpoint %pFX type %u"
+#define RNH_KEY_ARGS(rnh)                                                      \
+	(rnh)->srte_color, (rnh)->srte_color_flag,                             \
+		(rnh)->srte_backup_color, (rnh)->srte_backup_color_flag,       \
+		rnh_endpoint(rnh), (rnh)->type_flags
+
 static void free_state(vrf_id_t vrf_id, struct route_entry *re);
 static void copy_state(struct rnh *rnh, const struct route_entry *re);
 static bool compare_state(struct route_entry *r1, struct route_entry *r2);
@@ -634,13 +660,13 @@ static void zebra_rnh_notify_protocol_clients(struct zebra_vrf *zvrf, afi_t afi,
 
 	if (IS_ZEBRA_DEBUG_NHT) {
 		if (prn && re) {
-			zlog_debug("%s(%u):%pRN: NH resolved over route %pRN",
+			zlog_debug("%s(%u):%pRN: NH resolved over route %pRN " RNH_KEY_FMT,
 				   VRF_LOGNAME(zvrf->vrf), zvrf->vrf->vrf_id,
-				   rnh->node, prn);
+				   rnh->node, prn, RNH_KEY_ARGS(rnh));
 		} else
-			zlog_debug("%s(%u):%pRN: NH has become unresolved",
+			zlog_debug("%s(%u):%pRN: NH has become unresolved " RNH_KEY_FMT,
 				   VRF_LOGNAME(zvrf->vrf), zvrf->vrf->vrf_id,
-				   rnh->node);
+				   rnh->node, RNH_KEY_ARGS(rnh));
 	}
 
 	for (ALL_LIST_ELEMENTS_RO(rnh->client_list, node, client)) {
@@ -659,21 +685,23 @@ static void zebra_rnh_notify_protocol_clients(struct zebra_vrf *zvrf, afi_t afi,
 
 			if (IS_ZEBRA_DEBUG_NHT)
 				zlog_debug(
-					"%s(%u):%pRN: Notifying client %s about NH %s",
+					"%s(%u):%pRN: Notifying client %s about NH%s " RNH_KEY_FMT,
 					VRF_LOGNAME(zvrf->vrf),
 					zvrf->vrf->vrf_id, rnh->node,
 					zebra_route_string(client->proto),
 					num_resolving_nh
 						? ""
-						: "(filtered by route-map)");
+						: " (filtered by route-map)",
+					RNH_KEY_ARGS(rnh));
 		} else {
 			rnh->filtered[client->proto] = 0;
 			if (IS_ZEBRA_DEBUG_NHT)
 				zlog_debug(
-					"%s(%u):%pRN: Notifying client %s about NH (unreachable)",
+					"%s(%u):%pRN: Notifying client %s about NH (unreachable) " RNH_KEY_FMT,
 					VRF_LOGNAME(zvrf->vrf),
 					zvrf->vrf->vrf_id, rnh->node,
-					zebra_route_string(client->proto));
+					zebra_route_string(client->proto),
+					RNH_KEY_ARGS(rnh));
 		}
 
 		zebra_send_rnh_update(rnh, client, zvrf->vrf->vrf_id);
@@ -927,20 +955,21 @@ static void zebra_rnh_eval_nexthop_entry(struct zebra_vrf *zvrf, afi_t afi,
 	    (re && CHECK_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL))) {
 		if (IS_ZEBRA_DEBUG_NHT) {
 			if (prn && re)
-				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=%d) via %pRN",
+				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=%d) via %pRN " RNH_KEY_FMT,
 					   VRF_LOGNAME(zvrf->vrf),
 					   zvrf->vrf->vrf_id, nrn,
 					   listcount(rnh->client_list),
 					   state_changed, force,
 					   CHECK_FLAG(re->status,
 						      ROUTE_ENTRY_SEND_NHT_REMOVAL) ? 1 : 0,
-					   prn);
+					   prn, RNH_KEY_ARGS(rnh));
 			else
-				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=0), unresolved",
+				zlog_debug("%s(%u):%pRN: NHT notify %u client(s) (changed=%d force=%d nht_removal=0), unresolved " RNH_KEY_FMT,
 					   VRF_LOGNAME(zvrf->vrf),
 					   zvrf->vrf->vrf_id, nrn,
 					   listcount(rnh->client_list),
-					   state_changed, force);
+					   state_changed, force,
+					   RNH_KEY_ARGS(rnh));
 		}
 		if (re && CHECK_FLAG(re->status, ROUTE_ENTRY_SEND_NHT_REMOVAL)) {
 			struct rnh rnh_empty = *rnh;
@@ -973,8 +1002,8 @@ static void zebra_rnh_evaluate_entry(struct zebra_vrf *zvrf, afi_t afi,
 	struct route_node *prn;
 
 	if (IS_ZEBRA_DEBUG_NHT) {
-		zlog_debug("%pRN: Evaluate RNH, %s", nrn,
-			   force ? "(force)" : "");
+		zlog_debug("%pRN: Evaluate RNH, %s " RNH_KEY_FMT, nrn,
+			   force ? "(force)" : "", RNH_KEY_ARGS(rnh));
 	}
 
 	/* Identify route entry (RE) resolving this tracked entry. */
