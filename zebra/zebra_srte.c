@@ -804,9 +804,9 @@ static bool srv6_nexthop_matches_rnh(const struct nexthop *nexthop,
  * Apply policy sidlist add/update/delete to one NHE for a given RNH.
  *
  * skip_depend: when true, this NHE is a dependent NHE and must not create
- *              per-sidlist dependency NHEs. Only the base recursive nexthop
- *              (empty sidlist_name) of the main PIC NHE owns dependency
- *              creation; segment-list children already live in their own NHE.
+ *              per-sidlist dependency NHEs. Only the main PIC NHE owns
+ *              dependency creation, and an NHE holding more than one nexthop
+ *              never creates dependencies either.
  */
 static void zebra_nhg_srv6_update_nhe(struct nhg_hash_entry *nhe,
 				      struct rnh *rnh,
@@ -833,17 +833,10 @@ static void zebra_nhg_srv6_update_nhe(struct nhg_hash_entry *nhe,
 
 		matched = true;
 
-		/*
-		 * Derive per-nexthop skip_depend: a resolved segment-list child
-		 * never creates dependencies; the base recursive nexthop does,
-		 * and callers must not mark it as skip_depend.
-		 */
-		bool local_skip_depend = skip_depend;
-
-		if (nexthop->sidlist_name[0] != '\0')
-			local_skip_depend = true;
-		else
-			assert(!skip_depend);
+		/* Set skip_depend if there are multiple nexthops */
+		bool local_skip_depend = skip_depend ||
+					 (nexthop->next != NULL ||
+					  nexthop->prev != NULL);
 
 		if (IS_ZEBRA_DEBUG_NHG_DETAIL) {
 			if (rnh->node->p.family == AF_INET)
