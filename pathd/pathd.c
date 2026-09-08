@@ -459,6 +459,27 @@ srte_policy_get_type(const struct srte_policy *policy)
 }
 
 /**
+ * Tell whether a policy has to be handled by the SRv6 code path.
+ *
+ * Only the SRv6 apply path consumes candidate->policy_bfd_ops, and sbfd is an
+ * SRv6 feature. A policy whose segment lists hold no sid cannot be classified
+ * by srte_policy_get_type() and defaults to MPLS, which would silently drop its
+ * sbfd sessions, so an sbfd configuration selects the SRv6 path on its own.
+ *
+ * The endpoint address is deliberately not consulted: it may be IPv4.
+ *
+ * Apply and delete must share this predicate, otherwise a policy gets installed
+ * and removed through different zebra APIs.
+ */
+static bool srte_policy_is_srv6(const struct srte_policy *policy)
+{
+	if (srte_policy_get_type(policy) == SRTE_POLICY_TYPE_SRV6)
+		return true;
+
+	return policy->bfd_config != NULL;
+}
+
+/**
  * Delete a policy from pathd.
  *
  * The given policy structure will be freed and should never be used again
@@ -469,9 +490,8 @@ srte_policy_get_type(const struct srte_policy *policy)
 void srte_policy_del(struct srte_policy *policy)
 {
 	struct srte_candidate *candidate;
-	enum srte_policy_type type = srte_policy_get_type(policy);
 
-	if (type == SRTE_POLICY_TYPE_SRV6)
+	if (srte_policy_is_srv6(policy))
 		path_zebra_delete_srv6_policy(policy);
 	else {
 		path_zebra_delete_sr_policy(policy);
@@ -749,7 +769,7 @@ void srte_apply_changes(void)
 		}
 
 		if (policy->flags) {
-			if (srte_policy_get_type(policy) == SRTE_POLICY_TYPE_SRV6)
+			if (srte_policy_is_srv6(policy))
 				srv6_policy_apply_changes(policy);
 			else
 				srte_policy_apply_changes(policy);
