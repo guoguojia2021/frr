@@ -20,6 +20,47 @@
  * Helpers.
  */
 
+/*
+ * zebra announces an interface before its addresses, so a session restored at
+ * boot can be enabled while ifp->connected is still empty.  The kernel already
+ * knows the address at that point, so ask it directly.
+ */
+static void get_ip_from_kernel(const char *ifname, int family, char *ifip)
+{
+	struct ifaddrs *ifaddr, *ifa;
+	char intfip[INET6_ADDRSTRLEN];
+	socklen_t salen;
+
+	if (getifaddrs(&ifaddr) == -1) {
+		zlog_err("getifaddrs failed, ifname: %s", ifname);
+		return;
+	}
+
+	salen = family == AF_INET ? sizeof(struct sockaddr_in)
+				  : sizeof(struct sockaddr_in6);
+
+	for (ifa = ifaddr; ifa; ifa = ifa->ifa_next) {
+		if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != family)
+			continue;
+
+		if (strcmp(ifa->ifa_name, ifname))
+			continue;
+
+		if (family == AF_INET6 &&
+		    IN6_IS_ADDR_LINKLOCAL(&((struct sockaddr_in6 *)ifa->ifa_addr)->sin6_addr))
+			continue;
+
+		if (getnameinfo(ifa->ifa_addr, salen, intfip, sizeof(intfip), NULL, 0,
+				NI_NUMERICHOST) != 0)
+			continue;
+
+		strlcpy(ifip, intfip, INET6_ADDRSTRLEN - 1);
+		break;
+	}
+
+	freeifaddrs(ifaddr);
+}
+
 /* Takes the resolved ifp: vrf_lookup_by_name() matches aliasName, not vrf->name. */
 void get_ip_by_interface(const struct interface *ifp, int family, char *ifip)
 {
@@ -41,8 +82,10 @@ void get_ip_by_interface(const struct interface *ifp, int family, char *ifip)
 					    : (void *)(&connected->address->u.prefix6),
 			  intfip, INET6_ADDRSTRLEN);
 		strlcpy(ifip, intfip, INET6_ADDRSTRLEN - 1);
-		break;
+		return;
 	}
+
+	get_ip_from_kernel(ifp->name, family, ifip);
 }
 
 static void bfd_session_get_key(bool mhop, const struct lyd_node *dnode,

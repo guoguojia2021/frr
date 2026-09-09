@@ -997,6 +997,21 @@ static void bfdd_sessions_enable_address(struct connected *ifc)
 		if (bs->sock != -1)
 			continue;
 
+		/*
+		 * bso_addr is copied from key.local, so a session that derives
+		 * its source address from the interface observes the zero
+		 * address and can never match a real prefix below.  Retry those
+		 * on any address landing on the interface they are bound to.
+		 */
+		if (!memcmp(&bs->key.local, &zero_addr, sizeof(bs->key.local))) {
+			if (bs->key.ifname[0] && ifc->ifp &&
+			    bs->key.family == ifc->address->family &&
+			    !strcmp(ifc->ifp->name, bs->key.ifname) &&
+			    bfdd_session_matches_vrf(bs, ifc->ifp->vrf))
+				bfd_session_enable(bs);
+			continue;
+		}
+
 		/* Check address. */
 		prefix = bso->bso_addr;
 		prefix.prefixlen = ifc->address->prefixlen;
