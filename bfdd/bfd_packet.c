@@ -167,14 +167,18 @@ int _ptm_bfd_send(struct bfd_session *bs, uint16_t *port, const void *data,
  * pktsize
  *    sizeof(*pkt)
  *
- * ip
- *    IP address that pkt will be transmitted from and to.
+ * src
+ *    IP address that pkt will be transmitted from.
+ *
+ * dst
+ *    IP address that pkt will be transmitted to.
  *
  * Returns:
  *    Checksum in network byte order.
  */
 static uint16_t bfd_pkt_checksum(struct udphdr *pkt, size_t pktsize,
-				 struct in6_addr *ip, sa_family_t family)
+				 struct in6_addr *src, struct in6_addr *dst,
+				 sa_family_t family)
 {
 	uint16_t chksum;
 
@@ -183,16 +187,16 @@ static uint16_t bfd_pkt_checksum(struct udphdr *pkt, size_t pktsize,
 	if (family == AF_INET6) {
 		struct ipv6_ph ph = {};
 
-		memcpy(&ph.src, ip, sizeof(ph.src));
-		memcpy(&ph.dst, ip, sizeof(ph.dst));
+		memcpy(&ph.src, src, sizeof(ph.src));
+		memcpy(&ph.dst, dst, sizeof(ph.dst));
 		ph.ulpl = htons(pktsize);
 		ph.next_hdr = IPPROTO_UDP;
 		chksum = in_cksum_with_ph6(&ph, pkt, pktsize);
 	} else {
 		struct ipv4_ph ph = {};
 
-		memcpy(&ph.src, ip, sizeof(ph.src));
-		memcpy(&ph.dst, ip, sizeof(ph.dst));
+		memcpy(&ph.src, src, sizeof(ph.src));
+		memcpy(&ph.dst, dst, sizeof(ph.dst));
 		ph.proto = IPPROTO_UDP;
 		ph.len = htons(pktsize);
 		chksum = in_cksum_with_ph4(&ph, pkt, pktsize);
@@ -279,7 +283,8 @@ void ptm_bfd_echo_fp_snd(struct bfd_session *bfd)
 		htons(total_len - sizeof(struct iphdr) - sizeof(struct ethhdr));
 	uh->check = bfd_pkt_checksum(
 		uh, (total_len - sizeof(struct iphdr) - sizeof(struct ethhdr)),
-		(struct in6_addr *)&iph->saddr, AF_INET);
+		(struct in6_addr *)&iph->saddr, (struct in6_addr *)&iph->daddr,
+		AF_INET);
 
 	iph->tot_len = htons(total_len - sizeof(struct ethhdr));
 	iph->check = in_cksum((const void *)iph, sizeof(struct iphdr));
@@ -565,7 +570,8 @@ static ssize_t bfd_recv_ipv4_fp(int sd, uint8_t *msgbuf, size_t msgbuflen, uint8
 	recv_checksum = uh->check;
 	uh->check = 0;
 	checksum = bfd_pkt_checksum(uh, ntohs(uh->len),
-				    (struct in6_addr *)&ip->saddr, AF_INET);
+				    (struct in6_addr *)&ip->saddr,
+				    (struct in6_addr *)&ip->daddr, AF_INET);
 	if (recv_checksum != checksum) {
 		if (bglobal.debug_network)
 			zlog_debug(
