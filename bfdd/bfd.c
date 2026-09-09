@@ -728,7 +728,9 @@ void ptm_bfd_sess_dn(struct bfd_session *bfd, uint8_t diag)
 	int old_state = bfd->ses_state;
 
 	bfd->local_diag = diag;
-	bfd->discrs.remote_discr = 0;
+	/* An sbfd initiator's remote discriminator is configured, not learned. */
+	if (bfd->bfd_mode != BFD_MODE_TYPE_SBFD_INIT)
+		bfd->discrs.remote_discr = 0;
 	bfd->ses_state = PTM_BFD_DOWN;
 	bfd->polling = 0;
 	bfd->demand_mode = 0;
@@ -2063,6 +2065,8 @@ const char *diag2str(uint8_t diag)
 		return "administratively down";
 	case 8:
 		return "reverse concatenated path down";
+	case 9:
+		return "echo detect failed";
 	default:
 		return "unknown";
 	}

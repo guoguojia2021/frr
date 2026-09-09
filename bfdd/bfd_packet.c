@@ -544,8 +544,9 @@ static ssize_t bfd_recv_ipv4_fp(int sd, uint8_t *msgbuf, size_t msgbuflen, uint8
 		return -1;
 	}
 
+	/* Classic echo loops back at 254, an sbfd echo reply returns at 255. */
 	*ttl = ip->ttl;
-	if (*ttl != 254) {
+	if (*ttl != 254 && *ttl != BFD_TTL_VAL) {
 		if (bglobal.debug_network)
 			zlog_debug("%s: invalid TTL: %u", __func__, *ttl);
 		return -1;
