@@ -318,23 +318,28 @@ static void zebra_nhg_srv6_update_nexthop_content(struct nexthop *nexthop,
 /*
  * Update all resolved nexthops that match the given sidlist_name.
  * Iterates through resolved nexthops and updates discriminator/flags.
+ * Returns false when no resolved nexthop carries that name.
  */
-static void zebra_nhg_srv6_update_nexthop_resolved(struct nexthop *nexthop,
+static bool zebra_nhg_srv6_update_nexthop_resolved(struct nexthop *nexthop,
 						    char *sidlist_name,
 						    uint32_t discriminator,
 						    bool is_backup,
 						    bool is_hidden)
 {
 	struct nexthop *nh = NULL;
+	bool found = false;
 
-	for (nh = nexthop; nh; nh = nexthop_next_no_upward(nh)) {
+	for (nh = nexthop->resolved; nh; nh = nh->next) {
 		if (strncmp(nh->sidlist_name, sidlist_name,
 			    sizeof(nh->sidlist_name)) == 0) {
 			zebra_nhg_srv6_update_nexthop_content(nh, discriminator,
 							      is_backup,
 							      is_hidden);
+			found = true;
 		}
 	}
+
+	return found;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -508,9 +513,18 @@ static void zebra_nhg_srv6_update_sidlist(struct nhg_hash_entry *nhe,
 			   policy_sid_name,
 			   skip_depend ? "true" : "false");
 
-	zebra_nhg_srv6_update_nexthop_resolved(nexthop, policy_sid_name,
-					       discriminator, is_backup,
-					       is_hidden);
+	/*
+	 * Updating only re-flags a child that is already there. Withdrawing the
+	 * policy and re-adding it can leave this sidlist without one, so fall
+	 * back to the add path instead of dropping the segment-list.
+	 */
+	if (!zebra_nhg_srv6_update_nexthop_resolved(nexthop, policy_sid_name,
+						    discriminator, is_backup,
+						    is_hidden)) {
+		zebra_nhg_srv6_add_sidlist(nhe, policy, path_num, nexthop,
+					   skip_depend);
+		return;
+	}
 
 	if (skip_depend)
 		return;

@@ -616,6 +616,9 @@ struct srte_candidate_group *srte_candidate_group_add(
 	struct srte_policy *policy, uint32_t preference);
 struct srte_candidate_group *srte_candidate_group_find(
 	struct srte_policy *policy, uint32_t preference);
+// detach a candidate group from the policy and free it
+void srte_candidate_group_del(struct srte_policy *policy,
+			      struct srte_candidate_group *group);
 void srte_candidate_add_group(struct srte_policy *policy,
 			      struct srte_candidate *candidate);
 struct srte_candidate *srte_candidate_add(struct srte_policy *policy,

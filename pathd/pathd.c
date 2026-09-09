@@ -506,6 +506,13 @@ void srte_policy_del(struct srte_policy *policy)
 		srte_candidate_del(candidate);
 	}
 
+	/* srte_candidate_del() defers freeing the best/backup groups. */
+	while (!RB_EMPTY(srte_candidate_group_head, &policy->candidate_groups))
+		srte_candidate_group_del(
+			policy,
+			RB_ROOT(srte_candidate_group_head,
+				&policy->candidate_groups));
+
 	path_delete_sbfd_config(policy);
 
 	redis_Db_Policy_DelEntry(policy);
@@ -566,6 +573,13 @@ srte_candidate_group_find(struct srte_policy *policy, uint32_t preference)
 	search.preference = preference;
 	return RB_FIND(srte_candidate_group_head, &policy->candidate_groups,
 		       &search);
+}
+
+void srte_candidate_group_del(struct srte_policy *policy,
+			      struct srte_candidate_group *group)
+{
+	RB_REMOVE(srte_candidate_group_head, &policy->candidate_groups, group);
+	XFREE(MTYPE_PATH_SR_CANDIDATE_GROUP, group);
 }
 
 void srte_candidate_add_group(struct srte_policy *policy,
@@ -1128,6 +1142,27 @@ void srv6_choose_best_cpath_group(struct srte_policy *policy)
 				policy->best_candidate_group->preference);
 		}
 	}
+	/*
+	 * srte_candidate_del() keeps an emptied group alive while it is still
+	 * the best or the backup one so that the comparison above stays
+	 * meaningful. Now that the old pointers have been consumed, drop the
+	 * ones that lost their reference.
+	 */
+	if (old_best_cpath_group &&
+	    old_best_cpath_group != policy->best_candidate_group &&
+	    old_best_cpath_group != policy->backup_candidate_group &&
+	    RB_EMPTY(srte_candidate_pref_head,
+		     &old_best_cpath_group->candidate_paths))
+		srte_candidate_group_del(policy, old_best_cpath_group);
+
+	if (old_backup_cpath_group &&
+	    old_backup_cpath_group != old_best_cpath_group &&
+	    old_backup_cpath_group != policy->best_candidate_group &&
+	    old_backup_cpath_group != policy->backup_candidate_group &&
+	    RB_EMPTY(srte_candidate_pref_head,
+		     &old_backup_cpath_group->candidate_paths))
+		srte_candidate_group_del(policy, old_backup_cpath_group);
+
 	if (status != policy->status) {
 		policy->updatetime = monotime(NULL);
 		redis_Db_Policy_SetEntry(policy);
@@ -1295,13 +1330,17 @@ void srte_candidate_del(struct srte_candidate *candidate)
 
 		if (RB_EMPTY(srte_candidate_pref_head,
 			     &cpath_group->candidate_paths)) {
-			RB_REMOVE(srte_candidate_group_head,
-				  &srte_policy->candidate_groups, cpath_group);
-			if (srte_policy->best_candidate_group == cpath_group)
-				srte_policy->best_candidate_group = NULL;
-			if (srte_policy->backup_candidate_group == cpath_group)
-				srte_policy->backup_candidate_group = NULL;
-			XFREE(MTYPE_PATH_SR_CANDIDATE_GROUP, cpath_group);
+			/*
+			 * A group that is still the best or the backup one has
+			 * to outlive this deletion: srv6_choose_best_cpath_group()
+			 * compares against it to notice that the policy lost its
+			 * best group and must be withdrawn from zebra. It is
+			 * reclaimed there, or by srte_policy_del().
+			 */
+			if (cpath_group != srte_policy->best_candidate_group &&
+			    cpath_group != srte_policy->backup_candidate_group)
+				srte_candidate_group_del(srte_policy,
+							 cpath_group);
 		}
 	}
 
