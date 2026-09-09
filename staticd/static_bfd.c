@@ -284,7 +284,21 @@ static_bfd_state_change_process(const char *bfd_name, int state,
 
 				sn->bfd_status.previous_state = sn->bfd_status.state;
 				sn->bfd_status.state = state;
-				static_next_hop_bfd_change(sn, &sn->bfd_status);
+
+				/*
+				 * Only an UP session keeps the next hop in the
+				 * RIB. bfdd also reports ADMIN_DOWN when the
+				 * peer administratively shuts its session down,
+				 * and that path is just as unusable.
+				 */
+				sn->path_down = (state != BFD_STATUS_UP);
+				DEBUGD(&static_dbg_bfd,
+				       "%s: bfd-name %s is %s, next hop %s",
+				       __func__, bfd_name,
+				       bfd_get_status_str(state),
+				       sn->path_down ? "removed from RIB"
+						     : "added to RIB");
+				static_zebra_route_add(sn->pn, true);
 			}
 		}
 	}
