@@ -852,6 +852,26 @@ static void bfdd_zebra_connected(struct zclient *zc)
 	zclient_send_message(zclient);
 }
 
+/*
+ * A session key can hold either the kernel VRF name or the user-facing alias,
+ * and key.vrfname is only VRF_NAMSIZ wide so a long alias gets truncated into
+ * it.  key.vrfaliasname is never truncated, so match both fields.
+ */
+static bool bfdd_session_matches_vrf(const struct bfd_session *bs,
+				     const struct vrf *vrf)
+{
+	if (!bs->key.vrfname[0])
+		return true;
+
+	if (!strcmp(vrf->name, bs->key.vrfname) ||
+	    !strcmp(vrf->aliasName, bs->key.vrfname))
+		return true;
+
+	return bs->key.vrfaliasname[0] &&
+	       (!strcmp(vrf->name, bs->key.vrfaliasname) ||
+		!strcmp(vrf->aliasName, bs->key.vrfaliasname));
+}
+
 static void bfdd_sessions_enable_interface(struct interface *ifp)
 {
 	struct bfd_session_observer *bso;
@@ -863,8 +883,7 @@ static void bfdd_sessions_enable_interface(struct interface *ifp)
 	TAILQ_FOREACH(bso, &bglobal.bg_obslist, bso_entry) {
 		bs = bso->bso_bs;
 		/* check vrf name */
-		if (bs->key.vrfname[0] &&
-		    strcmp(vrf->name, bs->key.vrfname))
+		if (!bfdd_session_matches_vrf(bs, vrf))
 			continue;
 
 		/* If Interface matches vrfname, then bypass iface check */
@@ -916,8 +935,7 @@ void bfdd_sessions_enable_vrf(struct vrf *vrf)
 		bs = bso->bso_bs;
 		if (bs->vrf)
 			continue;
-		if (bs->key.vrfname[0] &&
-		    strcmp(vrf->name, bs->key.vrfname) && strcmp(vrf->aliasName, bs->key.vrfname))
+		if (!bfdd_session_matches_vrf(bs, vrf))
 			continue;
 		/* need to update the vrf information on
 		 * bs so that callbacks are handled
@@ -938,12 +956,18 @@ void bfdd_sessions_disable_vrf(struct vrf *vrf)
 
 	TAILQ_FOREACH(bso, &bglobal.bg_obslist, bso_entry) {
 		bs = bso->bso_bs;
-		if (bs->key.vrfname[0] &&
-		    strcmp(vrf->name, bs->key.vrfname))
+		if (!bfdd_session_matches_vrf(bs, vrf))
 			continue;
-		/* Skip disabled sessions. */
-		if (bs->sock == -1)
+		/*
+		 * enable_vrf() binds bs->vrf before knowing whether the session
+		 * can be enabled, so drop it here too: the struct vrf is about to
+		 * be freed and a stale pointer keeps enable_vrf() from ever
+		 * re-adopting the session.
+		 */
+		if (bs->sock == -1) {
+			bs->vrf = NULL;
 			continue;
+		}
 
 		bfd_session_disable(bs);
 		bs->vrf = NULL;

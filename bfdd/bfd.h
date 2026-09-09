@@ -933,5 +933,5 @@ void sbfd_echo_state_handler(struct bfd_session *bs, int nstate);
 void sbfd_initiator_state_handler(struct bfd_session *bs, int nstate);
 
 struct bfd_session *bfd_session_get_by_name(const char *name);
-void get_ip_by_interface(const char *ifname, const char *vrfname, int family, char *ifip);
+void get_ip_by_interface(const struct interface *ifp, int family, char *ifip);
 #endif /* _BFD_H_ */

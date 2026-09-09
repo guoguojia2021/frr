@@ -19,22 +19,14 @@
 /*
  * Helpers.
  */
-void get_ip_by_interface(const char *ifname, const char *vrfname, int family, char *ifip)
+
+/* Takes the resolved ifp: vrf_lookup_by_name() matches aliasName, not vrf->name. */
+void get_ip_by_interface(const struct interface *ifp, int family, char *ifip)
 {
 	char intfip[INET6_ADDRSTRLEN];
-	const struct interface *interface;
 	const struct connected *connected;
-	struct vrf *vrf;
 
-	vrf = vrf_lookup_by_name(vrfname ? vrfname : VRF_DEFAULT_NAME);
-	if (!vrf)
-		return;
-
-	interface = if_lookup_by_name_vrf(ifname, vrf);
-	if (interface == NULL)
-		return;
-
-	frr_each (if_connected_const, interface->connected, connected) {
+	frr_each (if_connected_const, ifp->connected, connected) {
 		if (!connected->address)
 			continue;
 

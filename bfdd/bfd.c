@@ -363,9 +363,26 @@ int bfd_session_enable(struct bfd_session *bs)
 				bs->key.vrfname);
 			return 0;
 		}
-		/* Update the vrfname and vrfaliasname to the correct values */
-		strlcpy(bs->key.vrfname, vrf->name, sizeof(bs->key.vrfname));
-		strlcpy(bs->key.vrfaliasname, vrf->aliasName, sizeof(bs->key.vrfaliasname));
+		/*
+		 * Normalize the VRF identity: the key may hold the user-facing
+		 * alias while the sockets need the kernel VRF name.  vrfname is
+		 * hashed and the session is already registered by now, so rewrite
+		 * it through the hash rather than in place.
+		 */
+		if (strcmp(bs->key.vrfname, vrf->name) ||
+		    strcmp(bs->key.vrfaliasname, vrf->aliasName)) {
+			struct bfd_key okey = bs->key;
+
+			bfd_key_delete(&okey);
+			strlcpy(bs->key.vrfname, vrf->name, sizeof(bs->key.vrfname));
+			strlcpy(bs->key.vrfaliasname, vrf->aliasName,
+				sizeof(bs->key.vrfaliasname));
+			if (!bfd_key_insert(bs)) {
+				/* Another session already owns the normalized key. */
+				bs->key = okey;
+				bfd_key_insert(bs);
+			}
+		}
 	} else {
 		vrf = vrf_lookup_by_id(VRF_DEFAULT);
 	}
@@ -397,7 +414,7 @@ int bfd_session_enable(struct bfd_session *bs)
 			char ifip[INET6_ADDRSTRLEN] = {0};
 			struct sockaddr_any lsa;
 
-			get_ip_by_interface(ifp->name, vrf->name, bs->key.family, ifip);
+			get_ip_by_interface(ifp, bs->key.family, ifip);
 			if (strtosa(ifip, &lsa) == 0) {
 				switch (bs->key.family) {
 				case AF_INET:
