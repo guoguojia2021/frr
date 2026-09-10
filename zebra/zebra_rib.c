@@ -1213,8 +1213,10 @@ static void rib_install_ipv6_pending_to_fib(rib_dest_t *dest)
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 					zlog_debug("handle pending ip6 rn %p", dest->rnode);
 			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
-			ip6_sent_fib_count++;
-			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				ip6_sent_fib_count++;
+				SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
 			hook_call(rib_update, dest->rnode, "pending route release to fpm");
 			rib_install_kernel(dest->rnode, dest->selected_fib, NULL);
 		}
@@ -1259,8 +1261,10 @@ static void rib_install_ipv4_pending_to_fib(rib_dest_t *dest)
 			if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 					zlog_debug("handle pending ip4 rn %p", dest->rnode);
 			UNSET_FLAG(dest->flags,RIB_DEST_PENDING_FPM);
-			ip4_sent_fib_count++;
-			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				ip4_sent_fib_count++;
+				SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
 			hook_call(rib_update, dest->rnode, "pending route release to fpm");
 			rib_install_kernel(dest->rnode, dest->selected_fib, NULL);
 		}
@@ -1409,8 +1413,11 @@ static void rib_process_add_fib(struct zebra_vrf *zvrf, struct route_node *rn,
 	{
 		if (totalCount < zebra_config_fib_max)
 		{
-			(ip4_sent_fib_count)++;
-			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			/* the inactive-nexthop return below re-enters us; count once */
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				(ip4_sent_fib_count)++;
+				SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
 			if (fib_total_count() >= ZEBRA_TABLE_FIB_THRESHOLD * zebra_config_fib_max && fib_threshold_alarm_switch)
 			{
 				zlog_warn(
@@ -1445,8 +1452,11 @@ static void rib_process_add_fib(struct zebra_vrf *zvrf, struct route_node *rn,
 	{
 		if (totalCount < zebra_config_fib_max)
 		{
-			(ip6_sent_fib_count)++;
-			SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			/* the inactive-nexthop return below re-enters us; count once */
+			if (!CHECK_FLAG(dest->flags,RIB_DEST_FIB_COUNT)) {
+				(ip6_sent_fib_count)++;
+				SET_FLAG(dest->flags,RIB_DEST_FIB_COUNT);
+			}
 			if (fib_total_count() >= ZEBRA_TABLE_FIB_THRESHOLD * zebra_config_fib_max && fib_threshold_alarm_switch)
 			{
 				zlog_warn(
