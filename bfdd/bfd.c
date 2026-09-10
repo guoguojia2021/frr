@@ -1291,6 +1291,48 @@ struct bfd_session *ptm_bfd_sess_new(struct bfd_peer_cfg *bpc)
 	return bfd;
 }
 
+/*
+ * Re-derive the sbfd FSM timeouts from the configured timers and restart the
+ * transmit/detect timers of an already running session.
+ *
+ * Mirrors the derivation done when an sbfd echo session comes up in
+ * `bfd_recv_cb()`: while the session is hardware offloaded it must keep the
+ * software slow timer instead of the configured one.
+ */
+static void sbfd_session_rearm(struct bfd_session *bs)
+{
+	bool offloaded = CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE);
+
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
+		/* sbfd echo is paced by the echo transmit interval. */
+		bs->timers.desired_min_echo_tx = bs->timers.desired_min_tx;
+		bs->peer_profile.min_echo_tx = bs->timers.desired_min_echo_tx;
+
+		if (bs->allow_offload || offloaded)
+			bs->echo_xmt_TO = SBFD_ECHO_DEF_SLOWTX;
+		else
+			bs->echo_xmt_TO = bs->timers.desired_min_echo_tx;
+
+		bs->echo_detect_TO = offloaded ? 0 : bs->detect_mult * bs->echo_xmt_TO;
+	} else {
+		bs->xmt_TO = bs->timers.desired_min_tx;
+		bs->detect_TO = bs->detect_mult * bs->xmt_TO;
+	}
+
+	/* Nothing to restart while the session is disabled or not bound yet. */
+	if (bs->sock == -1 || CHECK_FLAG(bs->flags, BFD_SESS_FLAG_SHUTDOWN))
+		return;
+
+	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO) {
+		if (bs->echo_detect_TO > 0)
+			sbfd_echo_recvtimer_update(bs);
+		ptm_bfd_start_xmt_timer(bs, true);
+	} else {
+		sbfd_init_recvtimer_update(bs);
+		ptm_bfd_start_xmt_timer(bs, false);
+	}
+}
+
 /* Create or update a client (zapi) requested SBFD session. */
 struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
 {
@@ -1305,15 +1347,31 @@ struct bfd_session *ptm_sbfd_sess_new(struct bfd_peer_cfg *bpc)
 		 * Requesting a duplicated peer means update configuration.
 		 * Note: don't use the classic BFD update path here, it would
 		 * enable echo/passive logic that breaks the sbfd FSM timers.
+		 * Keep this in sync with the new session derivation below,
+		 * otherwise a re-registration silently keeps the old timers.
 		 */
-		if (bpc->bpc_has_txinterval)
-			l_bfd->timers.desired_min_tx =
-				bpc->bpc_txinterval * 1000;
-		if (bpc->bpc_has_recvinterval)
-			l_bfd->timers.required_min_rx =
-				bpc->bpc_recvinterval * 1000;
-		if (bpc->bpc_has_detectmultiplier)
+		if (bpc->bpc_has_txinterval) {
+			l_bfd->timers.desired_min_tx = bpc->bpc_txinterval * 1000;
+			l_bfd->peer_profile.min_tx = l_bfd->timers.desired_min_tx;
+		}
+		if (bpc->bpc_has_recvinterval) {
+			l_bfd->timers.required_min_rx = bpc->bpc_recvinterval * 1000;
+			l_bfd->peer_profile.min_rx = l_bfd->timers.required_min_rx;
+		}
+		if (bpc->bpc_has_detectmultiplier) {
 			l_bfd->detect_mult = bpc->bpc_detectmultiplier;
+			l_bfd->peer_profile.detection_multiplier = l_bfd->detect_mult;
+		}
+
+		/*
+		 * A deregistration only flags the session as shutdown and leaves
+		 * it registered, so a re-registration has to clear that flag or
+		 * every timer re-arm below stays suppressed.
+		 */
+		UNSET_FLAG(l_bfd->flags, BFD_SESS_FLAG_SHUTDOWN);
+
+		sbfd_session_rearm(l_bfd);
+
 		return l_bfd;
 	}
 
