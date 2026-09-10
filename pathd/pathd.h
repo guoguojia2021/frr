@@ -258,16 +258,12 @@ struct srte_segment_list {
 	/* Reference count (number of candidates using this list) */
 	uint16_t refcount;
 
-	/* is current sidlist installed to db */
-	bool installed;
-
 	/* Status flags. */
 	uint16_t flags;
 #define F_SEGMENT_LIST_NEW 0x0002
 #define F_SEGMENT_LIST_MODIFIED 0x0004
 #define F_SEGMENT_LIST_DELETED 0x0008
 #define F_SEGMENT_LIST_SID_CONFLICT 0x0010
-#define F_SEGMENT_LIST_REF 0x0020
 };
 RB_HEAD(srte_segment_list_head, srte_segment_list);
 RB_PROTOTYPE(srte_segment_list_head, srte_segment_list, entry,

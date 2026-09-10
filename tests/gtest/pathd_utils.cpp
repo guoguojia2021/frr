@@ -400,7 +400,6 @@ static int mock_pathd_srte_policy_candidate_path_segment_list_name_modify(
 		}
 
 		refcounter_decrease(candidate->segment_list);
-		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 		candidate->segment_list = NULL;
 	}
 
@@ -413,7 +412,6 @@ static int mock_pathd_srte_policy_candidate_path_segment_list_name_modify(
 		return NB_OK;
 
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
-	SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 
 	// sbfd enabled
 	if (candidate->policy->bfd_config) {

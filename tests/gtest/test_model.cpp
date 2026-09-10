@@ -975,8 +975,6 @@ static void parse_json_segment_list(json_object *obj, segment_list_t &res)
 			res.flags = json_object_get_int64(val);
 		} else if (strcmp(key, "Status") == 0) {
 			res.status = json_object_get_int64(val);
-		} else if (strcmp(key, "Installed") == 0) {
-			res.installed = json_object_get_boolean(val);
 		} else if (strcmp(key, "Segments") == 0 &&
 			   json_object_is_type(val, json_type_array)) {
 			size_t num_segments = json_object_array_length(val);

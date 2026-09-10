@@ -803,37 +803,12 @@ void srte_apply_changes(void)
 	RB_FOREACH_SAFE (segment_list, srte_segment_list_head,
 			 &srte_segment_lists, safe_sl) {
 		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_DELETED)) {
-
-			/*delete sidlist only when it is installed*/
-			if (segment_list->installed)
-				redis_Db_Sid_List_DelEntry(segment_list);
-
 			srte_segment_list_del(segment_list);
 			continue;
 		}
 
-		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_REF)) {
-
-			/*only install sidlist when it is refed by policy*/
-			if (is_refcounter_retain(segment_list) && !segment_list->installed)
-				redis_Db_Sid_List_SetEntry(segment_list);
-			else if (!is_refcounter_retain(segment_list))
-				redis_Db_Sid_List_DelEntry(segment_list);
-		}
-
-		if (CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_NEW)
-		    || CHECK_FLAG(segment_list->flags, F_SEGMENT_LIST_MODIFIED)) {
-			/* operate APPDB */
-			if (!RB_EMPTY(srte_segment_entry_head, &segment_list->segments)) {
-				/*update sidlist only when it is installed*/
-				if (segment_list->installed)
-					redis_Db_Sid_List_SetEntry(segment_list);
-			}
-		}
-
 		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_NEW);
 		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_MODIFIED);
-		UNSET_FLAG(segment_list->flags, F_SEGMENT_LIST_REF);
 	}
 }
 
@@ -1365,7 +1340,6 @@ void srte_candidate_del(struct srte_candidate *candidate)
 
 	if (candidate->segment_list) {
 		refcounter_decrease(candidate->segment_list);
-		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 		candidate->segment_list = NULL;
 	}
 

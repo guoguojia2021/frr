@@ -51,7 +51,6 @@ std::vector<struct segment_list_t> dump_segment_lists()
 		seg_list.refCount = s_list->refcount;
 		seg_list.flags = s_list->flags;
 		seg_list.status = s_list->status;
-		seg_list.installed = s_list->installed;
 		seg_list.segments = dump_segments(s_list);
 		res.push_back(seg_list);
 	}
@@ -81,8 +80,6 @@ bool compare_segment_list(const struct segment_list_t &a,
 			  << b.refCount << "\n"
 			  << "  flags:    0x" << std::hex << a.flags << " vs 0x"
 			  << b.flags << "\n"
-			  << "  installed: " << a.installed << " vs "
-			  << b.installed << "\n"
 			  << "  status:   0x" << std::hex << a.status
 			  << " vs 0x" << b.status << std::dec << "\n";
 		return false;

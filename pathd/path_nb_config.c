@@ -685,11 +685,6 @@ int pathd_srte_policy_candidate_path_destroy(struct nb_cb_destroy_args *args)
 	candidate = nb_running_unset_entry(args->dnode);
 	SET_FLAG(candidate->flags, F_CANDIDATE_DELETED);
 
-	if (candidate->segment_list) {
-		refcounter_decrease(candidate->segment_list);
-		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
-	}
-
 	if (candidate->policy->bfd_config)
 		candidate->policy_bfd_ops = CANDIDATE_SBFD_DELETED;
 
@@ -970,7 +965,6 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 		}
 
 		refcounter_decrease(candidate->segment_list);
-		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	}
 
 	candidate->segment_list = srte_segment_list_find(segment_list_name);
@@ -978,7 +972,6 @@ int pathd_srte_policy_candidate_path_segment_list_name_modify(
 	assert(candidate->segment_list);
 
 	refcounter_increase(candidate->segment_list);
-	SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	SET_FLAG(candidate->flags, F_CANDIDATE_MODIFIED);
 
 	/* sbfd enabled */
@@ -1005,7 +998,6 @@ int pathd_srte_policy_candidate_path_segment_list_name_destroy(
 			sr_config_sbfd_remove(candidate->segment_list,
 					      candidate->policy);
 		refcounter_decrease(candidate->segment_list);
-		SET_FLAG(candidate->segment_list->flags, F_SEGMENT_LIST_REF);
 	}
 
 	candidate->segment_list = NULL;

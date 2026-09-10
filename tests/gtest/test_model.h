@@ -248,7 +248,6 @@ struct segment_list_t {
 	uint16_t refCount;
 	uint32_t flags;
 	uint32_t status;
-	bool installed;
 
 	// sorted by index
 	std::vector<segment_t> segments;
