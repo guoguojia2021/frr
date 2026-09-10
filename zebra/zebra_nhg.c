@@ -865,6 +865,8 @@ struct nhg_hash_entry *zebra_nhe_copy(const struct nhg_hash_entry *orig,
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST);
 	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_KERNEL_BYPASS))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
+	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_FIB_BYPASS))
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS);
 	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_BSID))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_BSID);
 	if (CHECK_FLAG(orig->flags, NEXTHOP_GROUP_LINK_LOCAL))
@@ -975,6 +977,8 @@ uint32_t zebra_nhg_hash_key(const void *arg)
 			   CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_COLOR_ONLY), key);
 	key = jhash_1word(CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL),
 			   key);
+	key = jhash_1word(CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS),
+			   key);
 
 	return key;
 }
@@ -1073,6 +1077,10 @@ bool zebra_nhg_hash_equal(const void *arg1, const void *arg2)
 
 	if (CHECK_FLAG(nhe1->flags, NEXTHOP_GROUP_LINK_LOCAL) !=
 	    CHECK_FLAG(nhe2->flags, NEXTHOP_GROUP_LINK_LOCAL))
+		return false;
+
+	if (CHECK_FLAG(nhe1->flags, NEXTHOP_GROUP_FIB_BYPASS) !=
+	    CHECK_FLAG(nhe2->flags, NEXTHOP_GROUP_FIB_BYPASS))
 		return false;
 
 	if (nhe1->nhg.nhgr.buckets != nhe2->nhg.nhgr.buckets)
@@ -4926,6 +4934,20 @@ void zebra_nhg_install_kernel(struct nhg_hash_entry *nhe, uint8_t type)
 		return;
 	}
 
+	/*
+	 * FIB-bypass NHGs belong to local-SID routes; they only carry
+	 * SRv6 localsid info to the dplane/FPM and must not generate
+	 * kernel nexthop objects.
+	 */
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS)) {
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: nhe %p (%pNG) is FIB_BYPASS, skipping kernel install, marking INSTALLED directly",
+				   __func__, nhe, nhe);
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
+		zebra_nhg_handle_install(nhe, false);
+		return;
+	}
+
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_VALID) &&
 	    (!CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED) ||
 	     CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_REINSTALL)) &&
@@ -4979,6 +5001,16 @@ void zebra_nhg_uninstall_kernel(struct nhg_hash_entry *nhe)
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL)) {
 		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
 			zlog_debug("%s: nhe %p (%pNG) is LINK_LOCAL, skipping kernel delete, uninstalling directly",
+				   __func__, nhe, nhe);
+		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
+		zebra_nhg_handle_uninstall(nhe);
+		return;
+	}
+
+	/* FIB-bypass NHGs were never installed to kernel, skip deletion */
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS)) {
+		if (IS_ZEBRA_DEBUG_NHG_DETAIL)
+			zlog_debug("%s: nhe %p (%pNG) is FIB_BYPASS, skipping kernel delete, uninstalling directly",
 				   __func__, nhe, nhe);
 		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_INSTALLED);
 		zebra_nhg_handle_uninstall(nhe);
