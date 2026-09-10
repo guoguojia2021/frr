@@ -488,6 +488,19 @@ void vpn_leak_zebra_vrf_sid_update(struct bgp *bgp, afi_t afi)
 {
 	int debug = BGP_DEBUG(vpn, VPN_LEAK_LABEL);
 
+	/*
+	 * Static-locator mode takes its tovpn_sid from the SIDs zebra pushes for
+	 * "opcode ... end-dt46 vrf WORD", and zebra has already installed that
+	 * mySID itself. Announcing it again here would create a second route for
+	 * the same SID with a different shape: zclient_send_localsid() hardcodes a
+	 * /128 prefix and omits ZEBRA_FLAG_LOCAL_SID_ROUTE, so unlike zebra's
+	 * format-derived entry it is not FIB-bypassed and fails to install. It also
+	 * leaves tovpn_zebra_vrf_sid_last_sent unset, which keeps the withdraw
+	 * paths from emitting a matching delete for a key that was never created.
+	 */
+	if (bgp->srv6_vrf_locator_name[0] != '\0')
+		return;
+
 	if (bgp->vpn_policy[afi].tovpn_sid)
 		return vpn_leak_zebra_vrf_sid_update_per_af(bgp, afi);
 
@@ -1212,8 +1225,7 @@ void delete_vrf_tovpn_sid_per_vrf(struct bgp *bgp_vpn, struct bgp *bgp_vrf)
 			   bgp_vrf->name_pretty);
 
 	tovpn_sid_index = bgp_vrf->tovpn_sid_index;
-	tovpn_sid_auto =
-		CHECK_FLAG(bgp_vrf->vrf_flags, BGP_VPN_POLICY_TOVPN_SID_AUTO);
+	tovpn_sid_auto = CHECK_FLAG(bgp_vrf->vrf_flags, BGP_VPN_POLICY_TOVPN_SID_AUTO);
 
 	/* skip when VPN is configured on vrf-instance */
 	if (tovpn_sid_index != 0 || tovpn_sid_auto)

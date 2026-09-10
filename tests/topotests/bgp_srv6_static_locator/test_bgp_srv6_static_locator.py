@@ -37,7 +37,9 @@ Cases:
   - T4: removing an opcode withdraws the SID; re-adding restores it
   - T5: a VRF created only after config load still gets its SID (reboot race)
   - T6: rebinding to a cached locator resyncs static opcode SIDs
-  - T7: deleting the locator withdraws every static SID
+  - T7: zebra's own localsid route is not duplicated by a bgpd /128 route
+  - T8: a VRF interface flap does not resurrect the bgpd /128 route
+  - T9: deleting the locator withdraws every static SID
 """
 
 import os
@@ -252,10 +254,76 @@ def test_t6_rebind_to_cached_locator_resyncs_static_sids():
     _expect_sids(router, present=[SID_VRF10], absent=[SID_VRF10_LOC2], count=30)
 
 
-def test_t7_locator_delete_withdraws_all():
-    """T7: deleting the locator withdraws every static SID under it."""
+def test_t7_static_sid_not_duplicated_by_bgp_localsid():
+    """T7: zebra owns the mySID route; bgpd must not add its own /128 copy.
+
+    vpn_leak_zebra_vrf_sid_update() used to hand the resolved SID back to zebra
+    through zclient_send_localsid(), which hardcodes a /128 prefix and omits
+    ZEBRA_FLAG_LOCAL_SID_ROUTE. zebra had already installed that SID at the
+    format-derived length (/64 here: block 32 + node 16 + func 16), so the
+    result was a second, non-FIB-bypassed BGP route that failed to install,
+    plus a later delete for a dataplane key that had never been created.
+    """
     router = _get_router()
-    logger.info("T7: locator delete withdraws all static SIDs")
+    logger.info("T7: no bgpd /128 localsid route next to zebra's static SID")
+
+    def _check():
+        owned = router.vtysh_cmd("show ipv6 route {}/64".format(SID_VRF10))
+        if "seg6local" not in owned:
+            return "zebra's own localsid route is missing:\n{}".format(owned)
+
+        dup = router.vtysh_cmd("show ipv6 route {}/128".format(SID_VRF10))
+        if dup.strip() and "Network not in table" not in dup:
+            return "bgpd still installs a /128 localsid route:\n{}".format(dup)
+
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=20, wait=1)
+    assert result is None, result
+
+
+def test_t8_vrf_ifp_flap_does_not_resurrect_bgp_localsid():
+    """T8: a VRF interface flap must not make bgpd re-announce the /128 localsid.
+
+    bgp_ifp_down() withdrew the SID, which cleared tovpn_zebra_vrf_sid_last_sent
+    but left tovpn_sid set. The postchange triggered by the interface coming
+    back up therefore saw sid_diff() as true and re-announced the /128, so every
+    flap cost one ADD/DEL round-trip. The same path also called
+    bgp_zebra_release_srv6_sid() for a SID owned by zebra's opcode config, which
+    zebra rejects with EC_ZEBRA_SM_DAEMON_MISMATCH because bgpd never issued the
+    GET_SRV6_SID that would have put it in the SID's client_list.
+    """
+    router = _get_router()
+    logger.info("T8: flapping Vrf10 must not resurrect the /128 localsid")
+
+    router.run("ip link set Vrf10 down")
+    topotest.sleep(2)
+    router.run("ip link set Vrf10 up")
+
+    def _check():
+        owned = router.vtysh_cmd("show ipv6 route {}/64".format(SID_VRF10))
+        if "seg6local" not in owned:
+            return "zebra's own localsid route did not come back:\n{}".format(owned)
+
+        dup = router.vtysh_cmd("show ipv6 route {}/128".format(SID_VRF10))
+        if dup.strip() and "Network not in table" not in dup:
+            return "the flap resurrected a bgpd /128 localsid route:\n{}".format(dup)
+
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=30, wait=1)
+    assert result is None, result
+
+    sids = _registered_sids(router)
+    assert SID_VRF10 in sids, "bgpd lost the static SID across the flap: {}".format(
+        sorted(sids)
+    )
+
+
+def test_t9_locator_delete_withdraws_all():
+    """T9: deleting the locator withdraws every static SID under it."""
+    router = _get_router()
+    logger.info("T9: locator delete withdraws all static SIDs")
 
     router.vtysh_cmd(
         "configure terminal\n"

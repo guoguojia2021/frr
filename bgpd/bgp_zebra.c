@@ -405,8 +405,13 @@ static int bgp_ifp_down(struct interface *ifp)
 	if (bgp_get_default() && if_is_vrf(ifp)) {
 		vpn_leak_zebra_vrf_label_withdraw(bgp, AFI_IP);
 		vpn_leak_zebra_vrf_label_withdraw(bgp, AFI_IP6);
-		vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP);
-		vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP6);
+		if (bgp->srv6_vrf_locator_name[0] != '\0') {
+			vpn_leak_zebra_vrf_sid_withdraw_static(bgp, AFI_IP);
+			vpn_leak_zebra_vrf_sid_withdraw_static(bgp, AFI_IP6);
+		} else {
+			vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP);
+			vpn_leak_zebra_vrf_sid_withdraw(bgp, AFI_IP6);
+		}
 		vpn_leak_postchange_one_vrf(bgp);
 		vpn_leak_update_importers_of_vrf(bgp);
 	}
