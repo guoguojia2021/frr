@@ -754,6 +754,14 @@ void srte_clean_zebra(void)
 	RB_FOREACH_SAFE (policy, srte_policy_head, &srte_policies, safe_pol)
 		srte_policy_del(policy);
 
+	/*
+	 * After the policies, which drop their candidates' references to the
+	 * segment lists, but before path_zebra_stop(): deleting a segment list
+	 * uninstalls its sbfd sessions and that sends through the zclient
+	 * path_zebra_stop() is about to free.
+	 */
+	srte_segment_list_terminate();
+
 	path_zebra_stop();
 }
 
@@ -1919,8 +1927,6 @@ void pathd_shutdown(void)
 {
 	path_ted_teardown();
 	srte_clean_zebra();
-
-	srte_segment_list_terminate();
 
 	vrf_terminate();
 
