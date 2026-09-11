@@ -270,7 +270,6 @@ DECLARE_HOOK(srv6_manager_get_locator,
 	     (locator, client, locator_name));
 
 int srv6_sidlist_install(struct zebra_srv6_sidlist *sid_list);
-void srv6_sidlist_uninstall(struct zebra_srv6_sidlist *sid_list);
 void srv6_sidlist_uninstall_by_name(const char *name);
 struct zebra_srv6_sidlist *srv6_sidlist_lookup(const char *name);
 

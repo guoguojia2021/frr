@@ -134,17 +134,18 @@ int srv6_sidlist_install(struct zebra_srv6_sidlist *sid_list)
 	struct zebra_srv6_sidlist *existing;
 
 	existing = srv6_sidlist_lookup(sid_list->sidlist_name_);
-	if (existing)
+	if (existing) {
+		/* listnode_delete() only unlinks: this tree's listnode_free()
+		 * does not invoke list->del, so the replaced sidlist has to be
+		 * freed here or every re-push from pathd leaks one.
+		 */
 		listnode_delete(srv6->sidlists, existing);
+		zebra_srv6_sidlist_free(existing);
+	}
 
 	listnode_add(srv6->sidlists, sid_list);
 	dplane_sidlist_add(sid_list);
 	return 0;
-}
-
-void srv6_sidlist_uninstall(struct zebra_srv6_sidlist *sid_list)
-{
-	srv6_sidlist_uninstall_by_name(sid_list->sidlist_name_);
 }
 
 void srv6_sidlist_uninstall_by_name(const char *name)
@@ -158,6 +159,8 @@ void srv6_sidlist_uninstall_by_name(const char *name)
 
 	dplane_sidlist_delete(existing);
 	listnode_delete(srv6->sidlists, existing);
+	/* The dplane ctx deep-copied the sidlist, so nothing still points here. */
+	zebra_srv6_sidlist_free(existing);
 }
 
 struct zebra_srv6_sidlist *srv6_sidlist_lookup(const char *name)
