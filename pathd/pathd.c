@@ -1091,8 +1091,8 @@ void srv6_choose_best_cpath_group(struct srte_policy *policy)
 			reset_candidate_group_state_changed(
 				policy->backup_candidate_group);
 		} else {
-			PATH_POLICY_DEBUG(
-				"SR-TE(%s, %u): defer send, locator %s not ready.",
+			zlog_warn(
+				"policy: SR-TE(%s, %u): defer send, locator %s not ready.",
 				endpoint, policy->color,
 				policy->binding_locator);
 			reset_candidate_group_state_changed(policy->best_candidate_group);
@@ -1110,8 +1110,8 @@ void srv6_choose_best_cpath_group(struct srte_policy *policy)
 			if (srv6_policy_ready_for_zebra(policy))
 				path_zebra_add_srv6_policy(policy);
 			else
-				PATH_POLICY_DEBUG(
-					"SR-TE(%s, %u): defer send, locator %s not ready.",
+				zlog_warn(
+					"policy: SR-TE(%s, %u): defer send, locator %s not ready.",
 					endpoint, policy->color,
 					policy->binding_locator);
 			reset_candidate_group_state_changed(

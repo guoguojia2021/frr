@@ -24,6 +24,7 @@ void path_zebra_release_label(mpls_label_t label);
 void path_zebra_init(struct event_loop *master);
 void path_zebra_stop(void);
 bool path_validate_sids_by_locator_name(const char *loc_name, struct ipaddr *sid);
+void path_zebra_request_locator(const char *name);
 void path_zebra_srv6_locators_walk(void (*func)(struct srv6_locator *, void *),
 				   void *arg);
 

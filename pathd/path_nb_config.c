@@ -573,6 +573,8 @@ int pathd_srte_policy_binding_locator_modify(struct nb_cb_modify_args *args)
 	strlcpy(policy->binding_locator, name, sizeof(policy->binding_locator));
 	policy->binding_sid_valid = path_validate_sids_by_locator_name(
 		policy->binding_locator, &policy->binding_v6_sid);
+	/* The locator may not be cached yet; its arrival re-runs this check. */
+	path_zebra_request_locator(name);
 
 	if (!old_valid && !policy->binding_sid_valid)
 		return NB_OK;

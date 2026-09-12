@@ -104,6 +104,20 @@ bool path_validate_sids_by_locator_name(const char *loc_name, struct ipaddr *sid
 	return memcmp(&sid_pfx, &loc_pfx, sizeof(struct prefix_ipv6)) == 0;
 }
 
+/*
+ * zebra only broadcasts a locator when it is created, so one that already
+ * existed when pathd connected has to be pulled explicitly. The reply lands in
+ * path_handle_locator_change(), which re-validates the binding SID and pushes
+ * the policies that were held back.
+ */
+void path_zebra_request_locator(const char *name)
+{
+	if (!name)
+		return;
+
+	srv6_manager_get_locator(zclient, name);
+}
+
 void path_zebra_srv6_locators_walk(void (*func)(struct srv6_locator *, void *),
 				   void *arg)
 {
@@ -185,8 +199,7 @@ static void path_zebra_connected(struct zclient *zclient)
 	/* Request locators for all policies that have a binding_locator */
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
 		if (policy->binding_locator[0])
-			srv6_manager_get_locator(zclient,
-						 policy->binding_locator);
+			path_zebra_request_locator(policy->binding_locator);
 	}
 
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
