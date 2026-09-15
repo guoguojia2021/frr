@@ -4003,7 +4003,7 @@ static wq_item_status meta_queue_process(struct work_queue *dummy, void *data)
 	/* Ensure there's room for more dataplane updates */
 	queue_limit = dplane_get_in_queue_limit();
 	queue_len = dplane_get_in_queue_len();
-	if (queue_len > queue_limit || t_dplane) {
+	if (queue_len > queue_limit) {
 		if (IS_ZEBRA_DEBUG_RIB_DETAILED)
 			zlog_debug(
 				"rib queue: dplane queue len %u, limit %u, retrying",
@@ -5971,7 +5971,6 @@ static void rib_process_dplane_results(struct event *thread)
 		}
 
 	} while (1);
-	t_dplane = NULL;
 	dplane_sub_in_queue_len(counter);
 
 #ifdef HAVE_SCRIPTING
