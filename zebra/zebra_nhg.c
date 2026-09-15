@@ -5617,6 +5617,8 @@ void zebra_interface_nhg_reinstall(struct interface *ifp)
 		 * this point again
 		 */
 		SET_FLAG(rb_node_dep->nhe->nhg.nexthop->flags, NEXTHOP_FLAG_ACTIVE);
+		UNSET_FLAG(rb_node_dep->nhe->nhg.nexthop->flags,
+			   NEXTHOP_FLAG_LINKDOWN);
 		nh = rb_node_dep->nhe->nhg.nexthop;
 
 		if (zebra_nhg_set_valid_if_active(rb_node_dep->nhe)) {
@@ -5657,9 +5659,12 @@ void zebra_interface_nhg_reinstall(struct interface *ifp)
 				       !nexthop_same(nhop_dependent, nh))
 					nhop_dependent = nhop_dependent->next;
 
-				if (nhop_dependent)
+				if (nhop_dependent) {
 					SET_FLAG(nhop_dependent->flags,
 						 NEXTHOP_FLAG_ACTIVE);
+					UNSET_FLAG(nhop_dependent->flags,
+						   NEXTHOP_FLAG_LINKDOWN);
+				}
 
 				if (IS_ZEBRA_DEBUG_NHG)
 					zlog_debug("%s dependent nhe %pNG Setting Reinstall flag",
