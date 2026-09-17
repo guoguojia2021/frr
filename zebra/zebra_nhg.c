@@ -789,6 +789,12 @@ void zebra_nhe_init(struct nhg_hash_entry *nhe, afi_t afi,
 	if (nh && nh->nh_srv6 && CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_SRV6_RVIP))
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_KERNEL_BYPASS);
 
+	/* A locator route's local SID reaches the dataplane through FPM only, so
+	 * its nexthop needs no FIB entry.
+	 */
+	if (nh && CHECK_FLAG(nh->alibgp_flags, NEXTHOP_FLAG_SRV6_LOCAL_SID))
+		SET_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS);
+
 	/*
 	 * VRF redirect to Default VRF: Default VRF has no VRF master device,
 	 * so ifindex=0. Skip kernel nexthop installation since hardware
@@ -1686,6 +1692,19 @@ static bool zebra_nhg_find(struct nhg_hash_entry **nhe, uint32_t id,
 	if (CHECK_FLAG(lookup.nhg.nexthop->flags, NEXTHOP_FLAG_SRV6_BSID))
 		SET_FLAG(lookup.flags, NEXTHOP_GROUP_BSID);
 
+	/*
+	 * A locator route's local SID reaches the dataplane through FPM only,
+	 * so no kernel nexthop object is wanted for it. The singletons a
+	 * local-SID group depends on are created through here, which never sees
+	 * the route's ZEBRA_FLAG_LOCAL_SID_ROUTE, so derive the same bypass from
+	 * the nexthop. It has to be set on the lookup template: FIB_BYPASS is
+	 * part of the nhe hash identity, so setting it after hash_get() would
+	 * leave the nhe in the wrong bucket.
+	 */
+	if (CHECK_FLAG(lookup.nhg.nexthop->alibgp_flags,
+		       NEXTHOP_FLAG_SRV6_LOCAL_SID))
+		SET_FLAG(lookup.flags, NEXTHOP_GROUP_FIB_BYPASS);
+
 	/* Dispatch to SRv6 path if nexthop has SRv6 tunnel flag */
 	if (CHECK_FLAG(lookup.nhg.nexthop->flags, NEXTHOP_FLAG_SRV6_TUNNEL))
 		created = zebra_nhe_srv6_find(nhe, &lookup, nhg_depends, afi,
@@ -1845,7 +1864,15 @@ static void zebra_nhg_set_valid(struct nhg_hash_entry *nhe, bool valid)
 		SET_FLAG(nhe->flags, NEXTHOP_GROUP_VALID);
 	else {
 		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_VALID);
-		SET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
+		/*
+		 * NOTIFY_FPM's only consumer is zebra_nhg_uninstall_kernel(),
+		 * and a FIB-bypass nhe returns before reaching it: there is no
+		 * kernel object to spare a delete for, and the localsid delete
+		 * travels to FPM with the route. Setting it here would only
+		 * linger on the nhe.
+		 */
+		if (!CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FIB_BYPASS))
+			SET_FLAG(nhe->flags, NEXTHOP_GROUP_NOTIFY_FPM);
 		/* If we're in shutdown, this interface event needs to clean
 		 * up installed NHGs, so don't clear that flag directly.
 		 */
@@ -4091,12 +4118,21 @@ static bool zebra_nhg_set_valid_if_active(struct nhg_hash_entry *nhe)
 
 	/* should be fully resolved singleton at this point */
 	if (CHECK_FLAG(nhe->nhg.nexthop->flags, NEXTHOP_FLAG_ACTIVE)) {
-		struct interface *ifp = if_lookup_by_index(nhe->nhg.nexthop->ifindex, nhe->vrf_id);
-
-		if (!ifp || !if_is_operative(ifp))
-			valid = false;
-		else
+		if (CHECK_FLAG(nhe->nhg.nexthop->alibgp_flags,
+			       NEXTHOP_FLAG_SRV6_LOCAL_SID)) {
+			/* A locator route's nexthop stays usable whether or not its
+			 * outgoing interface is up - see if_down_nhg_dependents().
+			 */
 			valid = true;
+		} else {
+			struct interface *ifp = if_lookup_by_index(nhe->nhg.nexthop->ifindex,
+								   nhe->vrf_id);
+
+			if (!ifp || !if_is_operative(ifp))
+				valid = false;
+			else
+				valid = true;
+		}
 	}
 
 done:

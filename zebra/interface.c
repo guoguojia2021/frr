@@ -175,21 +175,40 @@ static int if_zebra_new_hook(struct interface *ifp)
 	return 0;
 }
 
+/*
+ * A locator route's nexthop is a local program point, not a forwarding path:
+ * ORC owns its MY_SID entry across interface events and alibgp is only the
+ * delivery channel. Such an nhe must survive those events unchanged.
+ */
+static bool if_nhg_dep_is_local_sid(const struct nhg_connected *dep)
+{
+	return CHECK_FLAG(dep->nhe->nhg.nexthop->alibgp_flags,
+			  NEXTHOP_FLAG_SRV6_LOCAL_SID);
+}
+
 static void if_down_nhg_dependents(const struct interface *ifp)
 {
 	struct nhg_connected *rb_node_dep = NULL;
 	struct zebra_if *zif = (struct zebra_if *)ifp->info;
 
-	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep)
+	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep) {
+		if (if_nhg_dep_is_local_sid(rb_node_dep))
+			continue;
+
 		zebra_nhg_check_valid(rb_node_dep->nhe);
+	}
 
 	/*
 	 * Now that all members on this interface are marked inactive,
 	 * re-program the groups they belong to so the dataplane NHGs no
 	 * longer carry the inactive members.
 	 */
-	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep)
+	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep) {
+		if (if_nhg_dep_is_local_sid(rb_node_dep))
+			continue;
+
 		zebra_nhg_update_dependents(rb_node_dep->nhe);
+	}
 }
 
 static void if_nhg_dependents_release(const struct interface *ifp)
@@ -199,7 +218,9 @@ static void if_nhg_dependents_release(const struct interface *ifp)
 
 	frr_each(nhg_connected_tree, &zif->nhg_dependents, rb_node_dep) {
 		rb_node_dep->nhe->ifp = NULL; /* Null it out */
-		zebra_nhg_check_valid(rb_node_dep->nhe);
+		/* if_nhg_dep_is_local_sid(): ORC owns these across if events. */
+		if (!if_nhg_dep_is_local_sid(rb_node_dep))
+			zebra_nhg_check_valid(rb_node_dep->nhe);
 		if (CHECK_FLAG(rb_node_dep->nhe->flags,
 			       NEXTHOP_GROUP_KEEP_AROUND) &&
 		    rb_node_dep->nhe->refcnt == 1)

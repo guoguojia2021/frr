@@ -1545,6 +1545,21 @@ static void show_nexthop_group_out(struct vty *vty, struct nhg_hash_entry *nhe,
 			}
 			vty_out(vty, "type:%d, flags:%d ", nexthop->type, nexthop->flags);
 			show_route_nexthop_helper(vty, NULL, NULL, nexthop);
+
+			/*
+			 * nexthop_vty_helper() only renders the action's own
+			 * argument, so the SID structure the FPM localsid
+			 * encoder reads off this nexthop stays invisible.
+			 */
+			if (nexthop->nh_srv6 &&
+			    nexthop->nh_srv6->seg6local_action !=
+				    ZEBRA_SEG6_LOCAL_ACTION_UNSPEC)
+				vty_out(vty,
+					", sidStructure block %u node %u func %u arg %u",
+					nexthop->nh_srv6->seg6local_ctx.block_len,
+					nexthop->nh_srv6->seg6local_ctx.node_len,
+					nexthop->nh_srv6->seg6local_ctx.function_len,
+					nexthop->nh_srv6->seg6local_ctx.argument_len);
 		}
 
 		if (nhe->backup_info == NULL || nhe->backup_info->nhe == NULL) {

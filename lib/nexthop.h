@@ -137,6 +137,7 @@ struct nexthop {
 	#define NEXTHOP_FLAG_EVPN_RVTEP (1 << 0) /* EVPN remote vtep nexthop */
 	#define NEXTHOP_FLAG_SRV6_RVIP  (1 << 1) /* SRv6 remote overlay nexthop */
 	#define NEXTHOP_FLAG_VRF_REDIRECT_DEFAULT (1 << 2) /* VRF redirect to Default VRF */
+	#define NEXTHOP_FLAG_SRV6_LOCAL_SID (1 << 3) /* locator (local-SID) route */
 	/* Nexthops obtained by recursive resolution.
 	 *
 	 * If the nexthop struct needs to be resolved recursively,

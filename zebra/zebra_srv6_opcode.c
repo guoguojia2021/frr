@@ -342,6 +342,7 @@ opcode_sid_endx_nexthop_new(const struct zebra_srv6_opcode_sid *osid,
 	nexthop = nexthop_new();
 	nexthop->vrf_id = VRF_DEFAULT;
 	nexthop->ifindex = ifp->ifindex;
+	SET_FLAG(nexthop->alibgp_flags, NEXTHOP_FLAG_SRV6_LOCAL_SID);
 	if (IS_IPADDR_V4(&osid->endx_nexthop)) {
 		nexthop->type = NEXTHOP_TYPE_IPV4_IFINDEX;
 		nexthop->gate.ipv4 = osid->endx_nexthop.ipaddr_v4;
