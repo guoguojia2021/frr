@@ -52,7 +52,7 @@ def setup_module(module):
         router.load_frr_config(
             os.path.join(CWD, "{}/frr.conf".format(rname)),
             [
-                (TopoRouter.RD_ZEBRA, None),
+                (TopoRouter.RD_ZEBRA, "-L 200000"),
                 (TopoRouter.RD_BGP, None),
             ],
         )
@@ -87,7 +87,7 @@ def _r1_has_received_prefixes():
     return None
 
 
-def _build_static_routes_config(path, total_routes=100000):
+def _build_kernel_routes_batch(path, total_routes=100000):
     # Build a deep, overlapping prefix tree with routes at multiple levels.
     prefixes = []
 
@@ -172,7 +172,7 @@ def _build_static_routes_config(path, total_routes=100000):
 
     with open(path, "w", encoding="utf-8") as cfg:
         for prefix in ordered:
-            cfg.write(f"ip route {prefix} blackhole\n")
+            cfg.write(f"route add blackhole {prefix}\n")
 
 
 def _bgp_neighbor_cleared(router, neighbor):
@@ -210,9 +210,15 @@ def test_ebgp_loopback_convergence():
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=0.5)
     assert result is None, f"r2 neighbor not Established: {result}"
 
-    routes_cfg = os.path.join("/tmp", "r2_blackhole_routes.conf")
-    _build_static_routes_config(routes_cfg)
-    r2.cmd(f"vtysh -f {routes_cfg}")
+    routes_cfg = os.path.join("/tmp", "r2_blackhole_routes.batch")
+    _build_kernel_routes_batch(routes_cfg)
+    r2.cmd_raises(
+        f"rm -f /tmp/r2-blackhole-routes.*; "
+        f"split -l 1000 {routes_cfg} /tmp/r2-blackhole-routes.; "
+        "for chunk in /tmp/r2-blackhole-routes.*; do "
+        'ip -batch "$chunk"; sleep 0.1; '
+        "done"
+    )
 
     test_func = functools.partial(_r1_has_received_prefixes)
     _, result = topotest.run_and_expect(test_func, None, count=240, wait=1)
