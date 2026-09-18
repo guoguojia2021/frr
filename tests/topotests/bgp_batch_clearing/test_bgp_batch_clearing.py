@@ -171,10 +171,8 @@ def _build_static_routes_config(path, total_routes=100000):
         ordered.append(f"{addr}/32")
 
     with open(path, "w", encoding="utf-8") as cfg:
-        cfg.write("configure terminal\n")
         for prefix in ordered:
             cfg.write(f"ip route {prefix} blackhole\n")
-        cfg.write("end\n")
 
 
 def _bgp_neighbor_cleared(router, neighbor):
