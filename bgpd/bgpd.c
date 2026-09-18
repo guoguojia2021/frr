@@ -2812,6 +2812,13 @@ void peer_quick_delete(struct peer *peer)
 	bgp_writes_off(peer->connection);
 	event_cancel_event_ready(bm->master, peer->connection);
 
+	/* Ensure the connection is removed from the connection error list. */
+	frr_with_mutex (&bgp->peer_errs_mtx) {
+		if (bgp_peer_conn_errlist_anywhere(peer->connection))
+			bgp_peer_conn_errlist_del(&bgp->peer_conn_errlist,
+						 peer->connection);
+	}
+
 	SET_FLAG(peer->flags, PEER_FLAG_DELETE);
 
 	bgp_stop(peer->connection);
