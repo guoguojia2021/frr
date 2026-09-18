@@ -4084,6 +4084,7 @@ void bgp_process_packet(struct event *thread)
 	/* Yes first of all get peer pointer. */
 	struct peer *peer;	// peer
 	struct peer_connection *connection;
+	struct peer_connection *last_connection = NULL;
 	uint32_t rpkt_quanta_old; // how many packets to read
 	int fsm_update_result;    // return code of bgp_event_update()
 	int mprc;		  // message processing return code
@@ -4102,6 +4103,7 @@ void bgp_process_packet(struct event *thread)
 	peer = connection->peer;
 	rpkt_quanta_old = atomic_load_explicit(&peer->bgp->rpkt_quanta,
 					       memory_order_relaxed);
+	last_connection = connection;
 
 	fsm_update_result = 0;
 
@@ -4111,10 +4113,22 @@ void bgp_process_packet(struct event *thread)
 			frr_with_mutex (&bm->peer_connection_mtx)
 				connection = peer_connection_fifo_pop(&bm->connection_fifo);
 
-			if (connection)
-				peer = connection->peer;
-
 			continue;
+		}
+
+		/* A different connection may belong to a different peer, and
+		 * therefore to a different BGP instance with its own
+		 * read-quanta; the per-connection packet counter likewise only
+		 * applies to the current connection. Refresh both here instead
+		 * of at every place that pops the next connection off the FIFO.
+		 */
+		if (connection != last_connection) {
+			last_connection = connection;
+			peer = connection->peer;
+			rpkt_quanta_old = atomic_load_explicit(&peer->bgp->rpkt_quanta,
+							memory_order_relaxed);
+			curr_connection_processed = 0;
+			fsm_update_result = 0;
 		}
 
 		uint8_t type = 0;
@@ -4135,10 +4149,6 @@ void bgp_process_packet(struct event *thread)
 		if (peer->curr == NULL) {
 			frr_with_mutex (&bm->peer_connection_mtx)
 				connection = peer_connection_fifo_pop(&bm->connection_fifo);
-
-
-			if (connection)
-				peer = connection->peer;
 
 			continue;
 		}
@@ -4252,11 +4262,11 @@ void bgp_process_packet(struct event *thread)
 		 */
 		if (fsm_update_result == FSM_PEER_TRANSFERRED ||
 		    fsm_update_result == FSM_PEER_STOPPED) {
+			/* Transfer can replace the peer without changing the connection. */
+			last_connection = NULL;
+
 			frr_with_mutex (&bm->peer_connection_mtx)
 				connection = peer_connection_fifo_pop(&bm->connection_fifo);
-
-			if (connection)
-				peer = connection->peer;
 
 			continue;
 		}
@@ -4273,8 +4283,6 @@ void bgp_process_packet(struct event *thread)
 				else
 					connection = NULL;
 			}
-			if (connection)
-				peer = connection->peer;
 
 			continue;
 		}
@@ -4289,9 +4297,6 @@ void bgp_process_packet(struct event *thread)
 		if (!more_work) {
 			frr_with_mutex (&bm->peer_connection_mtx)
 				connection = peer_connection_fifo_pop(&bm->connection_fifo);
-
-			if (connection)
-				peer = connection->peer;
 		}
 	}
 
