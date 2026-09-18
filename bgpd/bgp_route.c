@@ -4846,6 +4846,7 @@ static void early_meta_queue_free(struct meta_queue *mq, struct bgp_dest_queue *
 		STAILQ_NEXT(dest, pq) = NULL; /* complete unlink */
 
 		table = bgp_dest_table(dest);
+		bgp_dest_unlock_node(dest);
 		bgp_table_unlock(table);
 		mq->size--;
 	}
@@ -4863,8 +4864,14 @@ static void other_meta_queue_free(struct meta_queue *mq, struct bgp_dest_queue *
 		STAILQ_REMOVE_HEAD(l, pq);
 		STAILQ_NEXT(dest, pq) = NULL; /* complete unlink */
 
-		table = bgp_dest_table(dest);
-		bgp_table_unlock(table);
+		if (bgp_dest_to_rnode(dest) == NULL) {
+			XFREE(MTYPE_BGP_EOIU_MARKER_INFO, dest->info);
+			XFREE(MTYPE_BGP_NODE, dest);
+		} else {
+			table = bgp_dest_table(dest);
+			bgp_dest_unlock_node(dest);
+			bgp_table_unlock(table);
+		}
 		mq->size--;
 	}
 }
