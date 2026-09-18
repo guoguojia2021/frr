@@ -7365,8 +7365,6 @@ static struct bgp_dest *clearing_dest_helper(struct bgp_table *table,
 	outer_level_p = (CHECK_FLAG(cinfo->flags, BGP_CLEARING_INFO_FLAG_INNER) && !inner_p);
 
 	/* Iterate at start of table, or resume using "inner" or "outer" (RD) prefix */
-	dest = bgp_table_top(table);
-
 	if (CHECK_FLAG(cinfo->flags, BGP_CLEARING_INFO_FLAG_RESUME)) {
 		/* We're resuming an in-progress iteration. There are a couple of cases:
 		 * 1. we're resuming in an non-VPN afi/safi; we'll look to locate the
@@ -7413,6 +7411,8 @@ static struct bgp_dest *clearing_dest_helper(struct bgp_table *table,
 				dest = bgp_table_get_next(table, pfx);
 			}
 		}
+	} else {
+		dest = bgp_table_top(table);
 	}
 
 	if (bgp_debug_neighbor_events(NULL)) {
