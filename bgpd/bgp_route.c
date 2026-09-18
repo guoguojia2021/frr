@@ -7464,7 +7464,7 @@ static int walk_batch_table_helper(struct bgp_clearing_info *cinfo,
 	struct bgp_dest *dest;
 	bool force = (cinfo->bgp->process_queue == NULL);
 	uint32_t examined = 0, processed = 0;
-	struct prefix pfx;
+	struct prefix pfx = {};
 
 	/* Locate starting dest, possibly using "resume" info */
 	dest = clearing_dest_helper(table, cinfo, inner_p);
@@ -7491,8 +7491,13 @@ static int walk_batch_table_helper(struct bgp_clearing_info *cinfo,
 		cinfo->curr_counter++;
 		cinfo->total_counter++;
 
-		/* Save dest's prefix */
-		prefix_copy(&pfx, &dest->rn->p);
+		/* Save a possible resume point. Flowspec prefixes do not support
+		 * radix-tree ordering, and prefix_copy() would allocate heap data
+		 * that this stack snapshot cannot release. Walk flowspec tables
+		 * in one pass instead.
+		 */
+		if (table->safi != SAFI_FLOWSPEC)
+			prefix_copy(&pfx, &dest->rn->p);
 
 		ain = dest->adj_in;
 		while (ain) {
@@ -7521,7 +7526,8 @@ static int walk_batch_table_helper(struct bgp_clearing_info *cinfo,
 			}
 		}
 
-		if (cinfo->curr_counter >= bm->peer_clearing_batch_max_dests) {
+		if (cinfo->curr_counter >= bm->peer_clearing_batch_max_dests &&
+		    table->safi != SAFI_FLOWSPEC) {
 			/* Capture info about last dest seen and break */
 			if (bgp_debug_neighbor_events(NULL))
 				zlog_debug("%s: %s/%s: pfx %pFX reached limit %u", __func__,
