@@ -2966,6 +2966,23 @@ void zebra_nhg_increment_ref(struct nhg_hash_entry *nhe)
 		EVENT_OFF(nhe->timer);
 		nhe->refcnt--;
 		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_KEEP_AROUND);
+		/*
+		 * FIX nhg-member-leak: this NHE is being resurrected from the
+		 * KEEP_AROUND state. When decrement_ref() dropped refcnt to 0
+		 * it entered KEEP_AROUND and returned EARLY, so it did NOT
+		 * propagate a decrement to our dependent member NHGs
+		 * (nhg_connected_tree_decrement_ref was skipped). The members
+		 * therefore still hold the reference from this group. We must
+		 * NOT increment them again here, otherwise every
+		 * keep_around->resurrect cycle leaks +1 refcnt on each member.
+		 * Those leaked single-hop members never reach refcnt 0, are
+		 * never uninstalled, zebra never emits RTM_DELNEXTHOP, and the
+		 * APPL_DB NEXTHOP_GROUP entry orphans (-> orchagent nexthop
+		 * ref_count stuck -> stale neighbor -> Mellanox AR RIF keeps
+		 * the old MAC -> new neighbor rejected). Return early to keep
+		 * member refcnt symmetric with decrement_ref().
+		 */
+		return;
 	}
 
 	if (!zebra_nhg_depends_is_empty(nhe))
