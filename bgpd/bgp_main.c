@@ -392,7 +392,8 @@ static int bgp_vrf_config_write(struct vty *vty)
 			vty_out(vty, "!\n");
 			continue;
 		}
-		vty_out(vty, "vrf %s\n", vrf->name);
+		vty_out(vty, "vrf %s\n",
+			vrf->aliasName[0] ? vrf->aliasName : vrf->name);
 
 		hook_call(bgp_hook_config_write_vrf, vty, vrf);
 
