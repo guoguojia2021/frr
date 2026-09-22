@@ -178,6 +178,40 @@ static const char *prov_name = "dplane_fpm_sonic";
 
 static atomic_bool fpm_cleaning_up;
 
+/*
+ * alibgp: gate for the per-object FPM handoff log (hidden command
+ * "fpm log-object TYPE"). Bitmask selecting which object types to log; 0
+ * disables. Read on the FPM provider thread in fpm_nl_enqueue(), written from
+ * the CLI on the main thread, hence atomic.
+ */
+#define FPM_LOG_ROUTE (1 << 0)
+#define FPM_LOG_NHG (1 << 1)
+#define FPM_LOG_SIDLIST (1 << 2)
+#define FPM_LOG_LSP (1 << 3)
+#define FPM_LOG_MAC (1 << 4)
+#define FPM_LOG_PIC (1 << 5)
+#define FPM_LOG_OTHER (1 << 6)
+#define FPM_LOG_ALL                                                            \
+	(FPM_LOG_ROUTE | FPM_LOG_NHG | FPM_LOG_SIDLIST | FPM_LOG_LSP |         \
+	 FPM_LOG_MAC | FPM_LOG_PIC | FPM_LOG_OTHER)
+static atomic_uint fpm_log_obj_mask;
+
+/*
+ * alibgp: sampling interval for the per-object FPM handoff log, set by the
+ * optional trailing argument of "fpm log-object TYPE [N]". N == 1 (default)
+ * logs every matching object; N > 1 logs only the 1st, (N+1)th, (2N+1)th, ...
+ * matching object, to cut log volume at large scale. Written from the CLI on
+ * the main thread, read on the FPM provider thread, hence atomic.
+ */
+static atomic_uint fpm_log_obj_interval = 1;
+
+/*
+ * alibgp: number of matching objects seen since the last (re)configuration;
+ * drives the sampling above. Advanced on the FPM provider thread and reset from
+ * the CLI on the main thread, hence atomic.
+ */
+static atomic_uint fpm_log_obj_count;
+
 struct fpm_nl_ctx {
 	/* data plane connection. */
 	int socket;
@@ -543,6 +577,63 @@ DEFUN(no_fpm_use_route_replace, no_fpm_use_route_replace_cmd,
 	return CMD_SUCCESS;
 }
 
+DEFUN_HIDDEN(fpm_log_object, fpm_log_object_cmd,
+	     "fpm log-object <all|route|nhg|sidlist|lsp|mac|pic> [(1-4294967295)]",
+	     FPM_STR
+	     "Log a line per FPM object handed to fpmsyncd (latency measurement)\n"
+	     "All object types\n"
+	     "Routes (including SRv6 local-SID/MySID)\n"
+	     "Nexthop groups\n"
+	     "SRv6 SID lists\n"
+	     "LSPs\n"
+	     "MACs\n"
+	     "PIC context\n"
+	     "Log every Nth matching object (1st, N+1th, 2N+1th, ...); omit to log every object\n")
+{
+	const char *type = argv[2]->text;
+	uint32_t mask;
+	uint32_t interval = 1;
+
+	if (!strcmp(type, "all"))
+		mask = FPM_LOG_ALL;
+	else if (!strcmp(type, "route"))
+		mask = FPM_LOG_ROUTE;
+	else if (!strcmp(type, "nhg"))
+		mask = FPM_LOG_NHG;
+	else if (!strcmp(type, "sidlist"))
+		mask = FPM_LOG_SIDLIST;
+	else if (!strcmp(type, "lsp"))
+		mask = FPM_LOG_LSP;
+	else if (!strcmp(type, "mac"))
+		mask = FPM_LOG_MAC;
+	else
+		mask = FPM_LOG_PIC;
+
+	if (argc > 3)
+		interval = strtoul(argv[3]->arg, NULL, 10);
+	if (interval == 0)
+		interval = 1;
+
+	/* Set interval/count before the mask so the FPM thread never observes a
+	 * newly-enabled mask with a stale interval. */
+	atomic_store_explicit(&fpm_log_obj_interval, interval,
+			      memory_order_relaxed);
+	atomic_store_explicit(&fpm_log_obj_count, 0, memory_order_relaxed);
+	atomic_store_explicit(&fpm_log_obj_mask, mask, memory_order_relaxed);
+	return CMD_SUCCESS;
+}
+
+DEFUN_HIDDEN(no_fpm_log_object, no_fpm_log_object_cmd,
+	     "no fpm log-object",
+	     NO_STR FPM_STR
+	     "Log a line per FPM object handed to fpmsyncd (latency measurement)\n")
+{
+	atomic_store_explicit(&fpm_log_obj_mask, 0, memory_order_relaxed);
+	atomic_store_explicit(&fpm_log_obj_interval, 1, memory_order_relaxed);
+	atomic_store_explicit(&fpm_log_obj_count, 0, memory_order_relaxed);
+	return CMD_SUCCESS;
+}
+
 DEFUN(fpm_show_status,
       fpm_show_status_cmd,
       "show fpm status [json]",
@@ -653,6 +744,33 @@ static int fpm_write_config(struct vty *vty)
 
 	if (!gfnc->use_route_replace) {
 		vty_out(vty, "no fpm use-route-replace\n");
+		written = 1;
+	}
+
+	uint32_t logmask =
+		atomic_load_explicit(&fpm_log_obj_mask, memory_order_relaxed);
+	if (logmask) {
+		const char *t = "all";
+		uint32_t interval = atomic_load_explicit(&fpm_log_obj_interval,
+							 memory_order_relaxed);
+
+		if (logmask == FPM_LOG_ROUTE)
+			t = "route";
+		else if (logmask == FPM_LOG_NHG)
+			t = "nhg";
+		else if (logmask == FPM_LOG_SIDLIST)
+			t = "sidlist";
+		else if (logmask == FPM_LOG_LSP)
+			t = "lsp";
+		else if (logmask == FPM_LOG_MAC)
+			t = "mac";
+		else if (logmask == FPM_LOG_PIC)
+			t = "pic";
+
+		if (interval > 1)
+			vty_out(vty, "fpm log-object %s %u\n", t, interval);
+		else
+			vty_out(vty, "fpm log-object %s\n", t);
 		written = 1;
 	}
 
@@ -2546,6 +2664,137 @@ static bool fpm_ctx_is_srv6_localsid(const struct zebra_dplane_ctx *ctx)
 	       fpm_srv6_localsid_action_supported(nh->nh_srv6->seg6local_action);
 }
 
+/*
+ * alibgp: map a dplane op to the FPM_LOG_* bit that gates logging it. Used to
+ * decide whether an object is "selected" before applying the sampling interval,
+ * so the sample counter only advances over objects we would actually log.
+ */
+static uint32_t fpm_log_bit_for_op(enum dplane_op_e op)
+{
+	if (op == DPLANE_OP_ROUTE_INSTALL || op == DPLANE_OP_ROUTE_UPDATE ||
+	    op == DPLANE_OP_ROUTE_DELETE)
+		return FPM_LOG_ROUTE;
+	if (op == DPLANE_OP_NH_INSTALL || op == DPLANE_OP_NH_UPDATE ||
+	    op == DPLANE_OP_NH_DELETE)
+		return FPM_LOG_NHG;
+	if (op == DPLANE_OP_SID_LIST_INSTALL || op == DPLANE_OP_SID_LIST_UPDATE ||
+	    op == DPLANE_OP_SID_LIST_DELETE)
+		return FPM_LOG_SIDLIST;
+	if (op == DPLANE_OP_LSP_INSTALL || op == DPLANE_OP_LSP_UPDATE ||
+	    op == DPLANE_OP_LSP_DELETE)
+		return FPM_LOG_LSP;
+	if (op == DPLANE_OP_MAC_INSTALL || op == DPLANE_OP_MAC_DELETE)
+		return FPM_LOG_MAC;
+	if (op == DPLANE_OP_PIC_CONTEXT_INSTALL ||
+	    op == DPLANE_OP_PIC_CONTEXT_UPDATE ||
+	    op == DPLANE_OP_PIC_CONTEXT_DELETE)
+		return FPM_LOG_PIC;
+	return FPM_LOG_OTHER;
+}
+
+/*
+ * alibgp: per-object marker log for FPM programming latency.
+ *
+ * Emitted right after an object is encoded into the FPM output buffer, marking
+ * "zebra handed this object to fpmsyncd". Timing is taken from zebra.log's own
+ * line prefix (raise "log timestamp precision" and align the zebra/swss
+ * container TZ when correlating with swss.rec); no per-object clock read is
+ * done here, keeping the hot path cheap at 100k-1M scale.
+ *
+ * fpm_nl_enqueue() is the single funnel for every FPM object, so branch on the
+ * dplane op and print a type-appropriate key: dplane_ctx_get_dest() is only a
+ * valid prefix for route ops (including SRv6 local-SID/MySID routes, which are
+ * route ops flagged is_localsid); NHG/sidlist/LSP/MAC/PIC use their own ids.
+ *
+ * Gated by the hidden "fpm log-object TYPE [N]" command (bitmask, off by
+ * default): only the selected object types are logged. At large scale this is
+ * one zlog_info per matching object, so enable only during a measurement
+ * window; the optional N samples the log to every Nth matching object.
+ */
+static void fpm_ts_log(const struct zebra_dplane_ctx *ctx, bool is_localsid)
+{
+	enum dplane_op_e op;
+	uint32_t mask;
+	uint32_t interval;
+	uint32_t n;
+
+	mask = atomic_load_explicit(&fpm_log_obj_mask, memory_order_relaxed);
+	if (!mask)
+		return;
+
+	op = dplane_ctx_get_op(ctx);
+
+	/* Only objects whose type is selected count toward sampling. */
+	if (!(mask & fpm_log_bit_for_op(op)))
+		return;
+
+	/*
+	 * Sampling gate: interval N > 1 logs the 1st, (N+1)th, (2N+1)th, ...
+	 * selected object; N <= 1 logs every selected object.
+	 */
+	interval =
+		atomic_load_explicit(&fpm_log_obj_interval, memory_order_relaxed);
+	n = atomic_fetch_add_explicit(&fpm_log_obj_count, 1,
+				      memory_order_relaxed) +
+	    1;
+	if (interval > 1 && ((n - 1) % interval) != 0)
+		return;
+
+	/*
+	 * if/else (not switch) on purpose: -Wswitch-enum -Werror demands every
+	 * enum value as an explicit case and a default: label does not satisfy
+	 * it, which would break on every future DPLANE_OP_* addition.
+	 */
+	if (op == DPLANE_OP_ROUTE_INSTALL || op == DPLANE_OP_ROUTE_UPDATE ||
+	    op == DPLANE_OP_ROUTE_DELETE) {
+		if (mask & FPM_LOG_ROUTE)
+			zlog_info("FPM_TS route %pFX op %s vrf %u localsid %d",
+				  dplane_ctx_get_dest(ctx), dplane_op2str(op),
+				  dplane_ctx_get_vrf(ctx), is_localsid);
+	} else if (op == DPLANE_OP_NH_INSTALL || op == DPLANE_OP_NH_UPDATE ||
+		   op == DPLANE_OP_NH_DELETE) {
+		if (mask & FPM_LOG_NHG)
+			zlog_info("FPM_TS nhg id %u op %s vrf %u",
+				  dplane_ctx_get_nhe_id(ctx), dplane_op2str(op),
+				  dplane_ctx_get_nhe_vrf_id(ctx));
+	} else if (op == DPLANE_OP_SID_LIST_INSTALL ||
+		   op == DPLANE_OP_SID_LIST_UPDATE ||
+		   op == DPLANE_OP_SID_LIST_DELETE) {
+		if (mask & FPM_LOG_SIDLIST) {
+			const struct zebra_srv6_sidlist *sl =
+				dplane_ctx_get_sidlist(ctx);
+
+			zlog_info("FPM_TS sidlist %s segs %u op %s",
+				  sl ? sl->sidlist_name_ : "-",
+				  sl ? sl->segment_count_ : 0,
+				  dplane_op2str(op));
+		}
+	} else if (op == DPLANE_OP_LSP_INSTALL || op == DPLANE_OP_LSP_UPDATE ||
+		   op == DPLANE_OP_LSP_DELETE) {
+		if (mask & FPM_LOG_LSP)
+			zlog_info("FPM_TS lsp in-label %u op %s",
+				  dplane_ctx_get_in_label(ctx),
+				  dplane_op2str(op));
+	} else if (op == DPLANE_OP_MAC_INSTALL || op == DPLANE_OP_MAC_DELETE) {
+		if (mask & FPM_LOG_MAC)
+			zlog_info("FPM_TS mac %pEA vni %u vlan %u op %s",
+				  dplane_ctx_mac_get_addr(ctx),
+				  dplane_ctx_mac_get_vni(ctx),
+				  dplane_ctx_mac_get_vlan(ctx),
+				  dplane_op2str(op));
+	} else if (op == DPLANE_OP_PIC_CONTEXT_INSTALL ||
+		   op == DPLANE_OP_PIC_CONTEXT_UPDATE ||
+		   op == DPLANE_OP_PIC_CONTEXT_DELETE) {
+		if (mask & FPM_LOG_PIC)
+			zlog_info("FPM_TS pic nhe-id %u op %s",
+				  dplane_ctx_get_nhe_pic_id(ctx),
+				  dplane_op2str(op));
+	} else if (mask & FPM_LOG_OTHER) {
+		/* PBR ipset/iptable and any other encoded object: op only. */
+		zlog_info("FPM_TS other op %s", dplane_op2str(op));
+	}
+}
+
 /**
  * Encode data plane operation context into netlink and enqueue it in the FPM
  * output buffer.
@@ -2920,6 +3169,9 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 
 	/* Write current data. */
 	stream_write(fnc->obuf, nl_buf, (size_t)nl_buf_len);
+
+	/* alibgp: mark the moment zebra hands this object to fpmsyncd. */
+	fpm_ts_log(ctx, is_localsid);
 
 	/* Account number of bytes waiting to be written. */
 	atomic_fetch_add_explicit(&fnc->counters.obuf_bytes,
@@ -3719,6 +3971,8 @@ static int fpm_nl_new(struct event_loop *tm)
 	install_element(CONFIG_NODE, &no_fpm_use_nhg_cmd);
 	install_element(CONFIG_NODE, &fpm_use_route_replace_cmd);
 	install_element(CONFIG_NODE, &no_fpm_use_route_replace_cmd);
+	install_element(CONFIG_NODE, &fpm_log_object_cmd);
+	install_element(CONFIG_NODE, &no_fpm_log_object_cmd);
 	install_element(ENABLE_NODE, &fpm_show_status_cmd);
 
 	return 0;
