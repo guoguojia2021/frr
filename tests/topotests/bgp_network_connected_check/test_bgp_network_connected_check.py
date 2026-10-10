@@ -10,10 +10,10 @@
 """
 test_bgp_network_connected_check.py
 
-Verify that a prefix configured under BGP "network" statement is only
-advertised to neighbors when it is reachable via a connected interface,
-and that it is withdrawn / re-advertised dynamically when the underlying
-interface goes down / comes up.
+Verify BGP network advertisements with import-check enabled and disabled.
+With import-check enabled, connected routes in this topology control
+advertisement, withdrawal, and re-advertisement; with it disabled, both
+configured networks are advertised regardless of connected coverage.
 
 Topology:
 
@@ -27,7 +27,7 @@ Topology:
 
     r1 configures:
       network 192.168.100.0/24  (covered by the r1-eth1 connected subnet)
-      network 10.99.99.0/24     (no covering connected - must NOT advertise)
+      network 10.99.99.0/24     (advertised only with import-check disabled)
 """
 
 import os
@@ -41,6 +41,7 @@ sys.path.append(os.path.join(CWD, "../"))
 
 # pylint: disable=C0413
 from lib import topotest
+from lib.common_config import step
 from lib.topogen import Topogen, get_topogen
 
 pytestmark = [pytest.mark.bgpd]
@@ -107,18 +108,10 @@ def _r2_missing_prefix(r2, prefix):
     return topotest.json_cmp(output, expected)
 
 
-def _r1_interface_is_down(r1):
-    """Check that r1-eth1 is administratively down per zebra."""
+def _r1_interface_status(r1, status):
     output = json.loads(r1.vtysh_cmd("show interface r1-eth1 json"))
-    info = output.get("r1-eth1", {})
-    return info.get("administrativeStatus", "unknown") == "down"
-
-
-def _r1_interface_is_up(r1):
-    """Check that r1-eth1 is administratively-up per zebra."""
-    output = json.loads(r1.vtysh_cmd("show interface r1-eth1 json"))
-    info = output.get("r1-eth1", {})
-    return info.get("administrativeStatus", "unknown") == "up"
+    expected = {"r1-eth1": {"administrativeStatus": status}}
+    return topotest.json_cmp(output, expected)
 
 
 def test_bgp_converge():
@@ -134,59 +127,9 @@ def test_bgp_converge():
     assert result is None, "eBGP session between r1 and r2 did not converge"
 
 
-def test_bgp_network_with_connected_is_advertised():
-    """
-    The prefix 192.168.100.0/24 is covered by the r1-eth1 connected
-    subnet, so r1 must advertise it and r2 must receive it.
-    """
-    tgen = get_topogen()
-    if tgen.routers_have_failure():
-        pytest.skip(tgen.errors)
-
-    r2 = tgen.gears["r2"]
-
-    test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
-    _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
-    assert result is None, (
-        "r2 did not receive 192.168.100.0/24 even though it is backed "
-        "by the r1-eth1 connected subnet"
-    )
-
-
-def test_bgp_network_without_connected_is_not_advertised():
-    """
-    The prefix 10.99.99.0/24 is configured under "network" on r1 but
-    has no covering connected interface, so with this commit r1 must
-    NOT advertise it - r2's BGP table must not contain the prefix.
-    """
-    tgen = get_topogen()
-    if tgen.routers_have_failure():
-        pytest.skip(tgen.errors)
-
-    r2 = tgen.gears["r2"]
-
-    test_func = functools.partial(_r2_missing_prefix, r2, "10.99.99.0/24")
-    _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
-    assert result is None, (
-        "r2 unexpectedly received 10.99.99.0/24 that has no covering "
-        "connected prefix on r1"
-    )
-
-
-def test_bgp_network_withdrawn_on_interface_down():
-    """
-    Shutting down r1-eth1 makes the connected prefix 192.168.100.0/24
-    unreachable, so r1 must withdraw the BGP route and r2 must no
-    longer have it.
-
-    We use ``ip link set down`` at the kernel level.  We cannot use
-    vtysh ``shutdown`` because mgmtd does not reliably forward
-    runtime interface state changes to zebra, and ``ip addr del``
-    causes zebra to re-install the address from its running config.
-    The kernel netlink notification triggers zebra's standard
-    if_down -> if_uninstall_connected path, which reliably notifies
-    bgpd.
-    """
+@pytest.mark.parametrize("import_check", [False, True], ids=["disabled", "enabled"])
+def test_bgp_network_advertisements(import_check):
+    "Verify connected and non-connected networks in each import-check mode."
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
@@ -194,55 +137,85 @@ def test_bgp_network_withdrawn_on_interface_down():
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
 
-    # Ensure BGP has fully converged and the prefix is stable in r2's
-    # table before we tear the interface down, to avoid racing with
-    # route installation that may still be in flight.
+    test_func = functools.partial(_bgp_session_established, r1)
+    _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+    assert result is None, "eBGP session between r1 and r2 did not converge"
+
+    step("Disable import-check and verify both network prefixes are received")
+    r1.vtysh_cmd("configure terminal\nrouter bgp 65001\nno bgp network import-check")
+    for prefix in ("192.168.100.0/24", "10.99.99.0/24"):
+        test_func = functools.partial(_r2_has_prefix, r2, prefix)
+        _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+        assert result is None, (
+            "r2 did not receive {} with import-check disabled".format(prefix)
+        )
+
+    if import_check:
+        step("Enable import-check and verify the non-connected network is withdrawn")
+        r1.vtysh_cmd("configure terminal\nrouter bgp 65001\nbgp network import-check")
+        test_func = functools.partial(_r2_missing_prefix, r2, "10.99.99.0/24")
+        _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+        assert result is None, "r2 still has 10.99.99.0/24 with import-check enabled"
+
+        test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
+        _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+        assert result is None, (
+            "r2 did not receive the connected network 192.168.100.0/24 "
+            "with import-check enabled"
+        )
+
+
+def test_bgp_network_withdrawn_and_readvertised_with_import_check():
+    "Verify interface down/up withdraws and restores the import-checked network."
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+    r2 = tgen.gears["r2"]
+
+    step("Enable import-check and verify the connected network is received")
+    r1.vtysh_cmd("configure terminal\nrouter bgp 65001\nbgp network import-check")
     test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
-    assert result is None, (
-        "r2 did not have 192.168.100.0/24 before shutdown - "
-        "cannot test withdrawal without the route being present"
-    )
+    assert result is None, "r2 did not have 192.168.100.0/24 before interface shutdown"
 
+    test_func = functools.partial(_r2_missing_prefix, r2, "10.99.99.0/24")
+    _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+    assert result is None, "r2 still has 10.99.99.0/24 with import-check enabled"
+
+    step("Bring r1-eth1 down and verify the connected network is withdrawn")
+    # Kernel link changes avoid mgmtd runtime interface configuration limitations.
     r1.run("ip link set r1-eth1 down")
 
-    # Wait for zebra to process the link-down event
-    test_func = functools.partial(_r1_interface_is_down, r1)
-    _, result = topotest.run_and_expect(test_func, True, count=30, wait=1)
-    assert result is True, "r1-eth1 did not go down after shutdown"
+    test_func = functools.partial(_r1_interface_status, r1, "down")
+    _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
+    assert result is None, "r1-eth1 did not go down after ip link set down"
 
     test_func = functools.partial(_r2_missing_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
     assert result is None, (
-        "r2 still has 192.168.100.0/24 after r1-eth1 was shut down "
-        "- the network statement should have been withdrawn"
+        "r2 still has 192.168.100.0/24 after r1-eth1 went down "
+        "with import-check enabled"
     )
 
-
-def test_bgp_network_readvertised_on_interface_up():
-    """
-    Bringing r1-eth1 back up with ``ip link set up`` restores the
-    connected prefix in zebra, which triggers bgp_connected_add and
-    causes r1 to re-advertise 192.168.100.0/24 to r2.
-    """
-    tgen = get_topogen()
-    if tgen.routers_have_failure():
-        pytest.skip(tgen.errors)
-
-    r1 = tgen.gears["r1"]
-    r2 = tgen.gears["r2"]
-
+    step("Bring r1-eth1 up and verify the connected network is re-advertised")
     r1.run("ip link set r1-eth1 up")
 
-    test_func = functools.partial(_r1_interface_is_up, r1)
-    _, result = topotest.run_and_expect(test_func, True, count=30, wait=1)
-    assert result is True, "r1-eth1 did not come up after no shutdown"
+    test_func = functools.partial(_r1_interface_status, r1, "up")
+    _, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
+    assert result is None, "r1-eth1 did not come up after ip link set up"
 
     test_func = functools.partial(_r2_has_prefix, r2, "192.168.100.0/24")
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
     assert result is None, (
-        "r2 did not receive 192.168.100.0/24 again after r1-eth1 "
-        "was brought back up"
+        "r2 did not receive 192.168.100.0/24 again after r1-eth1 came up"
+    )
+
+    test_func = functools.partial(_r2_missing_prefix, r2, "10.99.99.0/24")
+    _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
+    assert result is None, (
+        "r2 received 10.99.99.0/24 after interface up with import-check enabled"
     )
 
 

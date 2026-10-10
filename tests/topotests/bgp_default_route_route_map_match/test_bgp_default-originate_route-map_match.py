@@ -66,16 +66,11 @@ def test_bgp_default_originate_route_map():
 
     def _bgp_converge(router):
         output = json.loads(router.vtysh_cmd("show ip bgp neighbor 192.168.255.1 json"))
-        expected = {
-            "192.168.255.1": {
-                "bgpState": "Established",
-                "addressFamilyInfo": {"ipv4Unicast": {"acceptedPrefixCounter": 1}},
-            }
-        }
+        expected = {"192.168.255.1": {"bgpState": "Established"}}
         return topotest.json_cmp(output, expected)
 
-    def _bgp_default_route_is_valid(router):
-        output = json.loads(router.vtysh_cmd("show ip bgp 0.0.0.0/0 json"))
+    def _bgp_route_is_valid(router, prefix):
+        output = json.loads(router.vtysh_cmd("show ip bgp {} json".format(prefix)))
         expected = {"paths": [{"valid": True}]}
         return topotest.json_cmp(output, expected)
 
@@ -84,12 +79,21 @@ def test_bgp_default_originate_route_map():
 
     assert result is None, 'Failed to see bgp convergence in "{}"'.format(router)
 
-    test_func = functools.partial(_bgp_default_route_is_valid, router)
+    prefix = "192.168.13.0/24"
+    test_func = functools.partial(_bgp_route_is_valid, router, prefix)
     _, result = topotest.run_and_expect(test_func, None, count=30, wait=0.5)
 
-    assert (
-        result is None
-    ), 'Failed to see applied metric for default route in "{}"'.format(router)
+    assert result is None, 'Failed to see valid route "{}" in "{}"'.format(
+        prefix, router
+    )
+
+    prefix = "0.0.0.0/0"
+    test_func = functools.partial(_bgp_route_is_valid, router, prefix)
+    _, result = topotest.run_and_expect(test_func, None, count=30, wait=0.5)
+
+    assert result is None, 'Failed to see valid route "{}" in "{}"'.format(
+        prefix, router
+    )
 
 
 if __name__ == "__main__":

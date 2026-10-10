@@ -2441,8 +2441,6 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 	uint64_t cum_bw;
 	mpls_label_t label;
 	bool global_and_ll = false;
-	struct bgp_static *bgp_static;
-	struct bgp_dest *tmp_dest;
 	int add_path = 0;
 
 	if (DISABLE_BGP_ANNOUNCE)
@@ -2764,6 +2762,10 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 		*attr = *post_attr;
 	else
 		*attr = *piattr;
+
+	/* don't confuse inbound and outbound setting */
+	RESET_FLAG(attr->rmap_change_flags);
+#if 0
 	/*
 	 * For BGP "network" statement, check if the network is reachable as
 	 * a connected interface addr before advertising it to a neighbor
@@ -2815,10 +2817,7 @@ announce_chk_status subgroup_announce_check(struct bgp_dest *dest,
 				zlog_debug("network route nonconnected, do not check connectivity");
 		}
 	}
-
-	/* don't confuse inbound and outbound setting */
-	RESET_FLAG(attr->rmap_change_flags);
-
+#endif 
 	/* If local-preference is not set. */
 	if ((peer->sort == BGP_PEER_IBGP || peer->sort == BGP_PEER_CONFED) &&
 	    (!CHECK_FLAG(attr->flag, ATTR_FLAG_BIT(BGP_ATTR_LOCAL_PREF)))) {
