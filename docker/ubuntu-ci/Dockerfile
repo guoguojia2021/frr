@@ -10,11 +10,6 @@ ENV HTTPS_PROXY=${HTTPS_PROXY}
 ENV http_proxy=${HTTP_PROXY}
 ENV https_proxy=${HTTPS_PROXY}
 
-# Copy MIB files that cannot be downloaded from GitHub in CI environment
-COPY docker/ubuntu-ci/mibs/iana/IANA-IPPM-METRICS-REGISTRY-MIB /tmp/mibs/iana/
-COPY docker/ubuntu-ci/mibs/ietf/SNMPv2-PDU /tmp/mibs/ietf/
-COPY docker/ubuntu-ci/mibs/ietf/IPATM-IPMC-MIB /tmp/mibs/ietf/
-
 # Update and install build requirements.
 RUN apt update && apt upgrade -y && \
     # Basic build requirements from documentation
@@ -86,10 +81,9 @@ RUN apt update && apt upgrade -y && \
         yodl \
       && \
     download-mibs && \
-    cp /tmp/mibs/iana/IANA-IPPM-METRICS-REGISTRY-MIB /usr/share/snmp/mibs/iana/ && \
-    cp /tmp/mibs/ietf/SNMPv2-PDU /usr/share/snmp/mibs/ietf/ && \
-    cp /tmp/mibs/ietf/IPATM-IPMC-MIB /usr/share/snmp/mibs/ietf/ && \
-    rm -rf /tmp/mibs && \
+    wget https://alinos-hangzhou.oss-cn-hangzhou.aliyuncs.com/topotest_dep/mibs/iana/IANA-IPPM-METRICS-REGISTRY-MIB -O /usr/share/snmp/mibs/iana/IANA-IPPM-METRICS-REGISTRY-MIB && \
+    wget https://alinos-hangzhou.oss-cn-hangzhou.aliyuncs.com/topotest_dep/mibs/ietf/SNMPv2-PDU -O /usr/share/snmp/mibs/ietf/SNMPv2-PDU && \
+    wget https://alinos-hangzhou.oss-cn-hangzhou.aliyuncs.com/topotest_dep/mibs/ietf/IPATM-IPMC-MIB -O /usr/share/snmp/mibs/ietf/IPATM-IPMC-MIB && \
     rm -f /usr/lib/python3.*/EXTERNALLY-MANAGED && \
     python3 -m pip install wheel && \
     python3 -m pip install protobuf grpcio grpcio-tools && \
