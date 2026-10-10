@@ -734,7 +734,8 @@ void stream_put(struct stream *s, const void *src, size_t size)
 {
 
 	/* XXX: CHECK_SIZE has strange semantics. It should be deprecated */
-	CHECK_SIZE(s, size);
+	if (!s->allow_expansion)
+		CHECK_SIZE(s, size);
 
 	STREAM_VERIFY_SANE(s);
 
@@ -1277,8 +1278,8 @@ ssize_t stream_recvmsg(struct stream *s, int fd, struct msghdr *msgh, int flags,
 /* Write data to buffer. */
 size_t stream_write(struct stream *s, const void *ptr, size_t size)
 {
-
-	CHECK_SIZE(s, size);
+	if (!s->allow_expansion)
+		CHECK_SIZE(s, size);
 
 	STREAM_VERIFY_SANE(s);
 

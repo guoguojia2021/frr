@@ -1514,7 +1514,7 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 	 * start small and let the stream grow on demand, millions of
 	 * these can queue up to clients during NHT fan-out storms.
 	 */
-	s = stream_new_expandable(256);
+	s = stream_new_expandable(ZEBRA_MAX_PACKET_SIZ);
 
 	zclient_create_header(s, ZEBRA_NEXTHOP_UPDATE, vrf_id);
 
