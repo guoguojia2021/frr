@@ -20,6 +20,18 @@ jobs:
          ls -al $AONE_CI_SOURCE/libyang
          ls -al $AONE_CI_SOURCE/alibgp
       - uses: setup-env # 2
+      # Re-tagging :latest orphans the previous image, so each build leaks one
+      # ~3GB dangling image on the runner. Scoped by repository name to keep the
+      # current :latest and the buildkit layer cache intact.
+      - run: |
+          img=hub.docker.alibaba-inc.com/aone-base-global/topotest
+          ids=$(docker images "$img" -f dangling=true -q || true)
+          if [ -n "$ids" ]; then
+            echo "$ids" | xargs -r docker rmi
+          else
+            echo "no dangling $img to clean (or docker unavailable in this step)"
+          fi
+          exit 0
       - uses: build-image
         inputs:
           image-name: hub.docker.alibaba-inc.com/aone-base-global/topotest
@@ -35,6 +47,17 @@ jobs:
       - self-hosted
       - ECS-topotest
     steps:
+      # Runs on the host runner, before the image for the next step is pulled;
+      # pulling a new :latest leaves the previous one dangling here as well.
+      - run: |
+          img=hub.docker.alibaba-inc.com/aone-base-global/topotest
+          ids=$(docker images "$img" -f dangling=true -q || true)
+          if [ -n "$ids" ]; then
+            echo "$ids" | xargs -r docker rmi
+          else
+            echo "no dangling $img to clean (or docker unavailable in this step)"
+          fi
+          exit 0
       - run: |
           cd ~/frr/tests/topotests ; sudo pytest -v --html=/tmp/frrpytest.html -n 32 --dist loadfile -m "not ospfd and not ospf6d and not ripd and not ripngd and not pimd and not pim6d"
         image: hub.docker.alibaba-inc.com/aone-base-global/topotest:latest
