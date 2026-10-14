@@ -206,15 +206,12 @@ def test_srv6_static_sids_sid_modify():
     # If you want to stop some specific line and start interactive shell,
     # please use tgen.mininet_cli() to start it.
 
-    # The check below is skipped: the expected file contains the uA
-    # (End.X NEXT-CSID) SID fcbb:bbbb:1:fe40::/64, which needs SONiC patch
-    # 0024 (not backported to alibgp), and it still carries upstream
-    # internalFlags/vrfName values. The SID modify above is still executed
-    # (covers the crash fix). Re-enable after merging 0024 and adapting the
-    # expected file.
-    #
-    # logger.info("Test for srv6 sids configuration")
-    # check_srv6_static_sids(router, "expected_srv6_sids_sid_modify.json")
+    # The RIB check is skipped: the expected file contains the uA (End.X
+    # NEXT-CSID) SID fcbb:bbbb:1:fe40::/64, which needs SONiC patch 0024 (not
+    # backported to alibgp), and it still carries upstream internalFlags/vrfName
+    # values. The SID modify above is still executed (covers the crash fix).
+    # Re-enable the check after merging 0024 and adapting the expected file.
+    pytest.skip("expected file contains an uA SID (SONiC patch 0024 not backported)")
 
 
 def test_srv6_static_sids_wrong_sid_block():
@@ -225,6 +222,11 @@ def test_srv6_static_sids_wrong_sid_block():
     to make sure no Sid is allocated by zebra (TBD: Strict verify once show cmd
     commit is merged (#16836))
     """
+    # The test configures an uA (End.X NEXT-CSID) SID, which needs SONiC patch
+    # 0024 (not backported to alibgp). staticd rejects the config, so the
+    # scenario cannot be set up. Re-enable once 0024 is merged.
+    pytest.skip("uA behavior support (SONiC patch 0024) not backported")
+
     router = get_topogen().gears["r1"]
     router.vtysh_cmd(
         """
