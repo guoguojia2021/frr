@@ -83,7 +83,7 @@
             "path": "",
             "origin": "incomplete",
             "announceNexthopSelf": true,
-            "nhVrfName": "default",
+            "nhVrfName": "Default",
             "nexthops": [
               {
                 "ip": "0.0.0.0",
