@@ -3622,6 +3622,12 @@ int dplane_ctx_route_init(struct zebra_dplane_ctx *ctx, enum dplane_op_e op,
 		      re->nhe->nhg.nexthop, NULL);
 	ctx->u.rinfo.zd_nhg_id = re->nhe->id;
 
+	/* Routes must bypass FPM together with their isolated link-local NHG.
+	 * Capture this in the context for both live updates and RIB replay.
+	 */
+	if (CHECK_FLAG(re->nhe->flags, NEXTHOP_GROUP_LINK_LOCAL))
+		SET_FLAG(ctx->u.rinfo.zd_flags, ZEBRA_FLAG_FPM_BYPASS);
+
 	/* Carry PIC NHE ID for FPM */
 	if (re->nhe->pic_nhe)
 		ctx->u.rinfo.nhe.pic_nhe_id = re->nhe->pic_nhe->id;
@@ -4496,7 +4502,7 @@ dplane_route_update_internal(struct route_node *rn,
 	ret = dplane_ctx_route_init(ctx, op, rn, re);
 	if (ret == AOK) {
 		nexthop = re->nhe->nhg.nexthop;
-		flags = re->flags;
+		flags = dplane_ctx_get_flags(ctx);
 		if (CHECK_FLAG(re->flags, ZEBRA_FLAG_LOCAL_SID_ROUTE)) {
 			SET_FLAG(flags, ZEBRA_FLAG_FIB_BYPASS);
 		}

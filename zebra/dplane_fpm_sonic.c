@@ -2832,6 +2832,14 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 
 	flag = dplane_ctx_get_flags(ctx);
 
+	/* A bypassed NHG is never sent to FPM, so do not send routes that
+	 * reference it either. This also covers deletes and RIB replay.
+	 */
+	if ((op == DPLANE_OP_ROUTE_INSTALL || op == DPLANE_OP_ROUTE_UPDATE ||
+	     op == DPLANE_OP_ROUTE_DELETE) &&
+	    CHECK_FLAG(flag, ZEBRA_FLAG_FPM_BYPASS))
+		return 0;
+
 	/*
 	 * Local SID routes are flagged FIB_BYPASS so that they never reach the
 	 * kernel, but they still have to be programmed into hardware through
@@ -3272,6 +3280,10 @@ static int fpm_nhg_send_enqueue(struct nhg_hash_entry *nhe,
 	struct nhg_connected *rb_node_dep = NULL;
 	struct nhg_hash_entry *nhe_resolve = NULL;
 	int ret = HASHWALK_CONTINUE;
+
+	/* Skip bypassed groups without marking them as sent to FPM. */
+	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_LINK_LOCAL))
+		return HASHWALK_CONTINUE;
 
 	/* This entry was already sent, skip it. */
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_FPM) ||
