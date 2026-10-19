@@ -49,6 +49,16 @@ static int router_id_bad_address(struct connected *ifc)
 	if (!zebra_check_addr(ifc->address))
 		return 1;
 
+	/* Class D and E addresses are usable on interfaces and in the RIB, but
+	 * RFC 4271 forbids them as a BGP identifier, and strict peers tear the
+	 * session down with Bad BGP Identifier. Class E sits at the top of the
+	 * IPv4 space, so without this check it always wins the "highest
+	 * address" election below.
+	 */
+	if (ifc->address->family == AF_INET &&
+	    IPV4_CLASS_DE(ntohl(ifc->address->u.prefix4.s_addr)))
+		return 1;
+
 	return 0;
 }
 
