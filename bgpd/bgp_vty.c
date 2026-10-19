@@ -1576,6 +1576,7 @@ DEFUN_NOSH (router_bgp,
 	enum asnotation_mode asnotation = ASNOTATION_UNDEFINED;
 	int ret;
 	bool is_new_bgp = false;
+	bool export_vrf_routes = false;
 	as_t as;
 	struct bgp *bgp = NULL;
 	const char *name = NULL;
@@ -1674,8 +1675,19 @@ DEFUN_NOSH (router_bgp,
 		if (is_new_bgp && inst_type == BGP_INSTANCE_TYPE_DEFAULT)
 			vpn_leak_postchange_all();
 
+		/*
+		 * Re-entering an existing non-auto VRF instance must not
+		 * trigger VPN leak export again; only export for new or
+		 * auto-created VRF instances (or a hidden instance being
+		 * restored).
+		 */
+		if (inst_type == BGP_INSTANCE_TYPE_VRF)
+			export_vrf_routes = is_new_bgp ||
+					    CHECK_FLAG(bgp->vrf_flags, BGP_VRF_AUTO);
+
 		if (inst_type == BGP_INSTANCE_TYPE_VRF || IS_BGP_INSTANCE_HIDDEN(bgp)) {
-			bgp_vpn_leak_export(bgp);
+			if (export_vrf_routes || IS_BGP_INSTANCE_HIDDEN(bgp))
+				bgp_vpn_leak_export(bgp);
 			UNSET_FLAG(bgp->flags, BGP_FLAG_INSTANCE_HIDDEN);
 			UNSET_FLAG(bgp->flags, BGP_FLAG_DELETE_IN_PROGRESS);
 		}
