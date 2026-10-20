@@ -51,7 +51,7 @@ DECLARE_HOOK(bgp_hook_config_write_vrf, (struct vty *vty, struct vrf *vrf),
 /* Max number of peers to process without rescheduling */
 #define BGP_CONN_ERROR_DEQUEUE_MAX 10
 /* Limit the number of clearing dests we'll process per callback */
-#define BGP_CLEARING_BATCH_MAX_DESTS 100
+#define BGP_CLEARING_BATCH_MAX_DESTS 2000
 
 struct update_subgroup;
 struct bpacket;

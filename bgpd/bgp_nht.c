@@ -1588,6 +1588,35 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		    !(CHECK_FLAG(peer->sflags, PEER_STATUS_NSF_WAIT) && peer->nsf[afi][safi]))
 			continue;
 
+		/*
+		 * A leaked copy uses peer_self, but ordinary peer clear will
+		 * withdraw it through its source path. Avoid evaluating it again
+		 * while that clear is pending. Retained paths must still receive
+		 * NHT updates, including before clear has marked them stale.
+		 *
+		 * Be conservative for imported paths: any retention indication
+		 * leaves them on the existing NHT evaluation path.
+		 */
+		if (peer && !peer_established(peer->connection) &&
+		    !CHECK_FLAG(peer->sflags, PEER_STATUS_NSF_WAIT) &&
+		    path->type == ZEBRA_ROUTE_BGP && path->sub_type == BGP_ROUTE_IMPORTED) {
+			bpi_ultimate = bgp_get_imported_bpi_ultimate(path);
+			if (bpi_ultimate != path && bpi_ultimate->peer == peer &&
+			    bpi_ultimate->type == ZEBRA_ROUTE_BGP &&
+			    bpi_ultimate->sub_type == BGP_ROUTE_NORMAL && bpi_ultimate->net) {
+				struct bgp_table *source_table = bgp_dest_table(bpi_ultimate->net);
+
+				if (source_table && source_table->safi == SAFI_UNICAST &&
+				    !peer->nsf[source_table->afi][source_table->safi] &&
+				    !CHECK_FLAG(peer->af_sflags[source_table->afi][source_table->safi],
+						PEER_STATUS_ENHANCED_REFRESH) &&
+				    !CHECK_FLAG(path->flags, BGP_PATH_STALE | BGP_PATH_UNUSEABLE) &&
+				    !CHECK_FLAG(bpi_ultimate->flags,
+						BGP_PATH_STALE | BGP_PATH_UNUSEABLE))
+					continue;
+			}
+		}
+
 		if (path->type == ZEBRA_ROUTE_BGP &&
 		    (path->sub_type == BGP_ROUTE_NORMAL ||
 		     path->sub_type == BGP_ROUTE_STATIC ||
