@@ -3830,6 +3830,25 @@ static void process_subq_early_route_delete(struct zebra_early_route *ere)
 				 * as such we should mark
 				 * it as deleted
 				 */
+				if (CHECK_FLAG(dest->flags, RIB_DEST_FIB_COUNT)) {
+					struct rib_table_info *del_info =
+						srcdest_rnode_table_info(rn);
+					if (del_info && del_info->afi == AFI_IP
+					    && del_info->safi == SAFI_UNICAST) {
+						if (ip4_sent_fib_count > 0)
+							ip4_sent_fib_count--;
+						UNSET_FLAG(dest->flags,
+							   RIB_DEST_FIB_COUNT);
+					} else if (del_info
+						   && del_info->afi == AFI_IP6
+						   && del_info->safi
+							      == SAFI_UNICAST) {
+						if (ip6_sent_fib_count > 0)
+							ip6_sent_fib_count--;
+						UNSET_FLAG(dest->flags,
+							   RIB_DEST_FIB_COUNT);
+					}
+				}
 				dest->selected_fib = NULL;
 			} else {
 				/*
