@@ -688,20 +688,26 @@ static void bgp_bnc_mark_nht_important(struct bgp_nexthop_cache *bnc, struct zap
  * A service route steered through an SR-TE policy tracks the policy, not the
  * underlay member set, so what zebra reports for the nexthops below it does not
  * decide its bestpath outcome. Single predicate for both the change
- * classification below and the COUNT_CHANGED exemption in evaluate_paths();
- * the paths have to be walked because a colorless bnc can still carry SRv6
- * service routes.
+ * classification below and the COUNT_CHANGED exemption in evaluate_paths().
+ * When a specific path is given only that path is inspected; otherwise the
+ * whole path list has to be walked because a colorless bnc can still carry
+ * SRv6 service routes.
  */
-static bool bgp_bnc_tracks_service_route(struct bgp_nexthop_cache *bnc)
+static bool bgp_bnc_tracks_service_route(struct bgp_nexthop_cache *bnc,
+					 struct bgp_path_info *path)
 {
-	struct bgp_path_info *path;
+	struct bgp_path_info *iter;
 
 	if (CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID) ||
 	    CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6_BACKUPTE_VALID))
 		return true;
 
-	LIST_FOREACH (path, &(bnc->paths), nh_thread)
-		if (path->attr->srv6_l3vpn || path->attr->srv6_vpn)
+	if (path)
+		return path->attr && (path->attr->srv6_l3vpn ||
+				      path->attr->srv6_vpn);
+
+	LIST_FOREACH (iter, &(bnc->paths), nh_thread)
+		if (iter->attr && (iter->attr->srv6_l3vpn || iter->attr->srv6_vpn))
 			return true;
 
 	return false;
@@ -796,7 +802,7 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 	 */
 	service_count_moved =
 		CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
-		bgp_bnc_tracks_service_route(bnc);
+		bgp_bnc_tracks_service_route(bnc, NULL);
 
 	if (import_check && (nhr->type == ZEBRA_ROUTE_BGP ||
 			     !prefix_same(&bnc->prefix, &nhr->prefix))) {
@@ -1739,7 +1745,7 @@ void evaluate_paths(struct bgp_nexthop_cache *bnc)
 		    CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 		else if (CHECK_FLAG(bnc->change_flags, BGP_NEXTHOP_COUNT_CHANGED) &&
-			 !bgp_bnc_tracks_service_route(bnc))
+			 !bgp_bnc_tracks_service_route(bnc, path))
 			SET_FLAG(path->flags, BGP_PATH_IGP_CHANGED);
 
 		path_valid = CHECK_FLAG(path->flags, BGP_PATH_VALID);
