@@ -1,0 +1,73 @@
+name: gtest
+triggers:
+  merge_request:
+    target-branches:
+      - '**'
+
+jobs:
+  build-image-job:
+    steps:
+      # No googletest checkout step: the Dockerfile fetches it from the internal
+      # OSS bucket, which is reachable from the docker build network. Checking it
+      # out here and copying it into the build context would make the Dockerfile
+      # take its "already in context" branch instead, so the OSS path -- and the
+      # git fallback behind it -- would never be exercised by CI.
+      # libyang2 needs no such step either: it comes from the deb.frrouting.org
+      # apt repo, which the build can reach.
+      - uses: checkout # 1
+        inputs:
+          path: 'alibgp'
+      - uses: setup-env # 2
+      # Re-tagging :latest orphans the previous image, so each build leaks one
+      # ~3GB dangling image on the runner. Scoped by repository name to keep the
+      # current :latest and the buildkit layer cache intact.
+      - run: |
+          img=hub.docker.alibaba-inc.com/aone-base-global/gtest-sonic10.3
+          ids=$(docker images "$img" -f dangling=true -q || true)
+          if [ -n "$ids" ]; then
+            echo "$ids" | xargs -r docker rmi
+          else
+            echo "no dangling $img to clean (or docker unavailable in this step)"
+          fi
+          exit 0
+      - uses: build-image
+        inputs:
+          image-name: hub.docker.alibaba-inc.com/aone-base-global/gtest-sonic10.3
+          image-tag: latest
+          context-dir: alibgp
+          dockerfile-path: alibgp/docker/ubuntu20-gtest/Dockerfile
+          check-image-exist-strategy: ignore
+
+  run-gtest:
+    name: gtest
+    needs: build-image-job
+    runs-on:
+      - self-hosted
+      - ECS-topotest
+    steps:
+      # Runs on the host runner, before the image for the next step is pulled;
+      # pulling a new :latest leaves the previous one dangling here as well.
+      - run: |
+          img=hub.docker.alibaba-inc.com/aone-base-global/gtest-sonic10.3
+          ids=$(docker images "$img" -f dangling=true -q || true)
+          if [ -n "$ids" ]; then
+            echo "$ids" | xargs -r docker rmi
+          else
+            echo "no dangling $img to clean (or docker unavailable in this step)"
+          fi
+          exit 0
+      # The suites read their fixtures through relative paths, so this has to run
+      # from tests/gtest -- which is also the image WORKDIR.
+      #
+      # detect_leaks=0: the image configures FRR with --enable-address-sanitizer,
+      # so LeakSanitizer runs at process exit and would fail a suite that printed
+      # [  PASSED  ] purely because of leaks in the FRR code under test.
+      #
+      # No --privileged: gtest_env.c drives zread through AF_UNIX socketpairs and
+      # an event loop that never runs, so nothing touches netlink.
+      - run: |
+          cd ~/frr/tests/gtest ; ASAN_OPTIONS=detect_leaks=0 ./gtest_srte
+        image: hub.docker.alibaba-inc.com/aone-base-global/gtest-sonic10.3:latest
+        container:
+          options: '--rm --init'
+    timeout: 1h

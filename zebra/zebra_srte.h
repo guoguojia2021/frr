@@ -24,6 +24,8 @@ enum zebra_sr_policy_update_label_mode {
 	ZEBRA_SR_POLICY_LABEL_REMOVED = 3,
 };
 
+DECLARE_MTYPE(ZEBRA_SR_POLICY);
+
 #define ZEBRA_SR_POLICY_TYPE_LSP      1
 #define ZEBRA_SR_POLICY_TYPE_SRV6     2
 

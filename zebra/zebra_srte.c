@@ -21,7 +21,7 @@
 #include "zebra/zebra_nhg_private.h"
 #include "zebra/zebra_srv6.h"
 
-DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_SR_POLICY, "SR Policy");
+DEFINE_MTYPE(ZEBRA, ZEBRA_SR_POLICY, "SR Policy");
 DEFINE_MTYPE_STATIC(ZEBRA, ZEBRA_SRV6_SIDLIST, "Zebra Srv6 SidList");
 
 struct hash *srte_table_hash;

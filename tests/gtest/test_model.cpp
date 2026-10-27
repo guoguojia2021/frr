@@ -552,6 +552,7 @@ read_policy_set_del_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -614,6 +615,7 @@ read_all_test_cases_route_add(const std::string &json_file_path)
 		}
 		res.push_back(test_case);
 	}
+	json_object_put(jobj);
 	return res;
 }
 
@@ -667,6 +669,7 @@ read_all_test_cases_route_del(const std::string &json_file_path)
 		}
 		res.push_back(test_case);
 	}
+	json_object_put(jobj);
 	return res;
 }
 
@@ -736,6 +739,7 @@ read_all_test_cases_nexthop_register(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -927,6 +931,7 @@ read_multi_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -974,7 +979,9 @@ static void parse_json_segment_list(json_object *obj, segment_list_t &res)
 		} else if (strcmp(key, "Flags") == 0) {
 			res.flags = json_object_get_int64(val);
 		} else if (strcmp(key, "Status") == 0) {
-			res.status = json_object_get_int64(val);
+			/* srte_segment_list lost its status field; the fixtures
+			 * still carry the key, so accept and ignore it.
+			 */
 		} else if (strcmp(key, "Segments") == 0 &&
 			   json_object_is_type(val, json_type_array)) {
 			size_t num_segments = json_object_array_length(val);
@@ -1029,6 +1036,8 @@ static void parse_json_policy(json_object *obj, path_policy_t &res)
 			res.color = json_object_get_int64(val);
 		} else if (strcmp(key, "Status") == 0) {
 			res.status = json_object_get_int64(val);
+		} else if (strcmp(key, "Sbfd") == 0) {
+			res.sbfd = json_object_get_boolean(val);
 		} else if (strcmp(key, "Candidates") == 0) {
 			int num_candidates = json_object_array_length(val);
 			for (int j = 0; j < num_candidates; ++j) {
@@ -1148,6 +1157,7 @@ read_segment_list_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1235,6 +1245,7 @@ read_segment_list_segment_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1298,6 +1309,7 @@ read_no_segment_list_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1380,6 +1392,7 @@ read_segment_list_no_segment_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1445,6 +1458,10 @@ read_srte_policy_test_cases_map(const std::string &json_file_path)
 							.endpoint =
 							json_object_get_string(
 								api_val);
+					} else if (strcmp(api_key, "Sbfd") == 0) {
+						test_case.input_policy.sbfd =
+							json_object_get_boolean(
+								api_val);
 					} else {
 						std::cerr
 							<< "Unhandled key in ApiParam JSON: "
@@ -1463,6 +1480,7 @@ read_srte_policy_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1566,6 +1584,7 @@ read_srte_policy_candidate_path_test_cases_map(
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1649,6 +1668,7 @@ read_srte_no_policy_test_cases_map(const std::string &json_file_path)
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 
@@ -1746,6 +1766,7 @@ read_srte_policy_no_candidate_path_test_cases_map(
 		res[test_case.test_id] = test_case;
 	}
 
+	json_object_put(jobj);
 	return res;
 }
 

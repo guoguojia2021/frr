@@ -13,6 +13,7 @@
 #include "zebra/zebra_nhg.h"
 #include "zebra/zebra_nhg_private.h"
 #include "zebra/zebra_rnh.h"
+#include "zapi_handlers.h"
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_srte.h"
 #include "zebra/zebra_vxlan.h"

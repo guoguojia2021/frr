@@ -39,6 +39,8 @@ struct zebra_rmap {
 
 PREDECL_RBTREE_UNIQ(otable);
 
+DECLARE_MTYPE(ZEBRA_VRF);
+
 struct other_route_table {
 	struct otable_item next;
 

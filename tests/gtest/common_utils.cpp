@@ -23,6 +23,7 @@
 #include "zebra/zebra_rnh.h"
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_srte.h"
+#include "zebra/zebra_vrf.h"
 #include "zebra/zebra_vxlan.h"
 
 
@@ -111,9 +112,35 @@ int gtest_vrf_disable(struct vrf *vrf)
 
 	/* Remove all routes. */
 	for (int i = 1; i <= 2; i++) {
-		route_table_finish(zvrf->rnh_table[afi_t(i)]);
+		/* route_table_finish()'s cleanup hook only frees the head of
+		 * each node's rnh chain, so free the full chain here instead;
+		 * zebra_free_rnh() still needs the main RIB tables intact to
+		 * unlink itself, so this runs before they are released below.
+		 */
+		struct route_table *rnh_tables[] = {
+			zvrf->rnh_table[afi_t(i)],
+			zvrf->rnh_table_multicast[afi_t(i)],
+		};
+		for (unsigned int j = 0; j < array_size(rnh_tables); j++) {
+			struct route_table *table = rnh_tables[j];
+			struct route_node *rn;
+
+			if (!table)
+				continue;
+			for (rn = route_top(table); rn; rn = route_next(rn)) {
+				struct rnh *rnh, *next;
+
+				for (rnh = (struct rnh *)rn->info; rnh;
+				     rnh = next) {
+					next = rnh->next;
+					zebra_free_rnh(rnh);
+				}
+				rn->info = NULL;
+			}
+			route_table_finish(table);
+			rnh_tables[j] = NULL;
+		}
 		zvrf->rnh_table[afi_t(i)] = NULL;
-		route_table_finish(zvrf->rnh_table_multicast[afi_t(i)]);
 		zvrf->rnh_table_multicast[afi_t(i)] = NULL;
 
 		for (int j = 1; j <= 2; j++) {
@@ -122,7 +149,7 @@ int gtest_vrf_disable(struct vrf *vrf)
 	}
 
 	zebra_mpls_cleanup_tables(zvrf);
-	zebra_pw_exit(zvrf);
+	zebra_pw_exit_vrf(zvrf);
 
 	for (int i = 1; i <= 2; i++) {
 		for (int j = 1; j <= 2; j++) {
@@ -202,6 +229,9 @@ int gtest_vrf_delete(struct vrf *vrf)
 	list_delete_all_node(zvrf->rid6_lo_sorted_list);
 
 	otable_fini(&zvrf->other_tables);
+
+	delete zvrf->zns;
+	XFREE(MTYPE_ZEBRA_VRF, zvrf);
 	vrf->info = NULL;
 
 	return 0;

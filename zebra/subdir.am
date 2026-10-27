@@ -3,6 +3,11 @@
 #
 
 if ZEBRA
+# The archive and the daemon are always built together. libzebra.a holds every
+# zebra object except main.o; the daemon is main.o linked against the archive.
+# The gtest binaries link the same archive and supply their own main() plus the
+# stubs under tests/gtest/stubs/, so zebra is compiled exactly once either way.
+noinst_LIBRARIES += zebra/libzebra.a
 sbin_PROGRAMS += zebra/zebra
 vtysh_daemons += zebra
 
@@ -34,12 +39,12 @@ man8 += $(MANBUILD)/frr-zebra.8
 ## endif ZEBRA
 endif
 
-zebra_zebra_LDADD = lib/libfrr.la -ldl -lstdc++ $(LIBCAP) $(LIBYANG_LIBS) $(UST_LIBS)
+zebra_zebra_LDADD = zebra/libzebra.a lib/libfrr.la -ldl -lstdc++ $(LIBCAP) $(LIBYANG_LIBS) $(UST_LIBS)
 if HAVE_PROTOBUF3
 zebra_zebra_LDADD += mlag/libmlag_pb.la fpm/libfrrfpm_pb.la qpb/libfrr_pb.la $(PROTOBUF_C_LIBS)
-zebra/zebra_mlag.$(OBJEXT): mlag/mlag.pb-c.h
+zebra/libzebra_a-zebra_mlag.$(OBJEXT): mlag/mlag.pb-c.h
 endif
-zebra_zebra_SOURCES = \
+zebra_libzebra_a_SOURCES = \
 	zebra/connected.c \
 	zebra/debug.c \
 	zebra/if_ioctl.c \
@@ -53,7 +58,6 @@ zebra_zebra_SOURCES = \
 	zebra/kernel_netlink.c \
 	zebra/kernel_socket.c \
 	zebra/label_manager.c \
-	zebra/main.c \
 	zebra/netconf_netlink.c \
 	zebra/redistribute.c \
 	zebra/router-id.c \
@@ -122,6 +126,10 @@ zebra_zebra_SOURCES = \
 	zebra/zebra_trace.c \
 	zebra/zebra_db.c \
 	# end
+
+# main.o stays out of the archive so that a gtest binary can supply its own
+# main(); the daemon links the archive and therefore gets exactly one main().
+zebra_zebra_SOURCES = zebra/main.c
 
 clippy_scan += \
 	zebra/debug.c \
@@ -247,6 +255,13 @@ nodist_zebra_zebra_SOURCES = \
 	yang/frr-zebra-route-map.yang.c \
 	# end
 
+# The gtest binaries link libzebra.a alone, so the generated yang objects have
+# to be in the archive too -- zebra_vty.c and the zebra_nb* files reference the
+# module descriptors defined here. The daemon keeps its own copies via
+# nodist_zebra_zebra_SOURCES; the archive members are not pulled into it, since
+# those symbols are already defined by the time the linker reaches libzebra.a.
+nodist_zebra_libzebra_a_SOURCES = $(nodist_zebra_zebra_SOURCES)
+
 zebra_zebra_cumulus_mlag_la_SOURCES = zebra/zebra_mlag_private.c
 zebra_zebra_cumulus_mlag_la_LDFLAGS = $(MODULE_LDFLAGS)
 
@@ -271,7 +286,7 @@ zebra_dplane_fpm_sonic_la_LIBADD  = $(NFTNL_LIBS)
 zebra_dplane_fpm_sonic_la_CFLAGS  = $(AM_CFLAGS) $(NFTNL_CFLAGS)
 
 if NETLINK_DEBUG
-zebra_zebra_SOURCES += \
+zebra_libzebra_a_SOURCES += \
 	zebra/debug_nl.c \
 	# end
 endif

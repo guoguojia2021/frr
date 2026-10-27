@@ -5,7 +5,7 @@
 #include <iostream>
 #include <gtest/gtest.h>
 
-#include "pathd/pathd.h"
+#include "pathd_c.h"
 
 #include "pathd_utils.h"
 #include "pathd_segment_list_test.h"

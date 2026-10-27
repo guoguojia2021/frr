@@ -40,6 +40,7 @@ extern "C" {
 #include "zebra/zebra_router.h"
 #include "zebra/zebra_vrf.h"
 #include "zebra/zapi_msg.h"
+#include "zapi_handlers.h"
 #include "zebra/rib.h"
 #include "lib/hash.h"
 #include "lib/memory.h"
@@ -229,7 +230,7 @@ static void get_input_route(struct zapi_route *api, const zapi_sr_policy &p,
 	str2prefix(prefix_str, &api->prefix);
 
 	api->nexthop_num = 1;
-	api->nexthops[0].type = NEXTHOP_TYPE_IPV6_SEGMENTLIST;
+	api->nexthops[0].type = NEXTHOP_TYPE_IPV6;
 	api->nexthops[0].gate.ipv6 = p.endpoint.u.prefix6;
 	api->nexthops[0].srte_color = p.color;
 	api->nexthops[0].srte_color_flag = 1;

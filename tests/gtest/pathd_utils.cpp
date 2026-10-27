@@ -4,8 +4,7 @@
 #include <iostream>
 #include <unordered_map>
 #include <cstring>
-#include "pathd/pathd.h"
-#include "pathd/path_sbfd.h"
+#include "pathd_c.h"
 #include "lib/openbsd-tree.h"
 #include "lib/zebra.h"
 #include "lib/prefix.h"
@@ -14,6 +13,7 @@
 #include "segment_utils.h"
 #include "policy_utils.h"
 #include "mock_candidate_config.h"
+#include "gtest_env.h"
 
 /*
  * Mock nb_running_set_entry, nb_running_get_entry
@@ -396,7 +396,7 @@ static int mock_pathd_srte_policy_candidate_path_segment_list_name_modify(
 		if (candidate->policy->bfd_config) {
 			sr_config_sbfd_remove(candidate->segment_list,
 					      candidate->policy);
-			candidate->status = SRTE_DETECT_NONE;
+			candidate->detect_status = SRTE_DETECT_NONE;
 		}
 
 		refcounter_decrease(candidate->segment_list);
@@ -864,9 +864,42 @@ void wrapper_apply_changes()
 }
 
 
+/*
+ * Debug dump only, nothing asserts on it.  It used to call show_nonstatic(),
+ * a copy of pathd's "show segment-list detail" / "show srte policy detail"
+ * output that lived in path_cli.c under ZEBRA_UNIT_TESTING; that hook is not in
+ * this tree, and the fields it printed (srte_segment_list::status and
+ * ::installed, srte_candidate::status) no longer exist.  Dumping the model the
+ * comparisons are actually made against keeps the output useful and cannot
+ * drift away from what the suites check.
+ */
 void wrapper_show()
 {
-	show_nonstatic();
+	struct pathd_state_t state = dump_pathd_state();
+
+	for (const auto &sl : state.segment_lists) {
+		std::cout << "Segment-list Name: " << sl.name
+			  << " Ref-count: " << sl.refCount << " Flags: 0x"
+			  << std::hex << sl.flags << std::dec << std::endl;
+		for (const auto &seg : sl.segments)
+			std::cout << "    Index: " << seg.index
+				  << "  IPv6-address: " << seg.v6Address
+				  << std::endl;
+	}
+	std::cout << std::endl;
+
+	for (const auto &p : state.policies) {
+		std::cout << "Endpoint: " << p.endpoint << "  Color: " << p.color
+			  << "  Status: 0x" << std::hex << p.status << std::dec
+			  << std::endl;
+		for (const auto &c : p.candidate_paths)
+			std::cout << "       CandidateName: " << c.candidate_name
+				  << "  SegmentList: " << c.segment_list_name
+				  << "  Preference: " << c.preference
+				  << "  Status: 0x" << std::hex << c.status
+				  << std::dec << std::endl;
+	}
+	std::cout << std::endl;
 }
 
 extern struct srte_segment_list_head srte_segment_lists;
@@ -878,12 +911,28 @@ void pathd_setup_env()
 	running_config_map.clear();
 	reset_candidate_config();
 
+	/* pathd_init() and path_zebra_init() own these two globals and no suite
+	 * calls either, but pathd.c hands `master` straight to event_add_timer()
+	 * and path_zebra.c hands `zclient` to zebra_send_sr_policy().
+	 */
+	master = gtest_env_master();
+	zclient = gtest_env_zclient();
+
 	srte_segment_lists = RB_INITIALIZER(&srte_segment_lists);
 	srte_policies = RB_INITIALIZER(&srte_policies);
 }
 
 void pathd_teardown_env()
 {
+	struct srte_policy *policy, *safe_pol;
+	struct srte_segment_list *segment_list, *safe_sl;
+
+	RB_FOREACH_SAFE (policy, srte_policy_head, &srte_policies, safe_pol)
+		srte_policy_del(policy);
+
+	RB_FOREACH_SAFE (segment_list, srte_segment_list_head,
+			 &srte_segment_lists, safe_sl)
+		srte_segment_list_del(segment_list);
 }
 
 /*

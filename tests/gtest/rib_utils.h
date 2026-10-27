@@ -36,7 +36,8 @@ class RibUtils
 		}
 		api->nexthops[0].srte_color = p.color;
 		api->nexthops[0].srte_color_flag = 1;
-		api->nexthops[0].flags = ZAPI_NEXTHOP_FLAG_SRTE;
+		api->nexthops[0].flags =
+			ZAPI_NEXTHOP_FLAG_SRTE | ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL;
 		api->nexthops[0].vrf_id = VPN_VRF_ID;
 		api->safi = SAFI_UNICAST;
 	}
@@ -60,7 +61,9 @@ class RibUtils
 			api.nexthops[i].srte_color_flag = 1;
 			std::memcpy(&api.nexthops[i].gate.ipv6, policy.gate,
 				    16);
-			api.nexthops[i].flags = ZAPI_NEXTHOP_FLAG_SRTE;
+			api.nexthops[i].flags =
+				ZAPI_NEXTHOP_FLAG_SRTE |
+				ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL;
 			api.nexthops[i].vrf_id = VPN_VRF_ID;
 		}
 		api.safi = SAFI_UNICAST;

@@ -113,12 +113,12 @@ struct nhg_processing_node {
 static void dump_nhgs_hash_bucket(struct hash_bucket *bucket, void *arg)
 {
 	nhg_hash_entry *nhg_entry = (nhg_hash_entry *)bucket->data;
-	nhg_segment *rb_node_dep = nullptr;
-	nhg_segment *rb_node_dependent = nullptr;
+	nhg_connected *rb_node_dep = nullptr;
+	nhg_connected *rb_node_dependent = nullptr;
 
 	std::cout << "zrouter.nhgs entry " << nhg_entry << ", flags "
 		  << nhg_entry->flags
-		  << ", segment_ref = " << nhg_entry->segment_ref
+		  << ", srv6_ref = " << nhg_entry->srv6_ref
 		  << ", flag.NEXTHOP_GROUP_VALID "
 		  << (nhg_entry->flags & NEXTHOP_GROUP_VALID)
 		  << ", flag & NEXTHOP_GROUP_SEGMENTLIST = "
@@ -133,7 +133,7 @@ static void dump_nhgs_hash_bucket(struct hash_bucket *bucket, void *arg)
 	entry_node.nhg_entry = nhg_entry;
 	entry_node.resolved_nexthops = std::move(nexthops);
 
-	frr_each_safe (nhg_segment_tree, &nhg_entry->nhg_segdepends,
+	frr_each_safe (nhg_connected_tree, &nhg_entry->nhg_srv6_depends,
 		       rb_node_dep) {
 		std::cout << " -- segdepends " << rb_node_dep->nhe << ", id "
 			  << rb_node_dep->nhe->id << std::endl;
@@ -141,7 +141,7 @@ static void dump_nhgs_hash_bucket(struct hash_bucket *bucket, void *arg)
 		entry_node.pending_seg_depends.insert(rb_node_dep->nhe->id);
 	}
 
-	frr_each_safe (nhg_segment_tree, &nhg_entry->nhg_segdependents,
+	frr_each_safe (nhg_connected_tree, &nhg_entry->nhg_srv6_dependents,
 		       rb_node_dependent) {
 		std::cout << " -- segdependent " << rb_node_dependent->nhe
 			  << ", id " << rb_node_dependent->nhe->id << std::endl;

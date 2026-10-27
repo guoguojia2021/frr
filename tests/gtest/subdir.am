@@ -1,16 +1,53 @@
 
-GTEST_TEST_LDADD = zebra/libzebra.a pathd/libpath.a -lgtest -lpthread -ldl -ljson-c $(ALL_TESTS_LDADD)
+if ENABLE_GTEST
+# The stub archive must come after libzebra.a and libpath.a: those two leave
+# symbols undefined that only the stubs provide, and the linker resolves an
+# archive against what is already undefined when it reaches it.
+noinst_LIBRARIES += tests/gtest/stubs/libgteststubs.a
+tests_gtest_stubs_libgteststubs_a_SOURCES = \
+	tests/gtest/stubs/zebra_stubs.c \
+	tests/gtest/stubs/pathd_stubs.c \
+	tests/gtest/gtest_env.c \
+	# end
+tests_gtest_stubs_libgteststubs_a_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 
-sbin_PROGRAMS += tests/gtest/gtest_srte
-sbin_PROGRAMS += tests/gtest/gtest_zebra_sample
-sbin_PROGRAMS += tests/gtest/gtest_zebra_nhgs_example
-sbin_PROGRAMS += tests/gtest/gtest_zebra_rnh_register_example
-sbin_PROGRAMS += tests/gtest/gtest_zebra_multi_step
-sbin_PROGRAMS += tests/gtest/gtest_zebra_route_add
-sbin_PROGRAMS += tests/gtest/gtest_zebra_route_del
-sbin_PROGRAMS += tests/gtest/gtest_pathd_config
+# googletest 1.16 requires C++17, but --enable-grpc has configure run
+# AX_CXX_COMPILE_STDCXX([11], [ext]), which bakes -std=gnu++11 into CXX itself.
+# Per-target _CXXFLAGS replaces $(AM_CXXFLAGS) on the compile line rather than
+# being appended to it, so spell AM_CXXFLAGS out again to keep the libyang
+# include path and $(WERROR).
+#
+# -fno-operator-names turns `and`/`or`/`not` back into ordinary identifiers,
+# which is what lets pathd/pathd.h's CHECK_SID(or, ts, es) macro definition
+# parse; no suite and no googletest header uses them as operators.
+#
+# frr_cxx.h carries the rest of the C-in-C++ workarounds and has to be the
+# first thing every suite translation unit sees, so force-include it here
+# rather than rely on 40 source files getting their include order right.
+GTEST_CXXFLAGS = $(AM_CXXFLAGS) -std=gnu++17 -fno-operator-names \
+	-include $(top_srcdir)/tests/gtest/frr_cxx.h
 
-tests_gtest_gtest_srte_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+GTEST_TEST_LDADD = zebra/libzebra.a pathd/libpath.a tests/gtest/stubs/libgteststubs.a -lgtest -lpthread -ldl -ljson-c -lstdc++ $(LIBYANG_LIBS) $(UST_LIBS) $(ALL_TESTS_LDADD)
+if HAVE_PROTOBUF3
+GTEST_TEST_LDADD += mlag/libmlag_pb.la fpm/libfrrfpm_pb.la qpb/libfrr_pb.la $(PROTOBUF_C_LIBS)
+endif
+
+# noinst_ rather than sbin_: python/makefile.py feeds every bin_PROGRAMS and
+# sbin_PROGRAMS entry to xrelfo.py, which fails a binary carrying no
+# FRRouting.XREF note.  These link libzebra.a and libpath.a but never run
+# XREF_SETUP(), and test binaries have no business being installed into
+# $(sbindir) either.
+noinst_PROGRAMS += tests/gtest/gtest_srte
+noinst_PROGRAMS += tests/gtest/gtest_zebra_sample
+noinst_PROGRAMS += tests/gtest/gtest_zebra_nhgs_example
+noinst_PROGRAMS += tests/gtest/gtest_zebra_rnh_register_example
+noinst_PROGRAMS += tests/gtest/gtest_zebra_multi_step
+noinst_PROGRAMS += tests/gtest/gtest_zebra_route_add
+noinst_PROGRAMS += tests/gtest/gtest_zebra_route_del
+noinst_PROGRAMS += tests/gtest/gtest_pathd_config
+
+tests_gtest_gtest_srte_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_srte_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_srte_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_srte_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_srte_SOURCES = tests/gtest/gtest_zebra_srte.cpp \
@@ -43,7 +80,8 @@ tests_gtest_gtest_srte_SOURCES = tests/gtest/gtest_zebra_srte.cpp \
                                 tests/gtest/pathd_srte_policy_no_candidatepath_test.cpp
 
 
-tests_gtest_gtest_zebra_nhgs_example_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_nhgs_example_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_nhgs_example_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_nhgs_example_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_nhgs_example_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_nhgs_example_SOURCES = tests/gtest/test_model.cpp \
@@ -55,7 +93,8 @@ tests_gtest_gtest_zebra_nhgs_example_SOURCES = tests/gtest/test_model.cpp \
                                       tests/gtest/rib_utils.cpp \
                                       tests/gtest/gtest_zebra_nhgs_example.cpp
 
-tests_gtest_gtest_zebra_rnh_register_example_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_rnh_register_example_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_rnh_register_example_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_rnh_register_example_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_rnh_register_example_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_rnh_register_example_SOURCES = tests/gtest/test_model.cpp \
@@ -69,7 +108,8 @@ tests_gtest_gtest_zebra_rnh_register_example_SOURCES = tests/gtest/test_model.cp
                                    tests/gtest/zebra_utils.cpp \
                                    tests/gtest/gtest_zebra_rnh_register_example.cpp
 
-tests_gtest_gtest_zebra_multi_step_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_multi_step_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_multi_step_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_multi_step_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_multi_step_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_multi_step_SOURCES = tests/gtest/test_model.cpp \
@@ -83,7 +123,8 @@ tests_gtest_gtest_zebra_multi_step_SOURCES = tests/gtest/test_model.cpp \
                                    tests/gtest/zebra_utils.cpp \
                                    tests/gtest/gtest_zebra_multi_step.cpp
 
-tests_gtest_gtest_zebra_sample_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_sample_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_sample_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_sample_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_sample_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_sample_SOURCES = tests/gtest/test_model.cpp \
@@ -99,7 +140,8 @@ tests_gtest_gtest_zebra_sample_SOURCES = tests/gtest/test_model.cpp \
                                          tests/gtest/zebra_utils.cpp \
                                          tests/gtest/gtest_zebra_sample.cpp
 
-tests_gtest_gtest_zebra_route_add_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_route_add_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_route_add_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_route_add_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_route_add_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_route_add_SOURCES = tests/gtest/test_model.cpp \
@@ -114,7 +156,8 @@ tests_gtest_gtest_zebra_route_add_SOURCES = tests/gtest/test_model.cpp \
                                             tests/gtest/zebra_utils.cpp \
                                             tests/gtest/gtest_zebra_route_add.cpp
 
-tests_gtest_gtest_zebra_route_del_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_route_del_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_zebra_route_del_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_zebra_route_del_CPPFLAGS = -g $(TESTS_CPPFLAGS)
 tests_gtest_gtest_zebra_route_del_LDADD = $(GTEST_TEST_LDADD)
 tests_gtest_gtest_zebra_route_del_SOURCES = tests/gtest/test_model.cpp \
@@ -130,9 +173,14 @@ tests_gtest_gtest_zebra_route_del_SOURCES = tests/gtest/test_model.cpp \
                                             tests/gtest/gtest_zebra_route_del.cpp
 
 
-tests_gtest_gtest_pathd_config_CFLAGS = -g -o0 $(TESTS_CFLAGS)
+tests_gtest_gtest_pathd_config_CFLAGS = -g -O0 $(TESTS_CFLAGS)
+tests_gtest_gtest_pathd_config_CXXFLAGS = $(GTEST_CXXFLAGS)
 tests_gtest_gtest_pathd_config_CPPFLAGS = -g $(TESTS_CPPFLAGS)
-tests_gtest_gtest_pathd_config_LDADD = $(GTEST_TEST_LDADD)
+# gtest_pathd_config.cpp is shared with the gtest_srte target above, whose
+# gtest_zebra_srte.cpp already defines main(), so this suite cannot carry one
+# of its own.  googletest's gtest_main supplies it; it has to come before
+# -lgtest in GTEST_TEST_LDADD because it calls into libgtest.
+tests_gtest_gtest_pathd_config_LDADD = -lgtest_main $(GTEST_TEST_LDADD)
 tests_gtest_gtest_pathd_config_SOURCES = tests/gtest/gtest_pathd_config.cpp \
                                             tests/gtest/pathd_utils.cpp \
                                             tests/gtest/segment_utils.cpp \
@@ -154,3 +202,4 @@ EXTRA_DIST += \
     tests/gtest/resources/formatted_routeadd.json \
     tests/gtest/resources/formatted_routedel.json \
 	# end
+endif

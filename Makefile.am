@@ -214,6 +214,7 @@ include pathd/subdir.am
 include vtysh/subdir.am
 include tests/subdir.am
 include tests/topotests/subdir.am
+include tests/gtest/subdir.am
 
 if PKGSRC
 rcdir=@pkgsrcrcdir@

@@ -927,7 +927,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,
@@ -941,7 +941,21 @@
         }
       },
       {
-        "Command": 22,
+        "Command": 23,
+        "NexthopUpdate": {
+          "MatchPrefix": "433e:bf5b::7a2:1281",
+          "NhrPrefix": "0::/0",
+          "NhrColor": 201169674,
+          "Nexthops": []
+        },
+        "PolicyNotify": {
+          "Color": 0,
+          "Prefix": 0,
+          "Status": 0
+        }
+      },
+      {
+        "Command": 23,
         "NexthopUpdate": {
           "MatchPrefix": "433e:bf5b::7a2:1281",
           "NhrPrefix": "0::/0",
@@ -1906,7 +1920,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,
@@ -2368,7 +2382,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,
@@ -2382,7 +2396,7 @@
         }
       },
       {
-        "Command": 22,
+        "Command": 23,
         "NexthopUpdate": {
           "MatchPrefix": "4134:32a2::e74d:cb2a",
           "NhrPrefix": "0::/0",
@@ -3256,7 +3270,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,
@@ -3591,7 +3605,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,
@@ -4144,7 +4158,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 52,
+        "Command": 47,
         "NexthopUpdate": {
           "MatchPrefix": 0,
           "NhrPrefix": 0,

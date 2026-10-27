@@ -6,14 +6,20 @@
 
 #include "lib/hash.h"
 #include "lib/nexthop.h"
+#include "lib/workqueue.h"
 #include "lib/zclient.h"
 #include "libfrr.h"
 
+#include "frrevent.h"
+
 #include "zebra.h"
 #include "zebra/debug.h"
+#include "zebra/rib.h"
 #include "zebra/router-id.h"
 #include "zebra/table_manager.h"
 #include "zebra/zapi_msg.h"
+#include "zapi_handlers.h"
+#include "zebra/zebra_dplane.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_nhg.h"
 #include "zebra/zebra_nhg_private.h"
@@ -24,6 +30,7 @@
 
 #include "test_model.h"
 #include "common_utils.h"
+#include "gtest_env.h"
 #include "nhg_utils.h"
 #include "policy_utils.h"
 #include "rnh_utils.h"
@@ -35,6 +42,28 @@ extern long zebra_config_fib_max;
 
 static struct zebra_vrf *zvrf;
 static struct zserv gtest_client;
+
+/* Production zebra drains zrouter.ribq from its event loop, which the tests
+ * never run, so queued route changes would never reach the RIB. Run the work
+ * queue inline instead. The loop is bounded because the dplane pthread is
+ * absent here: nothing ever drains its queue or decrements its length, so
+ * meta_queue_process() could otherwise keep returning WQ_QUEUE_BLOCKED
+ * forever once the dplane queue hits its limit.
+ */
+static void gtest_rib_drain(void)
+{
+	struct event thread;
+
+	memset(&thread, 0, sizeof(thread));
+	monotime(&thread.real);
+	thread.yield = ~0UL / 2; /* never yield */
+	thread.arg = zrouter.ribq;
+
+	for (int i = 0; i < 10000 && !work_queue_empty(zrouter.ribq); i++)
+		work_queue_run(&thread);
+
+	EXPECT_TRUE(work_queue_empty(zrouter.ribq));
+}
 
 void gtest_policy_set(const api_policy_t &policy)
 {
@@ -124,6 +153,7 @@ void gtest_route_add(const api_route_t &route)
 	struct stream *s = RibUtils::fill_stream_with_route(&api_route);
 	EXPECT_NE(s, nullptr);
 	zread_route_add(&gtest_client, NULL, s, zvrf);
+	gtest_rib_drain();
 }
 
 void gtest_route_del(const api_route_t &route)
@@ -135,6 +165,7 @@ void gtest_route_del(const api_route_t &route)
 	struct stream *s = RibUtils::fill_stream_with_route(&api_route);
 	EXPECT_NE(s, nullptr);
 	zread_route_del(&gtest_client, NULL, s, zvrf);
+	gtest_rib_drain();
 }
 
 // Provides compatibility for .json both with and without RouteNhgMaps
@@ -267,11 +298,31 @@ bool compare_msg_fifo(const std::vector<struct msg_t> &expected_msg_fifo)
 
 void setup_global_env()
 {
+	static bool inited = false;
+
 	// Needed for nhgs-related test cases
 	// Otherwise, zebra_rib.c reports
 	// "%%MAXPFXEXCEEDTHRESHOLD: The number of prefixes exceeded the
 	// threshold."
 	zebra_config_fib_max = 16;
+
+	if (inited)
+		return;
+	inited = true;
+
+	/* gtest_rib_drain() drives the RIB work queue by hand, which needs
+	 * zrouter.ribq/zrouter.mq from zebra_rib_init() and zrouter.master for
+	 * work_queue_new(); the inert master never runs the rescheduled queue
+	 * timer, which is why the drain does it instead.
+	 */
+	zrouter.master = gtest_env_master();
+	zebra_rib_init();
+
+	/* The dplane pthread never runs in the tests, so its in-queue length
+	 * only ever grows; keep meta_queue_process() from blocking on the
+	 * (never reached otherwise) limit.
+	 */
+	dplane_set_in_queue_limit(UINT32_MAX / 2, true);
 
 	zebra_srte_init();
 }
@@ -296,6 +347,10 @@ void setup_env()
 	memset(&gtest_client, 0, sizeof(zserv));
 	gtest_client.obuf_fifo = stream_fifo_new();
 	gtest_client.proto = ZEBRA_ROUTE_SRTE;
+	/* zsend_* replies reach zserv_send_message(), which schedules on
+	 * client->pthread->master; without this the first reply SEGVs.
+	 */
+	gtest_env_attach_client(&gtest_client);
 	zrouter.client_list = list_new();
 	listnode_add(zrouter.client_list, &gtest_client);
 }
@@ -303,6 +358,11 @@ void setup_env()
 
 void teardown_env()
 {
+	/* Empty the RIB work queue before vrf_terminate() frees the route
+	 * tables it still holds route_node pointers into.
+	 */
+	gtest_rib_drain();
+
 	vrf_terminate();
 	hash_clean(zrouter.nhgs_id, zebra_nhg_hash_free);
 	hash_free(zrouter.nhgs_id);
@@ -316,6 +376,12 @@ void teardown_env()
 	hash_iterate(srte_table_hash, free_srte_table_hash, NULL);
 
 	stream_fifo_clean_safe(gtest_client.obuf_fifo);
+	stream_fifo_free(gtest_client.obuf_fifo);
+	/* The next setup_env() memsets gtest_client, which would drop t_read and
+	 * t_write while the inert master still has them queued on the same fd.
+	 */
+	gtest_env_detach_client(&gtest_client);
+	list_delete(&zrouter.client_list);
 }
 
 

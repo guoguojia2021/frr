@@ -16,13 +16,15 @@
 #include "lib/ipaddr.h"
 #include "lib/prefix.h"
 #include "zebra/zapi_msg.h"
+#include "zapi_handlers.h"
 #include "zebra/zebra_srte.h"
 
 #include "test_model.h"
 #include "common_utils.h"
+#include "gtest_env.h"
 #include "rnh_utils.h"
 #include "rib_utils.h"
-#include "pathd/pathd.h"
+#include "pathd_c.h"
 
 
 #define VPN_VRF_ID 0
@@ -32,7 +34,21 @@ extern struct srte_policy_head srte_policies;
 
 int PolicyUtils::init()
 {
+	/* The inert loop still holds whatever this client queued, so drop it
+	 * before the memset clears t_read/t_write out from under it.
+	 */
+	gtest_env_detach_client(&client);
+	if (client.obuf_fifo) {
+		stream_fifo_clean_safe(client.obuf_fifo);
+		stream_fifo_free(client.obuf_fifo);
+	}
+
 	memset(&client, 0, sizeof(zserv));
+	/* zsend_* replies reach zserv_send_message(), which pushes onto
+	 * client->obuf_fifo and schedules on client->pthread->master.
+	 */
+	client.obuf_fifo = stream_fifo_new();
+	gtest_env_attach_client(&client);
 	return 0;
 }
 
@@ -539,9 +555,30 @@ void free_srte_table_hash(struct hash_bucket *bucket, void *arg)
 {
 	struct srte_table_key *srte_table =
 		(struct srte_table_key *)bucket->data;
+	struct route_node *rn;
+	struct zebra_sr_policy *policy;
+
+	if (!srte_table || !srte_table->table) {
+		hash_release(srte_table_hash, srte_table);
+		return;
+	}
+
+	/* route_table_finish() force-frees every node but leaves rn->info
+	 * alone, so the policies have to be released first.
+	 */
+	for (rn = route_top(srte_table->table); rn; rn = route_next(rn)) {
+		policy = (struct zebra_sr_policy *)rn->info;
+		if (!policy)
+			continue;
+		rnh_srte_list_fini(&policy->nht);
+		rnh_backup_srte_list_fini(&policy->backup_nht);
+		rn->info = NULL;
+		XFREE(MTYPE_ZEBRA_SR_POLICY, policy);
+	}
+	route_table_finish(srte_table->table);
 
 	hash_release(srte_table_hash, srte_table);
-	return;
+	XFREE(MTYPE_ZEBRA_SR_POLICY, srte_table);
 }
 
 void dump_srte_hash_bucket(struct hash_bucket *bucket, void *arg)
@@ -573,7 +610,7 @@ dump_candidate_paths(struct srte_candidate_head *paths)
 		c.candidate_name = candidate->name;
 		c.segment_list_name = candidate->segment_list->name;
 		c.preference = candidate->preference;
-		c.status = candidate->status;
+		c.status = candidate->flags;
 		res.push_back(c);
 	}
 	// Optional: sort by Preference
@@ -597,7 +634,7 @@ std::vector<struct path_policy_t> dump_policies()
 	RB_FOREACH (policy, srte_policy_head, &srte_policies) {
 		struct path_policy_t p = {};
 		p.color = policy->color;
-		prefix2ipaddr(&policy->endpoint, &ip);
+		common_utils::prefix2ipaddr(&policy->endpoint, &ip);
 		ipaddr2str(&ip, buf, sizeof(buf));
 		p.endpoint = buf;
 		p.status = policy->status;

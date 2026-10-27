@@ -203,11 +203,12 @@ RibUtils::get_zapi_route_from_t(const struct api_route_t &route)
 	api.nexthop_num = route.route_entry.size();
 	for (int i = 0; i < route.route_entry.size(); i++) {
 		const struct nhe_t &nh = route.route_entry[i];
-		api.nexthops[i].type = NEXTHOP_TYPE_IPV6_SEGMENTLIST;
+		api.nexthops[i].type = NEXTHOP_TYPE_IPV6;
 		api.nexthops[i].srte_color = nh.color;
 		api.nexthops[i].srte_color_flag = 1;
 		std::memcpy(&api.nexthops[i].gate.ipv6, nh.gate, 16);
-		api.nexthops[i].flags = ZAPI_NEXTHOP_FLAG_SRTE;
+		api.nexthops[i].flags =
+			ZAPI_NEXTHOP_FLAG_SRTE | ZAPI_NEXTHOP_FLAG_SRV6_TUNNEL;
 
 		api.nexthops[i].vrf_id = VPN_VRF_ID;
 	}

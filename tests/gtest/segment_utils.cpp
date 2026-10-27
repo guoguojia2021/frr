@@ -4,7 +4,7 @@
 #include <vector>
 #include <iostream>
 #include "lib/openbsd-tree.h"
-#include "pathd/pathd.h"
+#include "pathd_c.h"
 
 
 static std::vector<struct segment_t>
@@ -50,7 +50,6 @@ std::vector<struct segment_list_t> dump_segment_lists()
 		seg_list.name = s_list->name;
 		seg_list.refCount = s_list->refcount;
 		seg_list.flags = s_list->flags;
-		seg_list.status = s_list->status;
 		seg_list.segments = dump_segments(s_list);
 		res.push_back(seg_list);
 	}
@@ -72,16 +71,14 @@ bool compare_segment_list(const struct segment_list_t &a,
 {
 	// Grouped field comparison with full context output
 	if (a.name != b.name || a.refCount != b.refCount ||
-	    a.flags != b.flags || a.status != b.status) {
+	    a.flags != b.flags) {
 		std::cerr << "Mismatch in segment_list_t fields:\n"
 			  << "  name:     '" << a.name << "' vs '" << b.name
 			  << "'\n"
 			  << "  refCount: " << a.refCount << " vs "
 			  << b.refCount << "\n"
 			  << "  flags:    0x" << std::hex << a.flags << " vs 0x"
-			  << b.flags << "\n"
-			  << "  status:   0x" << std::hex << a.status
-			  << " vs 0x" << b.status << std::dec << "\n";
+			  << b.flags << std::dec << "\n";
 		return false;
 	}
 

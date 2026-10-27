@@ -16,6 +16,7 @@
 #include "zebra/router-id.h"
 #include "zebra/table_manager.h"
 #include "zebra/zapi_msg.h"
+#include "zapi_handlers.h"
 #include "zebra/zebra_mpls.h"
 #include "zebra/zebra_nhg.h"
 #include "zebra/zebra_nhg_private.h"

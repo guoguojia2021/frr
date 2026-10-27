@@ -62,7 +62,11 @@ struct nexthop_t {
 	 * */
 	std::string sidlist_name;
 	uint16_t flags;
-#define NEXTHOP_FLAG_IS_BACKUP (1 << 9)
+	/* NEXTHOP_FLAG_IS_BACKUP comes from lib/nexthop.h, which the prelude
+	 * force-includes ahead of every suite.  A local copy of it here was
+	 * stale: nexthop_utils.cpp masks a production struct nexthop's flags
+	 * with it, so it has to be lib/nexthop.h's value, not this file's.
+	 */
 	std::vector<nexthop_t> resolved;
 };
 
@@ -247,7 +251,6 @@ struct segment_list_t {
 	std::string name;
 	uint16_t refCount;
 	uint32_t flags;
-	uint32_t status;
 
 	// sorted by index
 	std::vector<segment_t> segments;
@@ -264,6 +267,7 @@ struct path_policy_t {
 	uint32_t color;
 	std::string endpoint;
 	uint32_t status;
+	bool sbfd;
 	std::vector<struct candidate_t> candidate_paths;
 };
 
@@ -295,6 +299,7 @@ struct api_segment_list_no_segment_t {
 struct api_srte_policy_t {
 	uint32_t color;
 	std::string endpoint;
+	bool sbfd;
 };
 
 struct api_srte_policy_candidate_path_t {

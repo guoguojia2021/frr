@@ -158,6 +158,68 @@ static struct prefix dump_compress_prefix(stream *s)
 }
 
 
+/*
+ * Mirror of zapi_nexthop_update_decode() in lib/zclient.c, which is static
+ * there and so unreachable from a suite.  Kept field-for-field in wire order so
+ * the copy decodes exactly what zebra queued; if that function changes, this
+ * one has to change with it.
+ */
+static bool gtest_nexthop_update_decode(stream *s, struct prefix *match,
+					struct zapi_route *nhr)
+{
+	uint32_t i;
+	uint16_t safi;
+
+	memset(nhr, 0, sizeof(*nhr));
+
+	STREAM_GETL(s, nhr->message);
+	STREAM_GETW(s, safi);
+	nhr->safi = (safi_t)safi;
+	STREAM_GETW(s, match->family);
+	STREAM_GETC(s, match->prefixlen);
+	switch (match->family) {
+	case AF_INET:
+		STREAM_GET(&match->u.prefix4.s_addr, s, IPV4_MAX_BYTELEN);
+		break;
+	case AF_INET6:
+		STREAM_GET(&match->u.prefix6, s, IPV6_MAX_BYTELEN);
+		break;
+	}
+	STREAM_GETW(s, nhr->prefix.family);
+	STREAM_GETC(s, nhr->prefix.prefixlen);
+	switch (nhr->prefix.family) {
+	case AF_INET:
+		STREAM_GET(&nhr->prefix.u.prefix4.s_addr, s, IPV4_MAX_BYTELEN);
+		break;
+	case AF_INET6:
+		STREAM_GET(&nhr->prefix.u.prefix6, s, IPV6_MAX_BYTELEN);
+		break;
+	default:
+		break;
+	}
+	if (CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE)) {
+		STREAM_GETL(s, nhr->srte_color);
+		STREAM_GETC(s, nhr->srte_color_flag);
+		STREAM_GETL(s, nhr->srte_backup_color);
+		STREAM_GETC(s, nhr->srte_backup_color_flag);
+	}
+
+	STREAM_GETC(s, nhr->type);
+	STREAM_GETW(s, nhr->instance);
+	STREAM_GETC(s, nhr->distance);
+	STREAM_GETL(s, nhr->metric);
+	STREAM_GETW(s, nhr->nexthop_num);
+
+	for (i = 0; i < nhr->nexthop_num; i++) {
+		if (zapi_nexthop_decode(s, &(nhr->nexthops[i]), 0, 0) != 0)
+			return false;
+	}
+
+	return true;
+stream_failure:
+	return false;
+}
+
 static struct msg_t dump_message(stream *s)
 {
 	struct msg_t dump_msg = {};
@@ -173,9 +235,12 @@ static struct msg_t dump_message(stream *s)
 		struct msg_policy_status_t &payload =
 			dump_msg.policy_notify_status;
 		payload.color = stream_getl(s);
-		// zsend_sr_policy_notify_status => stream_put_prefix
+		/* zsend_sr_policy_notify_status() writes endpoint->family ahead
+		 * of the prefix; dump_compress_prefix() starts at prefixlen.
+		 */
+		int family = stream_getc(s);
 		struct prefix p = dump_compress_prefix(s);
-		p.family = AF_INET6;
+		p.family = family;
 		common_utils::prefix2_prefix_t(&p, payload.prefix);
 		stream_forward_getp(s, SRTE_POLICY_NAME_MAX_LENGTH);
 		payload.status = stream_getl(s);
@@ -186,7 +251,7 @@ static struct msg_t dump_message(stream *s)
 
 		struct prefix match = {};
 		struct zapi_route nhr = {};
-		if (zapi_nexthop_update_decode(s, &match, &nhr)) {
+		if (gtest_nexthop_update_decode(s, &match, &nhr)) {
 			common_utils::prefix2_prefix_t(&match, payload.match);
 			common_utils::prefix2_prefix_t(&nhr.prefix,
 						       payload.nhr.prefix);
@@ -202,7 +267,7 @@ static struct msg_t dump_message(stream *s)
 			}
 		} else {
 			std::cout
-				<< "dump_message: zapi_nexthop_update_decode error"
+				<< "dump_message: gtest_nexthop_update_decode error"
 				<< std::endl;
 		}
 	} else {
@@ -227,6 +292,7 @@ std::vector<struct msg_t> dump_messages(struct zserv *client)
 			struct stream *s =
 				stream_fifo_pop_safe(client->obuf_fifo);
 			struct msg_t dump_msg = dump_message(s);
+			stream_free(s);
 			std::cout << "Msg #" << i << ": ";
 			print_msg_t(dump_msg);
 			res.push_back(dump_msg);

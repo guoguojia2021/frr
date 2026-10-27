@@ -504,7 +504,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 22,
+        "Command": 23,
         "NexthopUpdate": {
           "MatchPrefix": "3e4a:593b::9218:ff06",
           "NhrPrefix": "0::/0",
@@ -523,7 +523,7 @@
         }
       },
       {
-        "Command": 22,
+        "Command": 23,
         "NexthopUpdate": {
           "MatchPrefix": "40cb:6ec9::ac0f:e120",
           "NhrPrefix": "0::/0",
@@ -968,7 +968,7 @@
     },
     "MsgFifo": [
       {
-        "Command": 22,
+        "Command": 23,
         "NexthopUpdate": {
           "MatchPrefix": "50b1:a21::1c92:66cf",
           "NhrPrefix": "50b1:a21::1c92:66cf",
