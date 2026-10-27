@@ -229,6 +229,7 @@ AC_ARG_ENABLE(tcmalloc,
 [case "${enableval}" in
   yes) tcmalloc_enabled=true
 LIBS="$LIBS -Wl,--push-state,--no-as-needed,-ltcmalloc_minimal,--pop-state"
+AC_DEFINE([ENABLE_TC_MALLOC], [1], [Enable tcmalloc])
  ;;
   no)  tcmalloc_enabled=false ;;
   *) AC_MSG_ERROR([bad value ${enableval} for --enable-tcmalloc]) ;;

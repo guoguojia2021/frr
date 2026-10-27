@@ -19,8 +19,12 @@
 #include <link.h>
 #endif
 
+/* tcmalloc provides malloc() when it is linked in, so allocator statistics
+ * have to come from it: glibc's mallinfo() would report its own, never used
+ * arena and read back as all zeroes.
+ */
 #ifdef ENABLE_TC_MALLOC
-#include <google/malloc_extension_c.h>
+#include <gperftools/malloc_extension_c.h>
 #endif
 
 #include "log.h"
@@ -42,7 +46,27 @@ atomic_size_t max_malloc_memory = 0;
 static int show_memory_mallinfo(struct vty *vty)
 {
 	char buf[MTYPE_MEMSTR_LEN];
-#if defined(HAVE_MALLINFO2)
+#ifdef ENABLE_TC_MALLOC
+	struct mallinfo2 minfo = { 0 };
+	size_t heap = 0, inuse = 0, slack = 0;
+	size_t thr = 0, central = 0, xfer = 0;
+
+	/* gperftools' tc_mallinfo() squeezes these size_t counters into the
+	 * int fields of struct mallinfo, truncating anything past 2GB, so read
+	 * them directly instead.  Field mapping is gperftools' do_mallinfo().
+	 */
+	MallocExtension_GetNumericProperty("generic.heap_size", &heap);
+	MallocExtension_GetNumericProperty("generic.current_allocated_bytes", &inuse);
+	MallocExtension_GetNumericProperty("tcmalloc.slack_bytes", &slack);
+	MallocExtension_GetNumericProperty("tcmalloc.thread_cache_free_bytes", &thr);
+	MallocExtension_GetNumericProperty("tcmalloc.central_cache_free_bytes", &central);
+	MallocExtension_GetNumericProperty("tcmalloc.transfer_cache_free_bytes", &xfer);
+
+	minfo.arena = heap;
+	minfo.uordblks = inuse;
+	minfo.fordblks = slack;
+	minfo.fsmblks = thr + central + xfer;
+#elif defined(HAVE_MALLINFO2)
 	struct mallinfo2 minfo = mallinfo2();
 #elif defined(HAVE_MALLINFO)
 	struct mallinfo minfo = mallinfo();
@@ -84,7 +108,7 @@ static int show_memory_mallinfo(struct vty *vty)
 	vty_out(vty, "(see system documentation for 'mallinfo' for meaning)\n");
 	return 1;
 }
-#endif /* HAVE_MALLINFO */
+#endif /*  HAVE_MALLINFO2 || HAVE_MALLINFO */
 
 static int qmem_walker(void *arg, struct memgroup *mg, struct memtype *mt)
 {
@@ -163,9 +187,9 @@ DEFUN_NOSH (show_memory,
 	    "Show running system information\n"
 	    "Memory statistics\n")
 {
-#ifdef HAVE_MALLINFO
+#if defined(HAVE_MALLINFO2) || defined(HAVE_MALLINFO)
 	show_memory_mallinfo(vty);
-#endif /* HAVE_MALLINFO */
+#endif
 
 	qmem_walk(qmem_walker, vty);
 	return CMD_SUCCESS;
