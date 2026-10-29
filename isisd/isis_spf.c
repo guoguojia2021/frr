@@ -1229,7 +1229,8 @@ end:
 }
 
 static struct isis_adjacency *adj_find(struct list *adj_list, const uint8_t *id,
-				       int level, uint16_t mtid, int family)
+				     int level, uint16_t mtid, int family,
+				     const struct isis_ext_subtlvs *subtlvs)
 {
 	struct isis_adjacency *adj;
 	struct listnode *node;
@@ -1246,6 +1247,22 @@ static struct isis_adjacency *adj_find(struct list *adj_list, const uint8_t *id,
 		if (mtid == ISIS_MT_IPV4_UNICAST
 		    && !speaks(adj->nlpids.nlpids, adj->nlpids.count, family))
 			continue;
+#ifndef FABRICD
+		if (subtlvs && IS_SUBTLV(subtlvs, EXT_LLRI)) {
+			bool match = adj->circuit->circ_type == CIRCUIT_T_P2P
+				&& (uint32_t)adj->circuit->idx == subtlvs->local_llri;
+
+			if (IS_DEBUG_SPF_EVENTS)
+				zlog_debug(
+					"ISIS-SPF: L%d adjacency %pSY on %s LLRI local ID %u, circuit idx %u: %s",
+					level, id, adj->circuit->interface->name,
+					subtlvs->local_llri, (uint32_t)adj->circuit->idx,
+					match ? "matched" : "mismatch");
+			if (match)
+				return adj;
+			continue;
+		}
+#endif
 		return adj;
 	}
 
@@ -1484,7 +1501,7 @@ static void spf_adj_list_parse_tlv(struct isis_spftree *spftree,
 		struct isis_adjacency *adj;
 
 		adj = adj_find(adj_list, id, spftree->level, spftree->mtid,
-			       spftree->family);
+			       spftree->family, desig_is_id ? NULL : subtlvs);
 		if (!adj) {
 			XFREE(MTYPE_ISIS_SPF_ADJ, sadj);
 			return;

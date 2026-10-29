@@ -545,9 +545,29 @@ void tlvs_add_mt_p2p(struct isis_tlvs *tlvs, struct isis_circuit *circuit,
 		     uint8_t *id, uint32_t metric)
 {
 	struct isis_adjacency *adj = circuit->u.p2p.neighbor;
+	struct isis_ext_subtlvs *ext = circuit->ext;
+#ifndef FABRICD
+	struct isis_ext_subtlvs link_ext = {0};
+	bool init_admin_group = !ext;
+
+	if (ext)
+		link_ext = *ext;
+	else
+		/* copy_item_ext_subtlvs() requires an initialized bitmap. */
+		admin_group_init(&link_ext.ext_admin_group);
+	link_ext.local_llri = (uint32_t)circuit->idx;
+	link_ext.remote_llri = adj->ext_circuit_id;
+	ext = &link_ext;
+	SET_SUBTLV(ext, EXT_LLRI);
+#endif
 
 	tlvs_add_mt_set(circuit->area, tlvs, adj->mt_count, adj->mt_set, id,
-			metric, circuit->ext);
+			metric, ext);
+
+#ifndef FABRICD
+	if (init_admin_group)
+		admin_group_term(&link_ext.ext_admin_group);
+#endif
 }
 
 void mt_init(void)

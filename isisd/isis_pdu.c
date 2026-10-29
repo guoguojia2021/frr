@@ -252,8 +252,15 @@ static int process_p2p_hello(struct iih_info *iih)
 		adj->sys_type = ISIS_SYSTYPE_UNKNOWN;
 	}
 
+#ifndef FABRICD
+	uint32_t peer_ext_circuit_id = tw_adj ? tw_adj->local_circuit_id : 0;
+	bool ext_circuit_id_changed = adj->ext_circuit_id != peer_ext_circuit_id;
+
+	adj->ext_circuit_id = peer_ext_circuit_id;
+#else
 	if (tw_adj)
 		adj->ext_circuit_id = tw_adj->local_circuit_id;
+#endif
 
 	/* 8.2.6 Monitoring point-to-point adjacencies */
 	adj->hold_time = iih->holdtime;
@@ -261,6 +268,9 @@ static int process_p2p_hello(struct iih_info *iih)
 
 	bool changed;
 	isis_tlvs_to_adj(iih->tlvs, adj, &changed);
+#ifndef FABRICD
+	changed |= ext_circuit_id_changed;
+#endif
 	changed |= tlvs_to_adj_mt_set(iih->tlvs, iih->v4_usable, iih->v6_usable,
 				      adj);
 
