@@ -7,6 +7,7 @@
 #include <zebra.h>
 #include "json.h"
 #include "stream.h"
+#include "zclient.h"
 #include "bgpd/bgpd.h"
 #include "bgpd/bgp_aspath.h"
 #include "bgpd/bgp_ls.h"
@@ -772,25 +773,24 @@ done:
  */
 
 /*
- * Timer callback: retry link-state sync request periodically until cancelled.
- * This handles race conditions where ISIS may not be ready when BGP first
- * registers (e.g., ISIS not started yet, or mpls-te export not configured).
+ * Request a TED sync from the currently registered link-state producers.
+ *
+ * Triggered by the producer-registration notification (see
+ * bgp_zebra_opaque_notif_handler()); zebra replays the notification for
+ * producers that registered before us, so no periodic retry is needed.
  */
-static void bgp_ls_sync_retry_timer(struct event *thread)
+void bgp_ls_request_sync(struct bgp *bgp)
 {
-	struct bgp *bgp = EVENT_ARG(thread);
+	int ret;
 
-	if (!bgp || !bgp->ls_info || !bgp->ls_info->registered_ls_db)
+	if (!bgp_ls_is_registered(bgp))
 		return;
 
-	if (ls_request_sync(zclient) != 0)
-		zlog_warn("BGP-LS: Failed to request Link State sync (retry)");
+	ret = ls_request_sync(zclient);
+	if (ret == ZCLIENT_SEND_FAILURE)
+		zlog_warn("BGP-LS: Failed to request Link State database sync");
 	else if (BGP_DEBUG(zebra, ZEBRA) || BGP_DEBUG(linkstate, LINKSTATE))
-		zlog_debug("BGP-LS: Sent Link State sync request (retry)");
-
-	/* Re-arm timer for next retry */
-	event_add_timer(bm->master, bgp_ls_sync_retry_timer,
-		bgp, BGP_LS_SYNC_RETRY_INTERVAL, &bgp->ls_info->t_ls_sync);
+		zlog_debug("BGP-LS: Requested Link State database sync");
 }
 
 /*
@@ -812,15 +812,22 @@ bool bgp_ls_register(struct bgp *bgp)
 		return false;
 	}
 
-	/* Request initial TED synchronization from IGP */
-	if (ls_request_sync(zclient) != 0)
-		zlog_warn("BGP-LS: Failed to request initial Link State sync");
-
-	/* Start periodic retry timer to handle race conditions */
-	event_add_timer(bm->master, bgp_ls_sync_retry_timer,
-		bgp, BGP_LS_SYNC_RETRY_INTERVAL, &bgp->ls_info->t_ls_sync);
-
 	bgp->ls_info->registered_ls_db = true;
+
+	/*
+	 * Subscribe to producer-registration notifications. zebra replays a
+	 * notification immediately for producers that are already registered,
+	 * which triggers the initial TED sync; later producer restarts trigger
+	 * it again. This replaces the periodic sync retry timer.
+	 */
+	if (zclient_opaque_request_notify(zclient, LINK_STATE_SYNC) ==
+	    ZCLIENT_SEND_FAILURE) {
+		zlog_err("BGP-LS: Failed to register for Link State producer notifications");
+		bgp->ls_info->registered_ls_db = false;
+		if (ls_unregister(zclient, false) != 0)
+			zlog_err("BGP-LS: Failed to unregister from Link State database");
+		return false;
+	}
 
 	zlog_info("BGP-LS: Registered with Link State database for BGP instance %s",
 		  bgp->name_pretty);
@@ -863,8 +870,11 @@ void bgp_ls_zebra_connected(struct bgp *bgp)
 	if (bgp_ls_is_registered(bgp)) {
 		if (ls_register(zclient, false) != 0)
 			zlog_warn("BGP-LS: Failed to re-register with link-state database on zebra reconnect");
-		else
-			ls_request_sync(zclient);
+		if (zclient_opaque_request_notify(zclient, LINK_STATE_SYNC) ==
+		    ZCLIENT_SEND_FAILURE)
+			zlog_warn("BGP-LS: Failed to re-request link-state producer notifications");
+		/* zebra lost all opaque registrations across the restart */
+		bgp_ls_request_sync(bgp);
 	} else {
 		zlog_info("BGP-LS: Zebra reconnected, registering now");
 		bgp_ls_register(bgp);
@@ -885,6 +895,10 @@ bool bgp_ls_unregister(struct bgp *bgp)
 	if (!bgp_ls_is_registered(bgp))
 		return true;
 
+	if (zclient_opaque_drop_notify(zclient, LINK_STATE_SYNC) ==
+	    ZCLIENT_SEND_FAILURE)
+		zlog_warn("BGP-LS: Failed to drop Link State producer notifications");
+
 	/*
 	 * Clear the local registration flag *before* the zebra call.
 	 *
@@ -899,9 +913,6 @@ bool bgp_ls_unregister(struct bgp *bgp)
 	 * system a chance to recover.
 	 */
 	bgp->ls_info->registered_ls_db = false;
-
-	/* Cancel sync retry timer */
-	EVENT_OFF(bgp->ls_info->t_ls_sync);
 
 	if (ls_unregister(zclient, false) != 0) {
 		zlog_err("BGP-LS: Failed to unregister from Link State database");

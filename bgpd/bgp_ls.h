@@ -12,9 +12,6 @@
 
 extern struct zclient *zclient;
 
-/* Timeout in seconds between link-state sync retry requests */
-#define BGP_LS_SYNC_RETRY_INTERVAL 5
-
 struct bgp_ls {
 	/* Back-pointer to parent BGP instance */
 	struct bgp *bgp;
@@ -33,9 +30,6 @@ struct bgp_ls {
 
 	/* Link-state database registration status */
 	bool registered_ls_db;
-
-	/* Link-state sync retry timer */
-	struct event *t_ls_sync;
 };
 
 /* Function prototypes */
@@ -78,6 +72,7 @@ extern int bgp_nlri_parse_ls(struct peer *peer, struct attr *attr, struct bgp_nl
 /* BGP-LS registration with link-state database */
 extern bool bgp_ls_register(struct bgp *bgp);
 extern bool bgp_ls_unregister(struct bgp *bgp);
+extern void bgp_ls_request_sync(struct bgp *bgp);
 extern bool bgp_ls_is_registered(struct bgp *bgp);
 
 /* BGP-LS post-config hook registration */
