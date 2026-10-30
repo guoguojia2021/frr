@@ -136,12 +136,47 @@ def _expect_stats(r1, expected, count=30, wait=1):
     return result
 
 
+def _wait_ipv6_dad_complete(r1, count=60, wait=1):
+    """Block until no IPv6 address of r1 is still tentative."""
+
+    def _check():
+        out = r1.run("ip -6 addr show tentative")
+        addrs = [line.strip() for line in out.splitlines() if "inet6" in line]
+        if addrs:
+            return "addresses still tentative: {}".format(addrs)
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=count, wait=wait)
+    assert result is None, "IPv6 DAD did not complete: {}".format(result)
+
+
+def _wait_connected_converged(r1, count=60, wait=1):
+    """Wait until every connected/local route is in the FIB (DESIGN.md TC1 step 1)."""
+
+    def _check():
+        for afi in ("ip", "ipv6"):
+            output = json.loads(r1.vtysh_cmd(_summary_cmd(afi)))
+            for route in output.get("routes", []):
+                if route.get("type") not in ("connected", "local"):
+                    continue
+                if route.get("fib") != route.get("rib"):
+                    return "{}: type={} rib={} fib={}".format(
+                        afi, route.get("type"), route.get("rib"), route.get("fib")
+                    )
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=count, wait=wait)
+    assert result is None, "connected routes did not converge: {}".format(result)
+
+
 def _get_baseline(r1):
     """
-    Wait until no pending routes and the sent counters are stable across
-    two consecutive samples, then return baseline counters.
+    Wait for the topology to converge, then return baseline counters.
     B = ip4_sent + 2 * ip6_sent (see DESIGN.md section 3).
     """
+    _wait_ipv6_dad_complete(r1)
+    _wait_connected_converged(r1)
+
     holder = {"prev": None}
 
     def _check():
