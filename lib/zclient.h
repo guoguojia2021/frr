@@ -717,7 +717,11 @@ struct zapi_srte_tunnel {
 	mpls_label_t labels[MPLS_MAX_LABELS];
 };
 
-#define ZEBRA_SID_LIST_MAX_NUM 16
+/*
+ * Sidlist slots of one SRv6 policy: at most 64 explicit candidate paths
+ * plus 1 implicit (hidden, preference 0) candidate path.
+ */
+#define ZEBRA_SID_LIST_MAX_NUM (64 + 1)
 
 enum zapi_srte_tunnel_type {
 	SRTE_TUNNEL_TYPE_UNKNOWN = 0,

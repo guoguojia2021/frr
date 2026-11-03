@@ -331,9 +331,15 @@ static void path_zebra_encode_srv6_policy(struct zapi_sr_policy *zp,
 {
 	struct srte_candidate *cand;
 	uint32_t idx;
+	uint32_t cpath_max;
 
 	if (!group)
 		return;
+
+	/* the last slot belongs to the implicit (hidden) candidate path */
+	cpath_max = CHECK_FLAG(group->flags, F_CPATH_GROUP_HIDDEN)
+			    ? ZEBRA_SID_LIST_MAX_NUM
+			    : ZEBRA_SID_LIST_MAX_NUM - 1;
 
 	idx = zp->srv6_tunnel.path_num;
 	RB_FOREACH (cand, srte_candidate_pref_head, &group->candidate_paths) {
@@ -346,9 +352,9 @@ static void path_zebra_encode_srv6_policy(struct zapi_sr_policy *zp,
 		sl = cand->segment_list;
 		if (!sl)
 			continue;
-		if (idx >= ZEBRA_SID_LIST_MAX_NUM) {
-			zlog_warn("SR-TE policy %s: SRV6 sidlist count exceeds max (%d), skipping remaining",
-				  zp->name, ZEBRA_SID_LIST_MAX_NUM);
+		if (idx >= cpath_max) {
+			zlog_warn("SR-TE(%s, %u): cpath count reaches max (%u), skip the remaining cpaths",
+				  zp->name, zp->color, cpath_max);
 			break;
 		}
 
