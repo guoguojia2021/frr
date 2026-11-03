@@ -808,6 +808,13 @@ static struct ls_edge_key get_edge_key(struct ls_attributes *attr, bool dst)
 		key.family = AF_KEY_NODE;
 	}
 
+	/* Scope IS-IS Link IDs to the advertising node. The packed Link ID
+	 * pair remains part of the key, so non-IS-IS keys are unchanged.
+	 */
+	if (key.family == AF_LOCAL &&
+	    (attr->adv.origin == ISIS_L1 || attr->adv.origin == ISIS_L2))
+		key.adv = dst ? attr->edge_dst : attr->adv;
+
 	return key;
 }
 
@@ -2014,7 +2021,11 @@ struct ls_edge *ls_msg2edge(struct ls_ted *ted, struct ls_message *msg,
 		return NULL;
 
 	struct ls_attributes *attr = msg->data.attr;
-	struct ls_edge *edge = ls_find_edge_by_source(ted, attr);
+	struct ls_edge *edge;
+
+	if (attr->adv.origin == ISIS_L1 || attr->adv.origin == ISIS_L2)
+		attr->edge_dst = msg->remote_id;
+	edge = ls_find_edge_by_source(ted, attr);
 
 	switch (msg->event) {
 	case LS_MSG_EVENT_SYNC:

@@ -67,6 +67,16 @@ EXTRA_DIST += \
 
 
 if ISISD
+check_PROGRAMS += tests/isisd/test_isis_ted
+endif
+tests_isisd_test_isis_ted_CFLAGS = $(TESTS_CFLAGS)
+tests_isisd_test_isis_ted_CPPFLAGS = $(TESTS_CPPFLAGS)
+tests_isisd_test_isis_ted_LDADD = $(ISISD_TEST_LDADD)
+tests_isisd_test_isis_ted_SOURCES = tests/isisd/test_isis_ted.c tests/isisd/test_common.c
+EXTRA_DIST += tests/isisd/test_isis_ted.py
+
+
+if ISISD
 check_PROGRAMS += tests/isisd/test_isis_vertex_queue
 endif
 tests_isisd_test_isis_vertex_queue_CFLAGS = $(TESTS_CFLAGS)

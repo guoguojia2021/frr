@@ -207,6 +207,14 @@ tests_lib_test_idalloc_LDADD = $(ALL_TESTS_LDADD)
 tests_lib_test_idalloc_SOURCES = tests/lib/test_idalloc.c
 
 
+check_PROGRAMS += tests/lib/test_link_state
+tests_lib_test_link_state_CFLAGS = $(TESTS_CFLAGS)
+tests_lib_test_link_state_CPPFLAGS = $(TESTS_CPPFLAGS)
+tests_lib_test_link_state_LDADD = $(ALL_TESTS_LDADD)
+tests_lib_test_link_state_SOURCES = tests/lib/test_link_state.c
+EXTRA_DIST += tests/lib/test_link_state.py
+
+
 check_PROGRAMS += tests/lib/test_memory
 tests_lib_test_memory_CFLAGS = $(TESTS_CFLAGS)
 tests_lib_test_memory_CPPFLAGS = $(TESTS_CPPFLAGS)

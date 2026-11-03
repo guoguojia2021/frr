@@ -431,7 +431,8 @@ struct ls_edge_key {
 	struct in6_addr local_addr6;
 	struct in_addr remote_addr;
 	struct in6_addr remote_addr6;
-	uint64_t link_id;	/* local_id high 32 bits, remote_id low 32 bits */
+	struct ls_node_id adv; /* IS-IS AF_LOCAL node scope */
+	uint64_t link_id;      /* Packed local/remote ID pair, or node-pair hash */
 };
 
 /* Sentinel value indicating an uninitialized/invalid edge key */
@@ -483,8 +484,22 @@ macro_inline int edge_cmp(const struct ls_edge *edge1,
 
 	switch (edge1->key.family) {
 	case AF_LOCAL:
+		ret = numcmp(edge1->key.adv.origin, edge2->key.adv.origin);
+		if (ret != 0)
+			return ret;
+		if (edge1->key.adv.origin == ISIS_L1 || edge1->key.adv.origin == ISIS_L2) {
+			ret = memcmp(edge1->key.adv.id.iso.sys_id, edge2->key.adv.id.iso.sys_id,
+				     ISO_SYS_ID_LEN);
+			if (ret != 0)
+				return ret;
+			ret = numcmp(edge1->key.adv.id.iso.level, edge2->key.adv.id.iso.level);
+			if (ret != 0)
+				return ret;
+		}
+		ret = numcmp(edge1->key.link_id, edge2->key.link_id);
+		break;
 	case AF_KEY_NODE:
-		/* Link-ID based comparison (no IP addresses) */
+		/* Node-pair hash comparison (no IP addresses) */
 		ret = numcmp(edge1->key.link_id, edge2->key.link_id);
 		break;
 	case AF_UNSPEC:

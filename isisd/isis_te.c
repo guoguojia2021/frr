@@ -972,6 +972,10 @@ static struct ls_edge *get_edge(struct ls_ted *ted, struct ls_attributes *attr)
 		key.family = AF_KEY_NODE;
 	}
 
+	/* Scope IS-IS Link IDs to the advertising node */
+	if (key.family == AF_LOCAL)
+		key.adv = attr->adv;
+
 	/* Stop here if we don't got a valid key */
 	if (key.family == LS_KEY_INVALID)
 		return NULL;
