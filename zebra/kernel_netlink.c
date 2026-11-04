@@ -1194,6 +1194,12 @@ static int netlink_talk_info(int (*filter)(struct nlmsghdr *, ns_id_t,
 	struct nlsock *nl;
 
 	nl = kernel_netlink_nlsock_lookup(dp_info->sock);
+	if (!nl) {
+		flog_err(EC_ZEBRA_NETLINK_NOT_AVAILABLE,
+			 "%s: no netlink socket for sock %d", __func__,
+			 dp_info->sock);
+		return -1;
+	}
 	n->nlmsg_seq = dp_info->seq;
 	n->nlmsg_pid = nl->snl.nl_pid;
 
