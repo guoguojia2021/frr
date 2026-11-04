@@ -55,6 +55,7 @@ frr_northbound*
 /lib/test_sig
 /lib/test_skiplist
 /lib/test_srcdest_table
+/lib/test_srv6_usid
 /lib/test_stream
 /lib/test_table
 /lib/test_timer_correctness
