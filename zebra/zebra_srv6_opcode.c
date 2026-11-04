@@ -31,6 +31,12 @@
 #include "zebra/zserv.h"
 #include "zebra/zapi_msg.h"
 
+#ifdef HAVE_NETLINK
+#include <linux/neighbour.h>
+
+#include "zebra/rt_netlink.h"
+#endif
+
 DEFINE_MTYPE_STATIC(ZEBRA, ZSRV6_OPCODE, "SRv6 opcode SID");
 
 /* Global list of opcode SIDs (owns zebra_srv6_opcode_sid entries). */
@@ -357,6 +363,30 @@ opcode_sid_endx_nexthop_new(const struct zebra_srv6_opcode_sid *osid,
 }
 
 /*
+ * Publish one End.X ECMP path to bfdd.
+ *
+ * Only compressed (uSID) locators can appear as a sidlist hop, so only those
+ * are announced. The SID is normalised to block + function, the same form the
+ * End.X replay and bfdd's sidlist comparison use.
+ */
+static void opcode_sid_endx_notify(const struct zebra_srv6_opcode_sid *osid,
+				   int cmd)
+{
+	struct in6_addr key;
+
+	if (!osid || !osid->locator)
+		return;
+	if (!opcode_sid_endx_compressed(osid->locator, osid->ctx.behavior))
+		return;
+	if (osid->endx_ifname[0] == '\0')
+		return;
+
+	opcode_sid_hide_node(osid->locator, &osid->value, &key);
+	zsend_srv6_endx_sid_notify(cmd, &key, osid->endx_ifname,
+				   &osid->endx_nexthop);
+}
+
+/*
  * Install (or refresh) the route of an End.X SID.
  *
  * Every configured member of the SID becomes one nexthop of a single route, so
@@ -425,6 +455,9 @@ static int opcode_sid_endx_reinstall(const struct srv6_locator *locator,
 								     &ctx));
 		osid->installed = true;
 		members++;
+
+		/* Every usable member is one ECMP path on the bfdd side. */
+		opcode_sid_endx_notify(osid, ZEBRA_SRV6_ENDX_SID_ADD);
 
 		if (compressed) {
 			struct seg6local_context ctx_ua = ctx;
@@ -895,6 +928,91 @@ void zebra_srv6_opcode_sync_client(struct zserv *client,
 	}
 }
 
+/* Seed bfdd's neighbour cache with the kernel state of one replayed path.
+ *
+ * The event path learns neighbours through netlink notifications only; a
+ * client that connects after the entries were resolved would otherwise have
+ * no way to build the Ethernet header of the first probe until the next NUD
+ * change. Query exactly the (interface, nexthop) pairs of the End.X table
+ * instead of dumping the whole neighbour table.
+ */
+#ifdef HAVE_NETLINK
+static void
+opcode_sid_endx_replay_neigh(struct zserv *client,
+			     const struct zebra_srv6_opcode_sid *osid)
+{
+	struct interface *ifp;
+	struct ipaddr nexthop = osid->endx_nexthop;
+	struct ethaddr mac = {};
+	bool has_mac = false;
+	int ndm_state = NUD_FAILED;
+
+	if (!IS_IPADDR_V6(&nexthop))
+		return;
+
+	ifp = if_lookup_by_name(osid->endx_ifname, VRF_DEFAULT);
+	if (!ifp)
+		return;
+
+	if (netlink_get_neighbor_mac(&nexthop, ifp, &mac, &has_mac,
+				     &ndm_state) < 0)
+		return;
+
+	if (!has_mac || is_zero_mac(&mac))
+		return;
+	/* DELAY/PROBE are reachability-confirmation states: the cached
+	 * link-layer address is still valid and the kernel keeps forwarding
+	 * through it, so a bfdd that reconnects mid confirmation must still
+	 * receive the entry. Live netlink notifications never carry these
+	 * states, making the replay snapshot the only carrier.
+	 */
+	if (!(ndm_state
+	      & (NUD_REACHABLE | NUD_STALE | NUD_DELAY | NUD_PROBE
+		 | NUD_PERMANENT)))
+		return;
+
+	zsend_bfd_neigh_notify_client(client, ZEBRA_BFD_NEIGH_ADD, ifp,
+				      &nexthop, &mac, ndm_state);
+}
+#endif
+
+/*
+ * Replay the End.X ECMP table to a client that just connected.
+ *
+ * End.X notifications are otherwise emitted only while configuration changes,
+ * so a bfdd that connects after the locators were configured has to ask for
+ * the current state explicitly.
+ */
+void zebra_srv6_opcode_endx_replay(struct zserv *client)
+{
+	struct listnode *node;
+	struct zebra_srv6_opcode_sid *osid;
+
+	if (!g_opcode_sids || !client)
+		return;
+
+	for (ALL_LIST_ELEMENTS_RO(g_opcode_sids, node, osid)) {
+		struct in6_addr key;
+
+		if (!osid->installed)
+			continue;
+		if (!opcode_sid_endx_compressed(osid->locator,
+						osid->ctx.behavior))
+			continue;
+		if (osid->endx_ifname[0] == '\0')
+			continue;
+
+		opcode_sid_hide_node(osid->locator, &osid->value, &key);
+		zsend_srv6_endx_sid_notify_client(client,
+						  ZEBRA_SRV6_ENDX_SID_ADD, &key,
+						  osid->endx_ifname,
+						  &osid->endx_nexthop);
+#ifdef HAVE_NETLINK
+		opcode_sid_endx_replay_neigh(client, osid);
+#endif
+	}
+}
+
 int zebra_srv6_opcode_locator_end_add(struct srv6_locator *locator)
 {
 	struct listnode *node;
@@ -1133,6 +1251,9 @@ int zebra_srv6_opcode_del(struct srv6_locator *locator,
 			if (!IPV6_ADDR_SAME(&member->value, sid_value))
 				continue;
 
+			/* Withdraw the path while member is still complete. */
+			opcode_sid_endx_notify(member, ZEBRA_SRV6_ENDX_SID_DEL);
+
 			opcode_sid_uninstall(member);
 			listnode_delete(g_opcode_sids, member);
 			opcode_sid_free(member);
@@ -1191,6 +1312,9 @@ int zebra_srv6_opcode_endx_del(struct srv6_locator *locator,
 	 */
 	{
 		uint16_t prefixlen = osid->prefixlen;
+
+		/* Withdraw only this ECMP path, before freeing the member. */
+		opcode_sid_endx_notify(osid, ZEBRA_SRV6_ENDX_SID_DEL);
 
 		listnode_delete(g_opcode_sids, osid);
 		opcode_sid_free(osid);
@@ -1386,6 +1510,7 @@ void zebra_srv6_opcode_cleanup_locator(struct srv6_locator *locator)
 
 		/* Withdraw while osid is still complete. */
 		zebra_srv6_opcode_push_del(osid);
+		opcode_sid_endx_notify(osid, ZEBRA_SRV6_ENDX_SID_DEL);
 
 		opcode_sid_uninstall(osid);
 

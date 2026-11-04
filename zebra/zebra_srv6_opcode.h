@@ -123,6 +123,13 @@ void zebra_srv6_opcode_push_del(const struct zebra_srv6_opcode_sid *osid);
 void zebra_srv6_opcode_sync_client(struct zserv *client,
 				   const char *locator_name);
 
+/*
+ * alibgp: replay the local compressed End.X table (and the neighbour state of
+ * its nexthops) to a client that just connected, e.g. bfdd on zebra
+ * reconnect. ADD/DEL are otherwise emitted only on configuration changes.
+ */
+void zebra_srv6_opcode_endx_replay(struct zserv *client);
+
 /* Emit the opcode SID lines into a locator's running-config block. */
 void zebra_srv6_opcode_config_write(struct vty *vty,
 				    const struct srv6_locator *locator);

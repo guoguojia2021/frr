@@ -51,6 +51,7 @@
 #include "zebra/connected.h"
 #include "zebra/zebra_opaque.h"
 #include "zebra/zebra_srte.h"
+#include "zebra/zebra_srv6_opcode.h"
 #include "zebra/zebra_srv6.h"
 #include "zebra/zebra_trace.h"
 #ifdef HAVE_NETLINK
@@ -4532,6 +4533,18 @@ static void zsend_error_msg(struct zserv *client, enum zebra_error_types error,
 	zserv_send_message(client, s);
 }
 
+/* Serve a client's request to re-sync the local End.X SID table. The request
+ * carries no payload: the client wants every End.X path zebra knows.
+ */
+static void zread_srv6_endx_sid_get(ZAPI_HANDLER_ARGS)
+{
+	if (IS_ZEBRA_DEBUG_PACKET)
+		zlog_debug("%s: End.X replay requested by %s", __func__,
+			   zebra_route_string(client->proto));
+
+	zebra_srv6_opcode_endx_replay(client);
+}
+
 static void zserv_error_no_vrf(ZAPI_HANDLER_ARGS)
 {
 	if (IS_ZEBRA_DEBUG_PACKET && IS_ZEBRA_DEBUG_RECV)
@@ -4653,6 +4666,7 @@ void (*const zserv_handlers[])(ZAPI_HANDLER_ARGS) = {
 	[ZEBRA_TC_CLASS_DELETE] = zread_tc_class,
 	[ZEBRA_TC_FILTER_ADD] = zread_tc_filter,
 	[ZEBRA_TC_FILTER_DELETE] = zread_tc_filter,
+	[ZEBRA_SRV6_ENDX_SID_GET] = zread_srv6_endx_sid_get,
 };
 
 /*
