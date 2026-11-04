@@ -2307,6 +2307,20 @@ static void zread_nhg_add(ZAPI_HANDLER_ARGS)
 		return;
 	}
 
+	/*
+	 * IDs below ZEBRA_NHG_PROTO_LOWER are owned by zebra and stored in
+	 * both the content hash and the id hash.  If a client installs one,
+	 * the replace path frees the old NHE while it is still linked in the
+	 * content hash, so a later lookup dereferences freed memory.  Clients
+	 * allocate IDs from their own range (zclient_get_nhg_start()).
+	 */
+	if (api_nhg.id != 0 && api_nhg.id < ZEBRA_NHG_PROTO_LOWER) {
+		flog_warn(EC_ZEBRA_NEXTHOP_CREATION_FAILED,
+			  "%s: rejecting NHG id %u from proto %u: id is zebra-owned",
+			  __func__, api_nhg.id, api_nhg.proto);
+		return;
+	}
+
 	if ((!zapi_read_nexthops(client, NULL, api_nhg.nexthops, 0, 0,
 				 api_nhg.nexthop_num,
 				 api_nhg.backup_nexthop_num, &nhg, NULL))
