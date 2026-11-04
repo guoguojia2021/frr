@@ -3459,7 +3459,7 @@ static void zread_srv6_manager_get_locator_chunk(struct zserv *client,
 
 	/* Get data. */
 	STREAM_GETW(s, len);
-	if (len > SRV6_LOCNAME_SIZE) {
+	if (len >= SRV6_LOCNAME_SIZE) {
 		zlog_warn("%s: SRv6 locator name length %u exceeds maximum %d", __func__, len,
 			  SRV6_LOCNAME_SIZE);
 		goto stream_failure;
@@ -3484,7 +3484,7 @@ static void zread_srv6_manager_release_locator_chunk(struct zserv *client,
 
 	/* Get data. */
 	STREAM_GETW(s, len);
-	if (len > SRV6_LOCNAME_SIZE) {
+	if (len >= SRV6_LOCNAME_SIZE) {
 		zlog_warn("%s: SRv6 locator name length %u exceeds maximum %d", __func__, len,
 			  SRV6_LOCNAME_SIZE);
 		goto stream_failure;
@@ -3529,6 +3529,11 @@ static void zread_srv6_manager_get_srv6_sid(struct zserv *client,
 	}
 	if (CHECK_FLAG(flags, ZAPI_SRV6_MANAGER_SID_FLAG_HAS_LOCATOR)) {
 		STREAM_GETW(s, len);
+		if (len >= SRV6_LOCNAME_SIZE) {
+			zlog_warn("%s: SRv6 locator name length %u exceeds maximum %d",
+				  __func__, len, SRV6_LOCNAME_SIZE);
+			goto stream_failure;
+		}
 		STREAM_GET(locator, s, len);
 	}
 	static_only = CHECK_FLAG(flags,
@@ -3583,6 +3588,11 @@ static void zread_srv6_manager_get_locator(struct zserv *client,
 
 	/* Get data */
 	STREAM_GETW(s, len);
+	if (len >= SRV6_LOCNAME_SIZE) {
+		zlog_warn("%s: SRv6 locator name length %u exceeds maximum %d",
+			  __func__, len, SRV6_LOCNAME_SIZE);
+		goto stream_failure;
+	}
 	STREAM_GET(locator_name, s, len);
 
 	/* Call hook to get the locator info using wrapper */
