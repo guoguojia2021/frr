@@ -229,6 +229,58 @@ struct srv6_locator_chunk *srv6_locator_chunk_alloc(void)
 	return chunk;
 }
 
+/* Read the idx-th 16-bit uSID (0-based) out of a compressed SID.
+ * Byte-wise on purpose: avoids s6_addr16 portability and endianness issues.
+ */
+static uint16_t srv6_usid_get(const struct in6_addr *sid, uint8_t idx)
+{
+	uint8_t off;
+
+	assert(idx < SRV6_USID_MAX_HOPS);
+	off = SRV6_USID_BLOCK_BYTES + idx * SRV6_USID_HOP_BYTES;
+
+	return ((uint16_t)sid->s6_addr[off] << 8) | sid->s6_addr[off + 1];
+}
+
+uint8_t srv6_usid_hop_count(const struct in6_addr *sid)
+{
+	uint8_t i;
+
+	/* uSID value 0 is not assignable, so it marks the end of the list. */
+	for (i = 0; i < SRV6_USID_MAX_HOPS; i++)
+		if (srv6_usid_get(sid, i) == 0)
+			break;
+
+	return i;
+}
+
+bool srv6_usid_first_hop_is_endx(const struct in6_addr *sid)
+{
+	uint16_t first = srv6_usid_get(sid, 0);
+
+	if (first == 0)
+		return false;
+
+	/* A local End.X uSID is always formatted as 0xExxx or 0xFxxx. */
+	return (first >> 12) == 0xE || (first >> 12) == 0xF;
+}
+
+void srv6_usid_skip_first_hop(const struct in6_addr *sid, struct in6_addr *out)
+{
+	struct in6_addr tmp = {};
+	uint8_t hops = srv6_usid_hop_count(sid);
+
+	memcpy(tmp.s6_addr, sid->s6_addr, SRV6_USID_BLOCK_BYTES);
+
+	if (hops > 1)
+		memcpy(tmp.s6_addr + SRV6_USID_BLOCK_BYTES,
+		       sid->s6_addr + SRV6_USID_BLOCK_BYTES
+			       + SRV6_USID_HOP_BYTES,
+		       (size_t)(hops - 1) * SRV6_USID_HOP_BYTES);
+
+	*out = tmp;
+}
+
 void srv6_locator_copy(struct srv6_locator *copy,
 		       const struct srv6_locator *locator)
 {

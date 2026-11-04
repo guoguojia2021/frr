@@ -481,6 +481,26 @@ extern void srv6_locator_chunk_list_free(void *data);
 extern void srv6_locator_chunk_free(struct srv6_locator_chunk **chunk);
 extern void srv6_locator_copy(struct srv6_locator *copy,
 			      const struct srv6_locator *locator);
+
+/*
+ * uSID (compress-16 / uSID 32/16) helpers.
+ *
+ * A compressed SID packs a 32-bit block prefix followed by up to 6 16-bit
+ * uSIDs into a single IPv6 address, zero-padded at the tail. Example:
+ *   fd00:20c:c1:371:8b1::  ->  block fd00:20c, hops c1 / 371 / 8b1
+ *
+ * The 32-bit block length is fixed here: callers outside zebra (e.g. bfdd)
+ * have no access to the locator geometry.
+ */
+#define SRV6_USID_BLOCK_BYTES 4
+#define SRV6_USID_HOP_BYTES   2
+#define SRV6_USID_MAX_HOPS    6
+
+extern uint8_t srv6_usid_hop_count(const struct in6_addr *sid);
+extern bool srv6_usid_first_hop_is_endx(const struct in6_addr *sid);
+extern void srv6_usid_skip_first_hop(const struct in6_addr *sid,
+				     struct in6_addr *out);
+
 json_object *srv6_locator_chunk_json(const struct srv6_locator_chunk *chunk);
 json_object *srv6_locator_json(const struct srv6_locator *loc);
 json_object *srv6_locator_detailed_json(const struct srv6_locator *loc);
