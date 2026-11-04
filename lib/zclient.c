@@ -4239,7 +4239,15 @@ int zapi_sr_policy_decode(struct stream *s, struct zapi_sr_policy *zp)
 
 	STREAM_GETL(s, zp->color);
 	STREAM_GETC(s, zp->endpoint.family);
+	if (zp->endpoint.family != AF_INET
+	    && zp->endpoint.family != AF_INET6)
+		return -1;
 	STREAM_GET_PREFIX6(s, &zp->endpoint);
+	if ((zp->endpoint.family == AF_INET
+	     && zp->endpoint.prefixlen > IPV4_MAX_BITLEN)
+	    || (zp->endpoint.family == AF_INET6
+		&& zp->endpoint.prefixlen > IPV6_MAX_BITLEN))
+		return -1;
 	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
 
 	/* segment list of active candidate path */
@@ -4312,7 +4320,16 @@ int zapi_srv6_policy_decode(struct stream *s, struct zapi_sr_policy *zp)
 
 	STREAM_GETL(s, zp->color);
 	STREAM_GETC(s, zp->endpoint.family);
-	stream_get_prefix6(s, &zp->endpoint);
+	if (zp->endpoint.family != AF_INET
+	    && zp->endpoint.family != AF_INET6)
+		return -1;
+	if (!stream_get_prefix6(s, &zp->endpoint))
+		return -1;
+	if ((zp->endpoint.family == AF_INET
+	     && zp->endpoint.prefixlen > IPV4_MAX_BITLEN)
+	    || (zp->endpoint.family == AF_INET6
+		&& zp->endpoint.prefixlen > IPV6_MAX_BITLEN))
+		return -1;
 	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
 
 	STREAM_GETC(s, zp->tunnel_type);
@@ -4375,7 +4392,15 @@ int zapi_sr_policy_notify_status_decode(struct stream *s,
 
 	STREAM_GETL(s, zp->color);
 	STREAM_GETC(s, zp->endpoint.family);
+	if (zp->endpoint.family != AF_INET
+	    && zp->endpoint.family != AF_INET6)
+		return -1;
 	STREAM_GET_PREFIX6(s, &zp->endpoint);
+	if ((zp->endpoint.family == AF_INET
+	     && zp->endpoint.prefixlen > IPV4_MAX_BITLEN)
+	    || (zp->endpoint.family == AF_INET6
+		&& zp->endpoint.prefixlen > IPV6_MAX_BITLEN))
+		return -1;
 	STREAM_GET(&zp->name, s, SRTE_POLICY_NAME_MAX_LENGTH);
 	STREAM_GETL(s, zp->status);
 
