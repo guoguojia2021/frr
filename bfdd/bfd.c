@@ -20,12 +20,16 @@
 #include "bfd.h"
 #include "bfd_fpm.h"
 #include "bfd_db.h"
+#include "lib/srv6.h"
 
 DEFINE_MTYPE_STATIC(BFDD, BFDD_CONFIG, "long-lived configuration memory");
 DEFINE_MTYPE_STATIC(BFDD, BFDD_PROFILE, "long-lived profile memory");
 DEFINE_MTYPE_STATIC(BFDD, BFDD_SESSION_OBSERVER, "Session observer");
 DEFINE_MTYPE_STATIC(BFDD, BFDD_VRF, "BFD VRF");
 DEFINE_MTYPE_STATIC(BFDD, SBFD_REFLECTOR, "SBFD REFLECTOR");
+DEFINE_MTYPE_STATIC(BFDD, BFD_SRENDX, "SBFD SR END-X info");
+DEFINE_MTYPE_STATIC(BFDD, BFD_SRENDX_PATH, "SBFD SR END-X path");
+DEFINE_MTYPE_STATIC(BFDD, BFD_ND, "SBFD neighbour info");
 
 /*
  * Prototypes
@@ -467,9 +471,14 @@ int bfd_session_enable(struct bfd_session *bs)
 	 * port we wouldn't need a socket per session.
 	 */
 	if (bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO || bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT) {
-		psock = bp_peer_srh_socketv6(bs);
-		if (psock <= 0) {
-			zlog_err("bp_peer_srh_socketv6 error");
+		if (bs->segnum > 0
+		    && srv6_usid_first_hop_is_endx(&bs->seg_list[0]))
+			psock = bp_peer_raw_eth_socket(bs);
+		else
+			psock = bp_peer_srh_socketv6(bs);
+		if (psock < 0) {
+			zlog_err("sbfd socket create failed, bfd_name:%s",
+				 bs->bfd_name);
 			return 0;
 		}
 
@@ -2572,6 +2581,9 @@ void bfd_shutdown(void)
 	sbfd_discr_iterate(_sbfd_reflector_free, NULL);
 	assert(sbfd_rflt_hash->count == 0);
 
+	bfdd_sr_endx_flush();
+	bfdd_neigh_flush();
+
 	/* Now free the hashes themselves. */
 	hash_free(bfd_id_hash);
 	hash_free(bfd_key_hash);
@@ -2995,6 +3007,210 @@ void sbfd_reflector_flush()
 {
 	sbfd_discr_iterate(_sbfd_reflector_free, NULL);
 	return;
+}
+
+static inline int bfd_sr_endx_info_compare(const struct bfd_sr_endx_info *a,
+					   const struct bfd_sr_endx_info *b)
+{
+	return memcmp(&a->sid, &b->sid, sizeof(a->sid));
+}
+RB_GENERATE(bfd_sr_endx_info_head, bfd_sr_endx_info, entry,
+	    bfd_sr_endx_info_compare)
+
+struct bfd_sr_endx_info_head bfd_sr_endx_info_tree =
+	RB_INITIALIZER(&bfd_sr_endx_info_tree);
+
+struct bfd_sr_endx_info *bfdd_sr_endx_find(const struct in6_addr *sid)
+{
+	struct bfd_sr_endx_info search = {};
+
+	search.sid = *sid;
+
+	return RB_FIND(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, &search);
+}
+
+static struct bfd_sr_endx_path *
+bfdd_sr_endx_path_find(const struct bfd_sr_endx_info *bi, const char *ifname,
+		       const struct ipaddr *nexthop)
+{
+	struct bfd_sr_endx_path *path;
+	struct listnode *node;
+
+	for (ALL_LIST_ELEMENTS_RO(bi->paths, node, path))
+		if (!strcmp(path->ifname, ifname)
+		    && !ipaddr_cmp(&path->nexthop, nexthop))
+			return path;
+
+	return NULL;
+}
+
+void bfdd_sr_endx_path_add(const struct in6_addr *sid, const char *ifname,
+			   const struct ipaddr *nexthop)
+{
+	struct bfd_sr_endx_info *bi;
+	struct bfd_sr_endx_path *path;
+
+	bi = bfdd_sr_endx_find(sid);
+	if (!bi) {
+		bi = XCALLOC(MTYPE_BFD_SRENDX, sizeof(*bi));
+		bi->sid = *sid;
+		bi->paths = list_new();
+		RB_INSERT(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, bi);
+	}
+
+	if (bfdd_sr_endx_path_find(bi, ifname, nexthop)) {
+		zlog_info("%s: End.X path already cached: sid=%pI6 interface=%s nexthop=%pIA paths=%u",
+			  __func__, sid, ifname, nexthop,
+			  listcount(bi->paths));
+		return;
+	}
+
+	path = XCALLOC(MTYPE_BFD_SRENDX_PATH, sizeof(*path));
+	strlcpy(path->ifname, ifname, sizeof(path->ifname));
+	path->nexthop = *nexthop;
+	listnode_add(bi->paths, path);
+	zlog_info("%s: cached End.X path: sid=%pI6 interface=%s nexthop=%pIA paths=%u",
+		  __func__, sid, ifname, nexthop, listcount(bi->paths));
+}
+
+void bfdd_sr_endx_path_del(const struct in6_addr *sid, const char *ifname,
+			   const struct ipaddr *nexthop)
+{
+	struct bfd_sr_endx_info *bi;
+	struct bfd_sr_endx_path *path;
+	struct listnode *node;
+
+	bi = bfdd_sr_endx_find(sid);
+	if (!bi) {
+		zlog_info("%s: End.X SID not found: sid=%pI6 interface=%s nexthop=%pIA",
+			  __func__, sid, ifname, nexthop);
+		return;
+	}
+
+	path = bfdd_sr_endx_path_find(bi, ifname, nexthop);
+	if (!path) {
+		zlog_info("%s: End.X path not found: sid=%pI6 interface=%s nexthop=%pIA cached-paths=%u",
+			  __func__, sid, ifname, nexthop,
+			  listcount(bi->paths));
+		for (ALL_LIST_ELEMENTS_RO(bi->paths, node, path))
+			zlog_info("%s: cached End.X path: sid=%pI6 interface=%s nexthop=%pIA",
+				  __func__, &bi->sid, path->ifname,
+				  &path->nexthop);
+		return;
+	}
+
+	listnode_delete(bi->paths, path);
+	XFREE(MTYPE_BFD_SRENDX_PATH, path);
+
+	zlog_info("%s: deleted End.X path: sid=%pI6 interface=%s nexthop=%pIA remaining-paths=%u",
+		  __func__, sid, ifname, nexthop, listcount(bi->paths));
+
+	if (listcount(bi->paths) > 0)
+		return;
+
+	RB_REMOVE(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, bi);
+	list_delete(&bi->paths);
+	XFREE(MTYPE_BFD_SRENDX, bi);
+	zlog_info("%s: removed empty End.X SID entry: sid=%pI6", __func__,
+		  sid);
+}
+
+void bfdd_sr_endx_flush(void)
+{
+	struct bfd_sr_endx_info *bi, *safe;
+	struct bfd_sr_endx_path *path;
+
+	RB_FOREACH_SAFE (bi, bfd_sr_endx_info_head, &bfd_sr_endx_info_tree,
+			 safe) {
+		while (listcount(bi->paths) > 0) {
+			path = listnode_head(bi->paths);
+			listnode_delete(bi->paths, path);
+			XFREE(MTYPE_BFD_SRENDX_PATH, path);
+		}
+
+		RB_REMOVE(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, bi);
+		list_delete(&bi->paths);
+		XFREE(MTYPE_BFD_SRENDX, bi);
+	}
+}
+
+static inline int bfd_nd_info_compare(const struct bfd_nd_info *a,
+				      const struct bfd_nd_info *b)
+{
+	if (a->ifindex < b->ifindex)
+		return -1;
+	if (a->ifindex > b->ifindex)
+		return 1;
+
+	return ipaddr_cmp(&a->ipaddr, &b->ipaddr);
+}
+RB_GENERATE(bfd_nd_info_head, bfd_nd_info, entry, bfd_nd_info_compare)
+
+struct bfd_nd_info_head bfd_nd_info_tree = RB_INITIALIZER(&bfd_nd_info_tree);
+
+struct bfd_nd_info *bfdd_neigh_find(int ifindex, const struct ipaddr *ipaddr)
+{
+	struct bfd_nd_info search = {};
+
+	search.ifindex = ifindex;
+	search.ipaddr = *ipaddr;
+
+	return RB_FIND(bfd_nd_info_head, &bfd_nd_info_tree, &search);
+}
+
+bool bfdd_neigh_usable(const struct bfd_nd_info *nd)
+{
+	if (!nd || is_zero_mac(&nd->mac))
+		return false;
+
+	/* DELAY/PROBE are reachability-confirmation states: the cached
+	 * link-layer address is still valid and the kernel keeps sending
+	 * through it, so excluding them would drop probes for seconds on
+	 * every STALE -> reachable transition.
+	 */
+	return !!(nd->ndm_state
+		  & (ZEBRA_NEIGH_STATE_REACHABLE | ZEBRA_NEIGH_STATE_STALE
+		     | ZEBRA_NEIGH_STATE_DELAY | ZEBRA_NEIGH_STATE_PROBE
+		     | ZEBRA_NEIGH_STATE_PERMANENT));
+}
+
+void bfdd_neigh_update(int ifindex, const struct ipaddr *ipaddr,
+		       const struct ethaddr *mac, uint32_t ndm_state)
+{
+	struct bfd_nd_info *nd;
+
+	nd = bfdd_neigh_find(ifindex, ipaddr);
+	if (!nd) {
+		nd = XCALLOC(MTYPE_BFD_ND, sizeof(*nd));
+		nd->ifindex = ifindex;
+		nd->ipaddr = *ipaddr;
+		RB_INSERT(bfd_nd_info_head, &bfd_nd_info_tree, nd);
+	}
+
+	nd->mac = *mac;
+	nd->ndm_state = ndm_state;
+}
+
+void bfdd_neigh_del(int ifindex, const struct ipaddr *ipaddr)
+{
+	struct bfd_nd_info *nd;
+
+	nd = bfdd_neigh_find(ifindex, ipaddr);
+	if (!nd)
+		return;
+
+	RB_REMOVE(bfd_nd_info_head, &bfd_nd_info_tree, nd);
+	XFREE(MTYPE_BFD_ND, nd);
+}
+
+void bfdd_neigh_flush(void)
+{
+	struct bfd_nd_info *nd, *safe;
+
+	RB_FOREACH_SAFE (nd, bfd_nd_info_head, &bfd_nd_info_tree, safe) {
+		RB_REMOVE(bfd_nd_info_head, &bfd_nd_info_tree, nd);
+		XFREE(MTYPE_BFD_ND, nd);
+	}
 }
 
 struct bfd_session_name_match_unique {

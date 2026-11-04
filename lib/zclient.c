@@ -5507,6 +5507,137 @@ int zclient_neigh_ip_decode(struct stream *s, struct zapi_neigh_ip *api)
 	return -1;
 }
 
+/* Message format:
+ * - header: command, vrf
+ * - 16 bytes: normalised SID (block + function, node uSID stripped)
+ * - c: interface name length, X bytes: interface name
+ * - c: nexthop family, 4 or 16 bytes: nexthop address
+ */
+int zclient_srv6_endx_sid_encode(struct stream *s, int cmd,
+				 const struct in6_addr *sid,
+				 const char *ifname,
+				 const struct ipaddr *nexthop)
+{
+	uint8_t len;
+	int family = ipaddr_family(nexthop);
+
+	if (family != AF_INET && family != AF_INET6)
+		return -1;
+
+	zclient_create_header(s, cmd, VRF_DEFAULT);
+	stream_put(s, sid, sizeof(*sid));
+
+	len = ifname ? strlen(ifname) : 0;
+	if (len >= IFNAMSIZ)
+		return -1;
+	stream_putc(s, len);
+	if (len)
+		stream_put(s, ifname, len);
+
+	stream_putc(s, family);
+	if (family == AF_INET6)
+		stream_put(s, &nexthop->ipaddr_v6, sizeof(struct in6_addr));
+	else
+		stream_put(s, &nexthop->ipaddr_v4, sizeof(struct in_addr));
+
+	return 0;
+}
+
+int zclient_srv6_endx_sid_decode(struct stream *s,
+				 struct zapi_srv6_endx_sid *api)
+{
+	uint8_t ifnamelen;
+	uint8_t family;
+
+	STREAM_GET(&api->sid, s, sizeof(api->sid));
+
+	STREAM_GETC(s, ifnamelen);
+	if (ifnamelen >= IFNAMSIZ)
+		return -1;
+	STREAM_GET(api->ifname, s, ifnamelen);
+	api->ifname[ifnamelen] = '\0';
+
+	STREAM_GETC(s, family);
+	memset(&api->nexthop, 0, sizeof(api->nexthop));
+	if (family == AF_INET6) {
+		api->nexthop.ipa_type = IPADDR_V6;
+		STREAM_GET(&api->nexthop.ipaddr_v6, s,
+			   sizeof(struct in6_addr));
+	} else if (family == AF_INET) {
+		api->nexthop.ipa_type = IPADDR_V4;
+		STREAM_GET(&api->nexthop.ipaddr_v4, s, sizeof(struct in_addr));
+	} else {
+		return -1;
+	}
+
+	return 0;
+ stream_failure:
+	return -1;
+}
+
+/* Message format:
+ * - header: command, vrf
+ * - c: address family (AF_INET6 only)
+ * - 16 bytes: IPv6 address
+ * - c: interface name length, X bytes: interface name
+ * - l: interface index
+ * - 6 bytes: link-layer address
+ * - l: NUD state
+ */
+int zclient_bfd_neigh_encode(struct stream *s, int cmd,
+			     const struct interface *ifp,
+			     const struct ipaddr *ipaddr,
+			     const struct ethaddr *mac, uint32_t ndm_state)
+{
+	uint8_t len;
+
+	if (ipaddr_family(ipaddr) != AF_INET6)
+		return -1;
+
+	len = strlen(ifp->name);
+	if (len >= IFNAMSIZ)
+		return -1;
+
+	zclient_create_header(s, cmd, ifp->vrf->vrf_id);
+	stream_putc(s, AF_INET6);
+	stream_put(s, &ipaddr->ipaddr_v6, sizeof(struct in6_addr));
+	stream_putc(s, len);
+	stream_put(s, ifp->name, len);
+	stream_putl(s, ifp->ifindex);
+	stream_put(s, mac, sizeof(*mac));
+	stream_putl(s, ndm_state);
+
+	return 0;
+}
+
+int zclient_bfd_neigh_decode(struct stream *s, struct zapi_bfd_neigh *api)
+{
+	uint8_t ifnamelen;
+	uint8_t family;
+
+	STREAM_GETC(s, family);
+	if (family != AF_INET6)
+		return -1;
+
+	memset(&api->ipaddr, 0, sizeof(api->ipaddr));
+	api->ipaddr.ipa_type = IPADDR_V6;
+	STREAM_GET(&api->ipaddr.ipaddr_v6, s, sizeof(struct in6_addr));
+
+	STREAM_GETC(s, ifnamelen);
+	if (ifnamelen >= IFNAMSIZ)
+		return -1;
+	STREAM_GET(api->ifname, s, ifnamelen);
+	api->ifname[ifnamelen] = '\0';
+
+	STREAM_GETL(s, api->ifindex);
+	STREAM_GET(&api->mac, s, sizeof(api->mac));
+	STREAM_GETL(s, api->ndm_state);
+
+	return 0;
+ stream_failure:
+	return -1;
+}
+
 int zclient_send_zebra_gre_request(struct zclient *client,
 				   struct interface *ifp)
 {

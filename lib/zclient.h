@@ -264,6 +264,16 @@ typedef enum {
 	 */
 	ZEBRA_SRV6_LOCATOR_SID_ADD,
 	ZEBRA_SRV6_LOCATOR_SID_DEL,
+	/*
+	 * BFD-private notifications for SBFD sidlists whose first hop is a
+	 * local End.X uSID. ADD/DEL carry one ECMP path each and are only
+	 * delivered to BFD clients; GET asks zebra to replay the table.
+	 */
+	ZEBRA_SRV6_ENDX_SID_ADD,
+	ZEBRA_SRV6_ENDX_SID_DEL,
+	ZEBRA_SRV6_ENDX_SID_GET,
+	ZEBRA_BFD_NEIGH_ADD,
+	ZEBRA_BFD_NEIGH_DEL,
 } zebra_message_types_t;
 /* Zebra message types. Please update the corresponding
  * command_types array with any changes!
@@ -1032,6 +1042,42 @@ int zclient_neigh_ip_decode(struct stream *s, struct zapi_neigh_ip *api);
 int zclient_neigh_ip_encode(struct stream *s, uint16_t cmd, union sockunion *in,
 			    union sockunion *out, struct interface *ifp,
 			    int ndm_state, int ip_len);
+
+/*
+ * BFD-private End.X SID notification. SID is the normalised compressed form
+ * (block 32 bits + function 16 bits, node uSID stripped by zebra).
+ */
+struct zapi_srv6_endx_sid {
+	struct in6_addr sid;
+	char ifname[IFNAMSIZ];
+	struct ipaddr nexthop;
+};
+
+int zclient_srv6_endx_sid_encode(struct stream *s, int cmd,
+				 const struct in6_addr *sid,
+				 const char *ifname,
+				 const struct ipaddr *nexthop);
+int zclient_srv6_endx_sid_decode(struct stream *s,
+				 struct zapi_srv6_endx_sid *api);
+
+/*
+ * BFD-private neighbour notification. Unlike the generic zapi_neigh_ip it
+ * carries the link-layer address and the interface identity, which bfdd
+ * needs to build the Ethernet header of End.X probes.
+ */
+struct zapi_bfd_neigh {
+	char ifname[IFNAMSIZ];
+	ifindex_t ifindex;
+	struct ipaddr ipaddr;
+	struct ethaddr mac;
+	uint32_t ndm_state;
+};
+
+int zclient_bfd_neigh_encode(struct stream *s, int cmd,
+			     const struct interface *ifp,
+			     const struct ipaddr *ipaddr,
+			     const struct ethaddr *mac, uint32_t ndm_state);
+int zclient_bfd_neigh_decode(struct stream *s, struct zapi_bfd_neigh *api);
 
 /*
  * We reserve the top 4 bits for l2-NHG, everything else

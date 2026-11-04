@@ -461,6 +461,41 @@ struct sbfd_reflector {
 	uint16_t family;
 };
 
+/* One ECMP member of a local End.X SID. */
+struct bfd_sr_endx_path {
+	char ifname[IFNAMSIZ];
+	struct ipaddr nexthop;
+};
+
+/* Local compressed End.X SID, keyed by the normalised SID
+ * (block 32 bits + func 16 bits, node uSID stripped by zebra).
+ */
+struct bfd_sr_endx_info {
+	RB_ENTRY(bfd_sr_endx_info) entry;
+	struct in6_addr sid;
+	struct list *paths; /* struct bfd_sr_endx_path * */
+};
+
+RB_HEAD(bfd_sr_endx_info_head, bfd_sr_endx_info);
+RB_PROTOTYPE(bfd_sr_endx_info_head, bfd_sr_endx_info, entry,
+	     bfd_sr_endx_info_compare);
+
+extern struct bfd_sr_endx_info_head bfd_sr_endx_info_tree;
+
+/* IPv6 neighbour cache fed by zebra, keyed by (ifindex, ipaddr). */
+struct bfd_nd_info {
+	RB_ENTRY(bfd_nd_info) entry;
+	int ifindex;
+	struct ipaddr ipaddr;
+	struct ethaddr mac;
+	uint32_t ndm_state;
+};
+
+RB_HEAD(bfd_nd_info_head, bfd_nd_info);
+RB_PROTOTYPE(bfd_nd_info_head, bfd_nd_info, entry, bfd_nd_info_compare);
+
+extern struct bfd_nd_info_head bfd_nd_info_tree;
+
 /* States defined per 4.1 */
 #define PTM_BFD_ADM_DOWN 0
 #define PTM_BFD_DOWN 1
@@ -607,6 +642,7 @@ int bp_peer_socketv6(struct bfd_session *bs);
 int bp_echo_socket(const struct vrf *vrf);
 int bp_echov6_socket(const struct vrf *vrf);
 int bp_peer_srh_socketv6(struct bfd_session *bs);
+int bp_peer_raw_eth_socket(struct bfd_session *bs);
 int bp_sbfd_socket(const struct vrf *vrf);
 int bp_initv6_socket(const struct vrf *vrf);
 
@@ -615,6 +651,11 @@ void ptm_bfd_echo_snd(struct bfd_session *bfd);
 void ptm_bfd_echo_fp_snd(struct bfd_session *bfd);
 void ptm_sbfd_echo_snd(struct bfd_session *bfd);
 void ptm_sbfd_initiator_snd(struct bfd_session *bfd, int fbit);
+
+/* Send an sbfd packet whose first sidlist hop is a local End.X uSID. */
+int bp_raw_sbfd_endx_send(struct bfd_session *bfd, uint8_t *data,
+			  size_t datalen, const struct in6_addr *inner_sip,
+			  uint16_t src_port, uint16_t dst_port);
 
 void bfd_recv_cb(struct event *t);
 
@@ -924,6 +965,22 @@ void bfd_dplane_show_counters(struct vty *vty);
 struct sbfd_reflector *sbfd_reflector_new(const uint32_t discr, struct sockaddr_any *sip);
 void sbfd_reflector_free(const uint32_t discr);
 void sbfd_reflector_flush(void);
+
+/* sbfd End.X SID table */
+struct bfd_sr_endx_info *bfdd_sr_endx_find(const struct in6_addr *sid);
+void bfdd_sr_endx_path_add(const struct in6_addr *sid, const char *ifname,
+			   const struct ipaddr *nexthop);
+void bfdd_sr_endx_path_del(const struct in6_addr *sid, const char *ifname,
+			   const struct ipaddr *nexthop);
+void bfdd_sr_endx_flush(void);
+
+/* sbfd neighbour table */
+struct bfd_nd_info *bfdd_neigh_find(int ifindex, const struct ipaddr *ipaddr);
+void bfdd_neigh_update(int ifindex, const struct ipaddr *ipaddr,
+		       const struct ethaddr *mac, uint32_t ndm_state);
+void bfdd_neigh_del(int ifindex, const struct ipaddr *ipaddr);
+void bfdd_neigh_flush(void);
+bool bfdd_neigh_usable(const struct bfd_nd_info *nd);
 
 /*sbfd*/
 void ptm_sbfd_echo_sess_dn(struct bfd_session *bfd, uint8_t diag);

@@ -34,6 +34,7 @@
 #include "lib/sockopt.h"
 #include "lib/checksum.h"
 #include "lib/network.h"
+#include "lib/srv6.h"
 
 #include "bfd.h"
 #include "bfd_fpm.h"
@@ -2055,6 +2056,7 @@ int _ptm_sbfd_init_send(struct bfd_session *bfd, const void *data, size_t datale
 	struct in6_addr *segment_list = NULL;
 	struct in6_addr peer;
 	struct in6_addr local;
+	int rv;
 
 	if (!bvrf)
 		return -1;
@@ -2069,11 +2071,24 @@ int _ptm_sbfd_init_send(struct bfd_session *bfd, const void *data, size_t datale
 	peer = bfd->key.peer;
 
 	/*SBFD Control pkt dst port should be 7784, src port can be any but NOT 7784 according to RFC7881 */
-	if (bp_raw_sbfd_red_send(sd, (uint8_t *)data, datalen, bfd->key.family, &bfd->out_sip6,
-				 &local, &peer, NULL,
-				 CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_MH) ? BFD_DEF_MHOP_DEST_PORT
-									  : BFD_DEFDESTPORT,
-				 BFD_DEF_SBFD_DEST_PORT, seg_num, segment_list) < 0) {
+	if (bfd->segnum > 0 && srv6_usid_first_hop_is_endx(&bfd->seg_list[0])) {
+		rv = bp_raw_sbfd_endx_send(
+			bfd, (uint8_t *)data, datalen, &local,
+			CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_MH)
+				? BFD_DEF_MHOP_DEST_PORT
+				: BFD_DEFDESTPORT,
+			BFD_DEF_SBFD_DEST_PORT);
+	} else {
+		rv = bp_raw_sbfd_red_send(
+			sd, (uint8_t *)data, datalen, bfd->key.family,
+			&bfd->out_sip6, &local, &peer, NULL,
+			CHECK_FLAG(bfd->flags, BFD_SESS_FLAG_MH)
+				? BFD_DEF_MHOP_DEST_PORT
+				: BFD_DEFDESTPORT,
+			BFD_DEF_SBFD_DEST_PORT, seg_num, segment_list);
+	}
+
+	if (rv < 0) {
 		if (bfd->stats.tx_fail_pkt <= 1) {
 			char dst[INET6_ADDRSTRLEN] = { 0 };
 
@@ -2111,6 +2126,7 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 	struct in6_addr *segment_list = NULL;
 	struct in6_addr peer;
 	struct in6_addr local;
+	int rv;
 
 	if (!bvrf)
 		return -1;
@@ -2125,9 +2141,20 @@ static int _ptm_sbfd_echo_send(struct bfd_session *bfd, const void *data, size_t
 	peer = bfd->key.peer;
 
 	/*SBFD echo pkt dst port should use BFD Echo port 3785, src port can be any according to RFC7881*/
-	if (bp_raw_sbfd_red_send(sd, (uint8_t *)data, datalen, bfd->key.family, &bfd->out_sip6,
-				 &local, &peer, &bfd->outer_dip, BFD_DEF_ECHO_PORT,
-				 BFD_DEF_ECHO_PORT, seg_num, segment_list) < 0) {
+	if (bfd->segnum > 0 && srv6_usid_first_hop_is_endx(&bfd->seg_list[0])) {
+		rv = bp_raw_sbfd_endx_send(bfd, (uint8_t *)data, datalen,
+					   &local, BFD_DEF_ECHO_PORT,
+					   BFD_DEF_ECHO_PORT);
+	} else {
+		rv = bp_raw_sbfd_red_send(sd, (uint8_t *)data, datalen,
+					  bfd->key.family, &bfd->out_sip6,
+					  &local, &peer, &bfd->outer_dip,
+					  BFD_DEF_ECHO_PORT,
+					  BFD_DEF_ECHO_PORT, seg_num,
+					  segment_list);
+	}
+
+	if (rv < 0) {
 		if (bfd->stats.tx_fail_pkt <= 1) {
 			char dst[INET6_ADDRSTRLEN] = { 0 };
 
@@ -2355,6 +2382,25 @@ int bp_peer_srh_socketv6(struct bfd_session *bs)
 		close(sd);
 		return -1;
 	}
+
+	return sd;
+}
+
+int bp_peer_raw_eth_socket(struct bfd_session *bs)
+{
+	int sd;
+
+	frr_with_privs(&bglobal.bfdd_privs) {
+		sd = vrf_socket(AF_PACKET, SOCK_RAW, IPPROTO_IP,
+				bs->vrf->vrf_id, NULL);
+	}
+	if (sd < 0) {
+		zlog_err("eth-new: failed to create socket: %s",
+			  strerror(errno));
+		return -1;
+	}
+
+	bp_set_prio(sd, SOCK_OPT_PRIO_HIGH);
 
 	return sd;
 }
@@ -2876,6 +2922,289 @@ static int bp_raw_sbfd_red_send(int sd, uint8_t *data, size_t datalen, uint16_t 
 
 		return ret;
 	}
+
+	return 0;
+}
+
+static void bp_sbfd_encap_ether(struct ether_header *eth,
+				const uint8_t *smac, const uint8_t *dmac,
+				uint16_t ether_type)
+{
+	memcpy(eth->ether_shost, smac, ETH_ALEN);
+	memcpy(eth->ether_dhost, dmac, ETH_ALEN);
+	eth->ether_type = htons(ether_type);
+}
+
+/* Pick the first usable ECMP member of a local End.X SID.
+ *
+ * "Usable" means the outgoing interface exists and is operative and the
+ * neighbour cache holds a valid MAC for its nexthop. Members are tried in
+ * notification order, so a failed member is transparently skipped.
+ */
+static struct interface *sbfd_endx_if_lookup(const char *ifname)
+{
+	struct vrf *vrf;
+
+	/* zebra does not tell us which VRF an End.X member lives in, so scan
+	 * every VRF for the name (10.3 kept this helper private to if.c).
+	 */
+	RB_FOREACH (vrf, vrf_id_head, &vrfs_by_id) {
+		struct interface *ifp = if_lookup_by_name_vrf(ifname, vrf);
+
+		if (ifp)
+			return ifp;
+	}
+
+	return NULL;
+}
+
+static bool sbfd_endx_pick_path(const struct bfd_sr_endx_info *bi,
+				struct interface **ifp_out,
+				struct ethaddr *dmac_out, bool log_fail)
+{
+	struct bfd_sr_endx_path *path;
+	struct listnode *node;
+	struct interface *ifp;
+	struct bfd_nd_info *nd;
+	char nhbuf[INET6_ADDRSTRLEN];
+
+	for (ALL_LIST_ELEMENTS_RO(bi->paths, node, path)) {
+		ipaddr2str(&path->nexthop, nhbuf, sizeof(nhbuf));
+
+		ifp = sbfd_endx_if_lookup(path->ifname);
+		if (!ifp || !if_is_operative(ifp)) {
+			if (log_fail)
+				zlog_err("%s: path if %s nh %s: interface missing or not operative",
+					 __func__, path->ifname, nhbuf);
+			continue;
+		}
+
+		if (ifp->hw_addr_len != ETH_ALEN) {
+			if (log_fail)
+				zlog_err("%s: path if %s nh %s: no MAC (hw_addr_len=%d)",
+					 __func__, path->ifname, nhbuf,
+					 ifp->hw_addr_len);
+			continue;
+		}
+
+		nd = bfdd_neigh_find(ifp->ifindex, &path->nexthop);
+		if (!bfdd_neigh_usable(nd)) {
+			if (log_fail)
+				zlog_err("%s: path if %s (ifindex %d) nh %s: neighbour %s in bfdd cache (state 0x%x)",
+					 __func__, path->ifname, ifp->ifindex,
+					 nhbuf, nd ? "not usable" : "missing",
+					 nd ? nd->ndm_state : 0);
+			continue;
+		}
+
+		*ifp_out = ifp;
+		*dmac_out = nd->mac;
+
+		return true;
+	}
+
+	return false;
+}
+
+/* Send an sbfd packet whose first sidlist hop is a local End.X uSID.
+ *
+ * The first hop is consumed locally: instead of routing the packet, we build
+ * the ethernet header for the End.X adjacency and drop that hop from the
+ * outer destination. bfd->seg_list is never modified, because the hardware
+ * offload path hands the full sidlist (End.X hop included) to the ASIC.
+ */
+int bp_raw_sbfd_endx_send(struct bfd_session *bfd, uint8_t *data,
+			  size_t datalen, const struct in6_addr *inner_sip,
+			  uint16_t src_port, uint16_t dst_port)
+{
+	static uint8_t sendbuf[BUF_SIZ];
+	struct bfd_sr_endx_info *bi;
+	struct in6_addr key = {};
+	struct interface *ifp = NULL;
+	struct ethaddr dmac = {};
+	struct in6_addr eff[SRV6_MAX_SEGS];
+	struct in6_addr skipped;
+	struct in6_addr peer;
+	uint8_t eff_num = 0;
+	uint16_t outer_family = AF_UNSPEC;
+	uint16_t ether_type;
+	int hdr_len;
+	int total_len = 0;
+	uint8_t i;
+
+	struct ether_header *eth;
+	struct ip6_hdr *srh_ip6h;
+	struct ipv6_sr_hdr *psrv6h;
+	struct ip6_hdr *ip6h;
+	struct ip *iph;
+	struct udphdr *udp;
+	struct sockaddr_ll sadr_ll = {};
+	struct msghdr msg = {};
+	struct iovec iov;
+
+	/* These early returns never issue a syscall, so errno is whatever a
+	 * previous unrelated call left behind. Log an explicit reason here
+	 * (rate-limited like the caller) so the failure is not misattributed
+	 * to a stale errno such as EAGAIN.
+	 */
+	bool log_fail = bfd->stats.tx_fail_pkt <= 1;
+
+	if (bfd->segnum == 0) {
+		if (log_fail)
+			zlog_err("%s: no segment list, bfd_name:%s", __func__,
+				 bfd->bfd_name);
+		return -1;
+	}
+
+	/* Normalised End.X key: 32-bit block prefix + first 16-bit uSID. */
+	memcpy(key.s6_addr, bfd->seg_list[0].s6_addr,
+	       SRV6_USID_BLOCK_BYTES + SRV6_USID_HOP_BYTES);
+
+	bi = bfdd_sr_endx_find(&key);
+	if (!bi) {
+		if (log_fail) {
+			char kbuf[INET6_ADDRSTRLEN];
+
+			inet_ntop(AF_INET6, &key, kbuf, sizeof(kbuf));
+			zlog_err("%s: End.X SID %s not learned, bfd_name:%s (run 'show bfd sr endx infos')",
+				 __func__, kbuf, bfd->bfd_name);
+		}
+		return -1;
+	}
+
+	if (!sbfd_endx_pick_path(bi, &ifp, &dmac, log_fail))
+		return -1;
+
+	/* Build the effective sid list with the local End.X hop removed. */
+	srv6_usid_skip_first_hop(&bfd->seg_list[0], &skipped);
+	if (srv6_usid_hop_count(&skipped) > 0)
+		eff[eff_num++] = skipped;
+	for (i = 1; i < bfd->segnum && eff_num < SRV6_MAX_SEGS; i++)
+		eff[eff_num++] = bfd->seg_list[i];
+
+	if (bfd->outer_dip.sa_sin.sin_family != AF_UNSPEC)
+		outer_family = bfd->outer_dip.sa_sin.sin_family;
+
+	/* bfd_key is packed; use an aligned copy for the header helpers. */
+	peer = bfd->key.peer;
+
+	/* The ethertype follows the outermost IP header we are going to
+	 * build: the SRv6 header, then outer_dip, then the inner header.
+	 */
+	if (eff_num > 0)
+		ether_type = ETH_P_IPV6;
+	else if (outer_family == AF_INET6)
+		ether_type = ETH_P_IPV6;
+	else if (outer_family == AF_INET)
+		ether_type = ETH_P_IP;
+	else
+		ether_type = (bfd->key.family == AF_INET) ? ETH_P_IP
+							  : ETH_P_IPV6;
+
+	/* Never write a header before checking the whole frame fits. */
+	hdr_len = sizeof(struct ether_header);
+	if (eff_num > 0)
+		hdr_len += sizeof(struct ip6_hdr);
+	if (eff_num > 1)
+		hdr_len += sizeof(struct ipv6_sr_hdr)
+			   + sizeof(struct in6_addr) * (eff_num - 1);
+	if (outer_family != AF_UNSPEC)
+		hdr_len += (outer_family == AF_INET6) ? sizeof(struct ip6_hdr)
+						      : sizeof(struct ip);
+	hdr_len += (bfd->key.family == AF_INET6) ? sizeof(struct ip6_hdr)
+						 : sizeof(struct ip);
+	hdr_len += sizeof(struct udphdr);
+
+	if ((size_t)hdr_len + datalen > sizeof(sendbuf)) {
+		zlog_err("%s: packet too large (%d + %zu > %zu)", __func__,
+			 hdr_len, datalen, sizeof(sendbuf));
+		return -1;
+	}
+
+	memset(sendbuf, 0, sizeof(sendbuf));
+
+	eth = (struct ether_header *)sendbuf;
+	bp_sbfd_encap_ether(eth, ifp->hw_addr, dmac.octet, ether_type);
+	total_len += sizeof(struct ether_header);
+
+	if (eff_num > 0) {
+		srh_ip6h = (struct ip6_hdr *)(sendbuf + total_len);
+		bp_sbfd_encap_srh_ip6h_red(srh_ip6h, &bfd->out_sip6, &eff[0],
+					   eff_num, datalen, bfd->key.family,
+					   outer_family);
+		total_len += sizeof(struct ip6_hdr);
+	}
+
+	if (eff_num > 1) {
+		psrv6h = (struct ipv6_sr_hdr *)(sendbuf + total_len);
+		bp_sbfd_encap_srh_rth_red(
+			psrv6h, eff, eff_num,
+			outer_family == AF_UNSPEC ? bfd->key.family
+						  : outer_family);
+		total_len += sizeof(struct ipv6_sr_hdr)
+			     + sizeof(struct in6_addr) * (eff_num - 1);
+	}
+
+	if (outer_family != AF_UNSPEC) {
+		if (outer_family == AF_INET6) {
+			ip6h = (struct ip6_hdr *)(sendbuf + total_len);
+			bp_sbfd_encap_outer_ip6h(
+				ip6h, &bfd->outer_dip.sa_sin6.sin6_addr,
+				bfd->key.family, datalen);
+			total_len += sizeof(struct ip6_hdr);
+		} else {
+			iph = (struct ip *)(sendbuf + total_len);
+			bp_sbfd_encap_outer_iph(
+				iph, &bfd->outer_dip.sa_sin.sin_addr,
+				bfd->key.family, datalen);
+			iph->ip_sum = in_cksum((const void *)iph,
+					       sizeof(struct ip));
+			total_len += sizeof(struct ip);
+		}
+	}
+
+	if (bfd->key.family == AF_INET6) {
+		ip6h = (struct ip6_hdr *)(sendbuf + total_len);
+		bp_sbfd_encap_inner_ip6h(ip6h, (struct in6_addr *)inner_sip,
+					 &peer, datalen);
+		total_len += sizeof(struct ip6_hdr);
+
+		udp = (struct udphdr *)(sendbuf + total_len);
+		bp_sbfd_encap_udp6(udp, ip6h, src_port, dst_port, data,
+				   datalen);
+		total_len += sizeof(struct udphdr);
+	} else {
+		iph = (struct ip *)(sendbuf + total_len);
+		bp_sbfd_encap_inner_iph(iph, (struct in6_addr *)inner_sip,
+					&peer, datalen);
+		total_len += sizeof(struct ip);
+
+		udp = (struct udphdr *)(sendbuf + total_len);
+		bp_sbfd_encap_udp4(udp, iph, src_port, dst_port, data,
+				   datalen);
+		total_len += sizeof(struct udphdr);
+
+		iph->ip_sum = in_cksum((const void *)iph, sizeof(struct ip));
+	}
+
+	memcpy(sendbuf + total_len, data, datalen);
+	total_len += datalen;
+
+	sadr_ll.sll_family = AF_PACKET;
+	sadr_ll.sll_ifindex = ifp->ifindex;
+	sadr_ll.sll_halen = ETH_ALEN;
+	memcpy(sadr_ll.sll_addr, dmac.octet, ETH_ALEN);
+
+	iov.iov_base = sendbuf;
+	iov.iov_len = total_len;
+
+	msg.msg_name = &sadr_ll;
+	msg.msg_namelen = sizeof(sadr_ll);
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1;
+
+	if (sendmsg(bfd->sock, &msg, 0) < 0)
+		return -1;
 
 	return 0;
 }

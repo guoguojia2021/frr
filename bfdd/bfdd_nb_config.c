@@ -15,6 +15,7 @@
 #include "bfdd_nb.h"
 #include <ifaddrs.h>
 #include "bfd_fpm.h"
+#include "lib/srv6.h"
 
 /*
  * Helpers.
@@ -373,6 +374,19 @@ static int bfd_session_create(struct nb_cb_create_args *args, bool mhop, uint32_
 						 bs->seg_list, segnum) < 0) {
 				snprintf(args->errmsg, args->errmsg_len,
 					 "failed to extract ipv6 from segment-list");
+				bfd_session_free(bs);
+				return NB_ERR_RESOURCE;
+			}
+
+			/*
+			 * An End.X uSID must carry at least one hop.  Ordinary
+			 * SRv6 SID lists keep their previous validation rules:
+			 * only an unspecified first hop is rejected.
+			 */
+			if (segnum > 0
+			    && IN6_IS_ADDR_UNSPECIFIED(&bs->seg_list[0])) {
+				snprintf(args->errmsg, args->errmsg_len,
+					 "segment-list has no valid uSID hop");
 				bfd_session_free(bs);
 				return NB_ERR_RESOURCE;
 			}

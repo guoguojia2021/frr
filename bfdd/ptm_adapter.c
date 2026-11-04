@@ -829,6 +829,22 @@ stream_failure:
 	return -1;
 }
 
+/* Ask zebra to re-send the whole local End.X SID table.
+ *
+ * zebra only notifies End.X SIDs as they are configured, so everything that
+ * existed before this zebra session came up has to be pulled explicitly.
+ */
+static void bfdd_srv6_endx_sid_get(struct zclient *zc)
+{
+	struct stream *msg = zc->obuf;
+
+	stream_reset(msg);
+	zclient_create_header(msg, ZEBRA_SRV6_ENDX_SID_GET, VRF_DEFAULT);
+	stream_putw_at(msg, 0, stream_get_endp(msg));
+
+	zclient_send_message(zc);
+}
+
 static void bfdd_zebra_connected(struct zclient *zc)
 {
 	struct stream *msg = zc->obuf;
@@ -850,6 +866,11 @@ static void bfdd_zebra_connected(struct zclient *zc)
 
 	/* Send requests. */
 	zclient_send_message(zclient);
+
+	/* Anything learnt over the previous session may be stale by now. */
+	bfdd_sr_endx_flush();
+	bfdd_neigh_flush();
+	bfdd_srv6_endx_sid_get(zc);
 }
 
 /*
@@ -1045,6 +1066,70 @@ static int bfdd_interface_address_update(ZAPI_CALLBACK_ARGS)
 	return 0;
 }
 
+static int bfdd_srv6_endx_handle(ZAPI_CALLBACK_ARGS)
+{
+	struct stream *msg = zclient->ibuf;
+	struct zapi_srv6_endx_sid api = {};
+
+	/* zebra only replays End.X members of the default VRF; ignore any
+	 * other VRF to avoid polluting the cache.
+	 */
+	if (vrf_id != VRF_DEFAULT)
+		return 0;
+
+	if (zclient_srv6_endx_sid_decode(msg, &api) == -1)
+		return 0;
+
+	switch (cmd) {
+	case ZEBRA_SRV6_ENDX_SID_ADD:
+		bfdd_sr_endx_path_add(&api.sid, api.ifname, &api.nexthop);
+		break;
+	case ZEBRA_SRV6_ENDX_SID_DEL:
+		bfdd_sr_endx_path_del(&api.sid, api.ifname, &api.nexthop);
+		break;
+	default:
+		if (bglobal.debug_zebra)
+			zlog_debug("%s: invalid message type %u", __func__,
+				   cmd);
+		break;
+	}
+
+	return 0;
+}
+
+static int bfdd_neigh_handle(ZAPI_CALLBACK_ARGS)
+{
+	struct stream *msg = zclient->ibuf;
+	struct zapi_bfd_neigh api = {};
+
+	/* The neighbour cache is keyed by ifindex/address only, so entries
+	 * from different VRFs (which reuse ifindex numbers) would alias.
+	 * End.X paths only exist in the default VRF, so ignore the rest.
+	 */
+	if (vrf_id != VRF_DEFAULT)
+		return 0;
+
+	if (zclient_bfd_neigh_decode(msg, &api) == -1)
+		return 0;
+
+	switch (cmd) {
+	case ZEBRA_BFD_NEIGH_ADD:
+		bfdd_neigh_update(api.ifindex, &api.ipaddr, &api.mac,
+				  api.ndm_state);
+		break;
+	case ZEBRA_BFD_NEIGH_DEL:
+		bfdd_neigh_del(api.ifindex, &api.ipaddr);
+		break;
+	default:
+		if (bglobal.debug_zebra)
+			zlog_debug("%s: invalid message type %u", __func__,
+				   cmd);
+		break;
+	}
+
+	return 0;
+}
+
 static int bfd_ifp_create(struct interface *ifp)
 {
 	if (bglobal.debug_zebra)
@@ -1066,6 +1151,14 @@ static zclient_handler *const bfd_handlers[] = {
 	/* Learn about new addresses being registered. */
 	[ZEBRA_INTERFACE_ADDRESS_ADD] = bfdd_interface_address_update,
 	[ZEBRA_INTERFACE_ADDRESS_DELETE] = bfdd_interface_address_update,
+
+	/* Learn about SRv6 End.X SID paths for SBFD. */
+	[ZEBRA_SRV6_ENDX_SID_ADD] = bfdd_srv6_endx_handle,
+	[ZEBRA_SRV6_ENDX_SID_DEL] = bfdd_srv6_endx_handle,
+
+	/* Learn about neighbour link-layer addresses for SBFD End.X. */
+	[ZEBRA_BFD_NEIGH_ADD] = bfdd_neigh_handle,
+	[ZEBRA_BFD_NEIGH_DEL] = bfdd_neigh_handle,
 };
 
 void bfdd_zclient_init(struct zebra_privs_t *bfdd_priv)

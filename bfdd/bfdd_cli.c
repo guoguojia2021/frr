@@ -1156,6 +1156,89 @@ DEFPY(
 
 	return CMD_SUCCESS;
 }
+
+DEFPY(bfd_sr_endx_info_show, bfd_sr_endx_info_show_cmd,
+      "show bfd sr endx infos",
+      "show\n"
+      "BFD\n"
+      "segment routing\n"
+      "END-X\n"
+      "info\n")
+{
+	struct bfd_sr_endx_info *bi;
+	struct bfd_sr_endx_path *path;
+	struct listnode *node;
+	struct ttable *tt;
+	char *out;
+	int count = 0;
+
+	vty_out(vty, "BFD SR ENDX infos :\n");
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "SID|INTERFACE|NEXTHOP");
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	RB_FOREACH (bi, bfd_sr_endx_info_head, &bfd_sr_endx_info_tree) {
+		char sidbuf[INET6_ADDRSTRLEN];
+
+		inet_ntop(AF_INET6, &bi->sid, sidbuf, sizeof(sidbuf));
+
+		for (ALL_LIST_ELEMENTS_RO(bi->paths, node, path)) {
+			char nhbuf[INET6_ADDRSTRLEN];
+
+			ttable_add_row(tt, "%s|%s|%s", sidbuf, path->ifname,
+				       ipaddr2str(&path->nexthop, nhbuf,
+						  sizeof(nhbuf)));
+			count++;
+		}
+	}
+
+	out = ttable_dump(tt, "\n");
+	vty_out(vty, "%s", out);
+	vty_out(vty, " Total number : %d\n", count);
+	XFREE(MTYPE_TMP_TTABLE, out);
+	ttable_del(tt);
+
+	return CMD_SUCCESS;
+}
+
+DEFPY(bfd_neigh_info_show, bfd_neigh_info_show_cmd,
+      "show bfd neighbors",
+      "show\n"
+      "BFD\n"
+      "Neighbour cache\n")
+{
+	struct bfd_nd_info *nd;
+	struct ttable *tt;
+	char *out;
+	int count = 0;
+
+	vty_out(vty, "BFD neighbour cache :\n");
+	tt = ttable_new(&ttable_styles[TTSTYLE_BLANK]);
+	ttable_add_row(tt, "IFINDEX|ADDRESS|MAC|STATE|USABLE");
+	ttable_rowseps(tt, 0, BOTTOM, true, '-');
+
+	RB_FOREACH (nd, bfd_nd_info_head, &bfd_nd_info_tree) {
+		char ipbuf[INET6_ADDRSTRLEN];
+		char macbuf[32];
+
+		ttable_add_row(tt, "%d|%s|%s|0x%x|%s", nd->ifindex,
+			       ipaddr2str(&nd->ipaddr, ipbuf, sizeof(ipbuf)),
+			       prefix_mac2str(&nd->mac, macbuf,
+					      sizeof(macbuf)),
+			       nd->ndm_state,
+			       bfdd_neigh_usable(nd) ? "yes" : "no");
+		count++;
+	}
+
+	out = ttable_dump(tt, "\n");
+	vty_out(vty, "%s", out);
+	vty_out(vty, " Total number : %d\n", count);
+	XFREE(MTYPE_TMP_TTABLE, out);
+	ttable_del(tt);
+
+	return CMD_SUCCESS;
+}
+
 void bfd_cli_peer_profile_show(struct vty *vty, const struct lyd_node *dnode,
 			       bool show_defaults)
 {
@@ -1203,6 +1286,8 @@ bfdd_cli_init(void)
 	install_element(BFD_NODE, &no_sbfd_reflector_all_cmd);
 	install_element(BFD_NODE, &no_sbfd_reflector_cmd);
 	install_element(VIEW_NODE, &sbfd_reflector_show_info_cmd);
+	install_element(VIEW_NODE, &bfd_sr_endx_info_show_cmd);
+	install_element(VIEW_NODE, &bfd_neigh_info_show_cmd);
 	install_element(BFD_PEER_NODE, &bfd_peer_shutdown_cmd);
 	install_element(BFD_PEER_NODE, &bfd_peer_mult_cmd);
 	install_element(BFD_PEER_NODE, &bfd_peer_rx_cmd);
