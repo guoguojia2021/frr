@@ -87,6 +87,11 @@ ENDX_NEXTHOP = "2001::20"
 ENDX_IFNAME_2 = "r1-eth1"
 ENDX_NEXTHOP_2 = "2001:1::21"
 
+NON_ENDX_OPCODE = "0:0:0:D126::"
+NON_ENDX_SID = "fd00:20c:d126::"
+ENDX_F_OPCODE = "0:0:0:F126::"
+ENDX_F_SID = "fd00:20c:f126::"
+
 # Sidlists under test and what is left of them once the local End.X hop has
 # been consumed by bfdd.
 MULTI_HOP_SIDLIST = "fd00:20c:e110:371:8b1::"
@@ -274,6 +279,93 @@ def test_sbfd_endx_session_up():
     assert result, "sbfd echo session {} is '{}', expected 'up':\n{}".format(
         BFD_NAME, status, r1.vtysh_cmd("show bfd peers detail")
     )
+
+
+def test_sbfd_endx_ignores_non_ef_opcode():
+    "Only E/F first uSIDs count as a local End.X hop for bfdd"
+
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+
+    test_func = partial(
+        _endx_path_present, r1, ENDX_SID, ENDX_IFNAME, ENDX_NEXTHOP
+    )
+    result, _ = topotest.run_and_expect(test_func, True, count=UP_TRIES, wait=UP_WAIT)
+    assert result, "r1 did not learn End.X SID {}:\n{}".format(
+        ENDX_SID, r1.vtysh_cmd("show bfd sr endx infos")
+    )
+
+    opcode_cmd = "opcode {} end-x interface {} nexthop {}".format(
+        NON_ENDX_OPCODE, ENDX_IFNAME, ENDX_NEXTHOP
+    )
+    f_opcode_cmd = "opcode {} end-x interface {} nexthop {}".format(
+        ENDX_F_OPCODE, ENDX_IFNAME, ENDX_NEXTHOP
+    )
+
+    try:
+        r1.vtysh_cmd(
+            """
+configure terminal
+segment-routing
+ srv6
+  locators
+   locator loc1
+    {}
+    {}
+""".format(opcode_cmd, f_opcode_cmd)
+        )
+
+        # The uA route covers the 32-bit block and 16-bit function.
+        non_endx_route = "{}/48".format(NON_ENDX_SID)
+
+        def _non_endx_routed():
+            output = r1.vtysh_cmd("show ipv6 route {}".format(non_endx_route))
+            return "Routing entry for {}".format(non_endx_route) in output
+
+        result, _ = topotest.run_and_expect(
+            _non_endx_routed, True, count=UP_TRIES, wait=UP_WAIT
+        )
+        assert result, "zebra did not install non-End.X SID {}:\n{}".format(
+            NON_ENDX_SID, r1.vtysh_cmd("show ipv6 route {}".format(non_endx_route))
+        )
+
+        # ZAPI ordering makes the later F126 ADD a barrier for D126 processing.
+        test_func = partial(
+            _endx_path_present, r1, ENDX_F_SID, ENDX_IFNAME, ENDX_NEXTHOP
+        )
+        result, _ = topotest.run_and_expect(
+            test_func, True, count=UP_TRIES, wait=UP_WAIT
+        )
+        assert result, "r1 did not learn F-prefixed End.X SID {}:\n{}".format(
+            ENDX_F_SID, r1.vtysh_cmd("show bfd sr endx infos")
+        )
+
+        assert not _endx_path_present(
+            r1, NON_ENDX_SID, ENDX_IFNAME, ENDX_NEXTHOP
+        ), "bfdd cached non-End.X SID {}:\n{}".format(
+            NON_ENDX_SID, r1.vtysh_cmd("show bfd sr endx infos")
+        )
+
+        assert _endx_path_present(
+            r1, ENDX_SID, ENDX_IFNAME, ENDX_NEXTHOP
+        ), "the E/F End.X path {} disappeared:\n{}".format(
+            ENDX_SID, r1.vtysh_cmd("show bfd sr endx infos")
+        )
+    finally:
+        r1.vtysh_cmd(
+            """
+configure terminal
+segment-routing
+ srv6
+  locators
+   locator loc1
+    no {}
+    no {}
+""".format(f_opcode_cmd, opcode_cmd)
+        )
 
 
 def test_sbfd_endx_single_hop():

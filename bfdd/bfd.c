@@ -3050,6 +3050,9 @@ void bfdd_sr_endx_path_add(const struct in6_addr *sid, const char *ifname,
 	struct bfd_sr_endx_info *bi;
 	struct bfd_sr_endx_path *path;
 
+	if (!srv6_usid_first_hop_is_endx(sid))
+		return;
+
 	bi = bfdd_sr_endx_find(sid);
 	if (!bi) {
 		bi = XCALLOC(MTYPE_BFD_SRENDX, sizeof(*bi));
