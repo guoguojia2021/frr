@@ -1818,6 +1818,11 @@ void zebra_binding_sid_route_del(struct zebra_sr_policy *policy,
 	if (IN6_IS_ADDR_UNSPECIFIED(&zp->bsid.sid_v6.ipaddr_v6))
 		return;
 
+	/* Color-only placeholder policies have no zvrf and never had a
+	 * binding SID route installed, so there is nothing to remove. */
+	if (!policy->zvrf || !policy->zvrf->vrf)
+		return;
+
 	vrf = vrf_lookup_by_name(policy->zvrf->vrf->name);
 	if (!vrf)
 		return;
