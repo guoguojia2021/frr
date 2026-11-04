@@ -92,6 +92,21 @@ extern int zsend_sr_policy_notify_status(uint32_t color,
 extern void zsend_neighbor_notify(int cmd, struct interface *ifp,
 				  struct ipaddr *ipaddr, int ndm_state,
 				  union sockunion *link_layer_ipv4, int ip_len);
+extern void zsend_srv6_endx_sid_notify(int cmd, const struct in6_addr *sid,
+				       const char *ifname,
+				       const struct ipaddr *nexthop);
+extern void zsend_srv6_endx_sid_notify_client(struct zserv *client, int cmd,
+					      const struct in6_addr *sid,
+					      const char *ifname,
+					      const struct ipaddr *nexthop);
+extern void zsend_bfd_neigh_notify(int cmd, struct interface *ifp,
+				   struct ipaddr *ipaddr,
+				   const struct ethaddr *mac, int ndm_state);
+extern void zsend_bfd_neigh_notify_client(struct zserv *client, int cmd,
+					  struct interface *ifp,
+					  struct ipaddr *ipaddr,
+					  const struct ethaddr *mac,
+					  int ndm_state);
 extern void zsend_srv6_encap_source_info(int cmd, struct in6_addr *src);
 extern void zsend_srv6_sid_notify(struct zserv *client,
 				  const struct srv6_sid_ctx *ctx,

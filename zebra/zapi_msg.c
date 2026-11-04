@@ -1034,6 +1034,96 @@ void zsend_neighbor_notify(int cmd, struct interface *ifp,
 	}
 }
 
+/*
+ * Notify one BFD client about a local compressed End.X SID path.
+ *
+ * `sid` is already normalised to block(32) + function(16), i.e. the node uSID
+ * is stripped, so bfdd can compare it against the leading 48 bits of a
+ * configured sidlist. One message carries exactly one ECMP path: ADD appends
+ * a path, DEL withdraws that single path.
+ */
+void zsend_srv6_endx_sid_notify_client(struct zserv *client, int cmd,
+				       const struct in6_addr *sid,
+				       const char *ifname,
+				       const struct ipaddr *nexthop)
+{
+	struct stream *s;
+
+	if (!client || client->proto != ZEBRA_ROUTE_BFD)
+		return;
+
+	if (IS_ZEBRA_DEBUG_PACKET)
+		zlog_debug("%s: notifying End.X SID %pI6 via %s (cmd %u)",
+			   __func__, sid, ifname, cmd);
+
+	s = stream_new(ZEBRA_MAX_PACKET_SIZ);
+	if (zclient_srv6_endx_sid_encode(s, cmd, sid, ifname, nexthop) < 0) {
+		stream_free(s);
+		zlog_warn("%s: failed to encode End.X SID %pI6 via %s",
+			  __func__, sid, ifname);
+		return;
+	}
+	stream_putw_at(s, 0, stream_get_endp(s));
+	zserv_send_message(client, s);
+}
+
+void zsend_srv6_endx_sid_notify(int cmd, const struct in6_addr *sid,
+				const char *ifname,
+				const struct ipaddr *nexthop)
+{
+	struct listnode *node;
+	struct zserv *client;
+
+	for (ALL_LIST_ELEMENTS_RO(zrouter.client_list, node, client))
+		zsend_srv6_endx_sid_notify_client(client, cmd, sid, ifname,
+						  nexthop);
+}
+
+/* Notify one BFD client about an IPv6 neighbour's link-layer address. */
+void zsend_bfd_neigh_notify_client(struct zserv *client, int cmd,
+				   struct interface *ifp,
+				   struct ipaddr *ipaddr,
+				   const struct ethaddr *mac, int ndm_state)
+{
+	struct stream *s;
+
+	if (!client || client->proto != ZEBRA_ROUTE_BFD)
+		return;
+
+	s = stream_new(ZEBRA_MAX_PACKET_SIZ);
+	if (zclient_bfd_neigh_encode(s, cmd, ifp, ipaddr, mac, ndm_state) < 0) {
+		stream_free(s);
+		return;
+	}
+	stream_putw_at(s, 0, stream_get_endp(s));
+	zserv_send_message(client, s);
+}
+
+/*
+ * Notify BFD clients about an IPv6 neighbour change.
+ *
+ * ADD requires a usable link-layer address; DEL is allowed to carry a zero
+ * MAC because the kernel may omit NDA_LLADDR when withdrawing an entry, and
+ * bfdd must still drop the cached path.
+ */
+void zsend_bfd_neigh_notify(int cmd, struct interface *ifp,
+			    struct ipaddr *ipaddr, const struct ethaddr *mac,
+			    int ndm_state)
+{
+	struct listnode *node;
+	struct zserv *client;
+
+	if (ipaddr_family(ipaddr) != AF_INET6)
+		return;
+
+	if (cmd == ZEBRA_BFD_NEIGH_ADD && is_zero_mac(mac))
+		return;
+
+	for (ALL_LIST_ELEMENTS_RO(zrouter.client_list, node, client))
+		zsend_bfd_neigh_notify_client(client, cmd, ifp, ipaddr, mac,
+					      ndm_state);
+}
+
 void zsend_srv6_sid_notify(struct zserv *client, const struct srv6_sid_ctx *ctx,
 			   struct in6_addr *sid_value, uint32_t func,
 			   uint32_t wide_func, const char *locator_name,

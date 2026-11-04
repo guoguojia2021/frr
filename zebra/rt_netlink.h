@@ -112,6 +112,9 @@ extern int netlink_neigh_read_specific_ip(const struct ipaddr *ip,
 extern int netlink_get_neighbor_state(const struct ipaddr *ip,
 				      struct interface *vlan_if,
 				      int *ndm_state);
+extern int netlink_get_neighbor_mac(const struct ipaddr *ip,
+				    struct interface *ifp, struct ethaddr *mac,
+				    bool *has_mac, int *ndm_state);
 
 struct nl_batch;
 extern enum netlink_msg_status

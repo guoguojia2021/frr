@@ -5062,6 +5062,28 @@ static int netlink_ipneigh_change(struct nlmsghdr *h, int len, ns_id_t ns_id)
 	if (h->nlmsg_type == RTM_GETNEIGH)
 		return 0;
 
+	/*
+	 * bfdd builds the Ethernet header of End.X probes itself, so it needs
+	 * the link-layer address. This runs before the VLAN/bridge logic below
+	 * so routed ports and routed VLAN sub-interfaces are covered as well.
+	 * A withdrawal may carry no NDA_LLADDR at all; bfdd still has to drop
+	 * the cached path in that case.
+	 */
+	{
+		struct ethaddr bfd_mac = {};
+
+		if (tb[NDA_LLADDR] && RTA_PAYLOAD(tb[NDA_LLADDR]) == ETH_ALEN)
+			memcpy(&bfd_mac, RTA_DATA(tb[NDA_LLADDR]), ETH_ALEN);
+
+		if (h->nlmsg_type == RTM_NEWNEIGH &&
+		    (ndm->ndm_state & NUD_VALID) && !is_zero_mac(&bfd_mac))
+			zsend_bfd_neigh_notify(ZEBRA_BFD_NEIGH_ADD, ifp, &ip,
+					       &bfd_mac, ndm->ndm_state);
+		else
+			zsend_bfd_neigh_notify(ZEBRA_BFD_NEIGH_DEL, ifp, &ip,
+					       &bfd_mac, ndm->ndm_state);
+	}
+
 	/* The neighbor is present on an SVI. From this, we locate the
 	 * underlying
 	 * bridge because we're only interested in neighbors on a VxLAN bridge.
@@ -5403,6 +5425,99 @@ int netlink_get_neighbor_state(const struct ipaddr *ip,
 	if (IS_ZEBRA_DEBUG_KERNEL)
 		zlog_debug("%s: neighbor state result: %u", __func__,
 			   *ndm_state);
+
+	return ret;
+}
+
+/*
+ * Synchronously query the kernel for one IPv6 neighbour and return both its
+ * link-layer address and NUD state. Used to seed bfdd's neighbour cache when
+ * it reconnects to zebra, without broadcasting a full table dump.
+ *
+ * *mac is left untouched and *has_mac set to false when the entry exists but
+ * carries no usable Ethernet address.
+ */
+static bool query_result_has_mac;
+static struct ethaddr query_result_mac;
+static struct in6_addr query_result_target;
+
+static int netlink_neigh_table_query_mac(struct nlmsghdr *h, ns_id_t ns_id,
+					 int startup)
+{
+	struct rtattr *tb[NDA_MAX + 1];
+	struct ndmsg *ndm;
+	int len;
+
+	if (h->nlmsg_type != RTM_NEWNEIGH)
+		return 0;
+
+	ndm = NLMSG_DATA(h);
+	len = h->nlmsg_len - NLMSG_LENGTH(sizeof(struct ndmsg));
+	if (len < 0 || ndm->ndm_family != AF_INET6)
+		return 0;
+
+	netlink_parse_rtattr(tb, NDA_MAX, NDA_RTA(ndm), len);
+	if (!tb[NDA_DST] || RTA_PAYLOAD(tb[NDA_DST]) != IPV6_MAX_BYTELEN)
+		return 0;
+
+	if (memcmp(RTA_DATA(tb[NDA_DST]), &query_result_target,
+		   IPV6_MAX_BYTELEN))
+		return 0;
+
+	query_result_state = ndm->ndm_state;
+
+	if (tb[NDA_LLADDR] && RTA_PAYLOAD(tb[NDA_LLADDR]) == ETH_ALEN) {
+		memcpy(&query_result_mac, RTA_DATA(tb[NDA_LLADDR]), ETH_ALEN);
+		query_result_has_mac = true;
+	}
+
+	return 0;
+}
+
+int netlink_get_neighbor_mac(const struct ipaddr *ip,
+			     struct interface *ifp, struct ethaddr *mac,
+			     bool *has_mac, int *ndm_state)
+{
+	int ret;
+	struct zebra_ns *zns;
+	struct zebra_vrf *zvrf = ifp->vrf->info;
+	struct zebra_dplane_info dp_info;
+
+	if (!IS_IPADDR_V6(ip))
+		return -1;
+
+	zns = zvrf->zns;
+	query_result_state = NUD_FAILED;
+	query_result_has_mac = false;
+	memset(&query_result_mac, 0, sizeof(query_result_mac));
+	query_result_target = ip->ipaddr_v6;
+	memset(mac, 0, sizeof(*mac));
+	*has_mac = false;
+	*ndm_state = NUD_FAILED;
+
+	zebra_dplane_info_from_zns(&dp_info, zns, true);
+
+	/* A targeted RTM_GETNEIGH (NDA_DST only) is rejected with EOPNOTSUPP by
+	 * older kernels, so dump the neighbour table scoped to this interface
+	 * and pick the requested destination out of it.
+	 */
+	ret = netlink_request_neigh(&zns->netlink_cmd, AF_INET6, RTM_GETNEIGH,
+				    ifp->ifindex);
+	if (ret < 0)
+		return ret;
+
+	ret = netlink_parse_info(netlink_neigh_table_query_mac,
+				 &zns->netlink_cmd, &dp_info, 0, false);
+
+	*ndm_state = query_result_state;
+	*has_mac = query_result_has_mac;
+	if (query_result_has_mac)
+		*mac = query_result_mac;
+
+	if (IS_ZEBRA_DEBUG_KERNEL)
+		zlog_debug("%s: neighbor %pIA on %s state 0x%x mac %s",
+			   __func__, ip, ifp->name, *ndm_state,
+			   *has_mac ? "present" : "absent");
 
 	return ret;
 }
