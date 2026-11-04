@@ -4410,6 +4410,10 @@ int zapi_srv6_sidlist_decode(struct stream *s, struct zapi_srv6_sidlist *sidlist
 	STREAM_GET(sidlist->sidlist_name, s, SRTE_SEGMENTLIST_NAME_MAX_LENGTH);
 	STREAM_GETL(s, sidlist->segment_count);
 
+	/* segment_count indexes the fixed-size segments[] array. */
+	if (sidlist->segment_count > ZEBRA_SID_INDEX_MAX_NUM)
+		return -1;
+
 	for (uint32_t i = 0; i < sidlist->segment_count; i++) {
 		STREAM_GETL(s, sidlist->segments[i].index);
 		STREAM_GETL(s, sidlist->segments[i].sid_type);
