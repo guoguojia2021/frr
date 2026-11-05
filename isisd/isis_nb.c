@@ -400,6 +400,13 @@ const struct frr_yang_module_info frr_isisd_info = {
 			},
 		},
 		{
+			.xpath = "/frr-isisd:isis/instance/redistribute/ipv4/allow-ibgp",
+			.cbs = {
+				.destroy = isis_instance_redistribute_allow_ibgp_destroy,
+				.modify = isis_instance_redistribute_allow_ibgp_modify,
+			},
+		},
+		{
 			.xpath = "/frr-isisd:isis/instance/redistribute/ipv4/table",
 			.cbs = {
 				.cli_show = cli_show_isis_redistribute_ipv4_table,
@@ -442,6 +449,13 @@ const struct frr_yang_module_info frr_isisd_info = {
 			.cbs = {
 				.destroy = isis_instance_redistribute_ipv6_metric_destroy,
 				.modify = isis_instance_redistribute_ipv6_metric_modify,
+			},
+		},
+		{
+			.xpath = "/frr-isisd:isis/instance/redistribute/ipv6/allow-ibgp",
+			.cbs = {
+				.destroy = isis_instance_redistribute_ipv6_allow_ibgp_destroy,
+				.modify = isis_instance_redistribute_ipv6_allow_ibgp_modify,
 			},
 		},
 		{

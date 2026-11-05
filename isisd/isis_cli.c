@@ -1568,7 +1568,7 @@ void cli_show_isis_def_origin_ipv6(struct vty *vty,
 DEFPY_YANG(isis_redistribute, isis_redistribute_cmd,
       "[no] redistribute <ipv4$ip " PROTO_IP_REDIST_STR "$proto|ipv6$ip "
       PROTO_IP6_REDIST_STR "$proto> <level-1|level-2>$level"
-      "[{metric (0-16777214)|route-map RMAP_NAME$route_map}]",
+      "[{metric (0-16777214)|route-map RMAP_NAME$route_map|allow-ibgp$allow_ibgp}]",
       NO_STR REDIST_STR
       "Redistribute IPv4 routes\n"
       PROTO_IP_REDIST_HELP
@@ -1579,7 +1579,8 @@ DEFPY_YANG(isis_redistribute, isis_redistribute_cmd,
       "Metric for redistributed routes\n"
       "IS-IS default metric\n"
       "Route map reference\n"
-      "Pointer to route-map entries\n")
+      "Pointer to route-map entries\n"
+      "Also redistribute iBGP routes (default: eBGP only)\n")
 {
 	if (no)
 		nb_cli_enqueue_change(vty, ".", NB_OP_DESTROY, NULL);
@@ -1590,6 +1591,14 @@ DEFPY_YANG(isis_redistribute, isis_redistribute_cmd,
 				      route_map ? route_map : NULL);
 		nb_cli_enqueue_change(vty, "./metric", NB_OP_MODIFY,
 				      metric_str ? metric_str : NULL);
+		/* allow-ibgp is only valid for BGP redistribution. Always
+		 * modify the leaf (never destroy it): it has a default value,
+		 * so destroying it is a no-op and the redistribution settings
+		 * would not be recomputed.
+		 */
+		if (strmatch(proto, "bgp"))
+			nb_cli_enqueue_change(vty, "./allow-ibgp", NB_OP_MODIFY,
+					      allow_ibgp ? "true" : "false");
 	}
 
 	return nb_cli_apply_changes(
@@ -1690,6 +1699,9 @@ static void vty_print_redistribute(struct vty *vty, const struct lyd_node *dnode
 		routemap = yang_dnode_get_string(dnode, "route-map");
 	if (routemap)
 		vty_out(vty, " route-map %s", routemap);
+	if (!table && yang_dnode_exists(dnode, "./allow-ibgp") &&
+	    yang_dnode_get_bool(dnode, "./allow-ibgp"))
+		vty_out(vty, " allow-ibgp");
 	vty_out(vty, "\n");
 }
 

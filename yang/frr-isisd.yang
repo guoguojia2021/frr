@@ -1562,6 +1562,17 @@ module frr-isisd {
             }
             case protocol-other {
               uses redistribute-attributes;
+
+              leaf allow-ibgp {
+                when "../protocol = 'bgp'";
+                type boolean;
+                default "false";
+                description
+                  "Allow iBGP routes to be redistributed into IS-IS. By
+                   default only eBGP routes are redistributed, matching the
+                   behavior of Cisco and H3C devices. This leaf is only
+                   meaningful when the originating protocol is BGP.";
+              }
             }
           }
 
@@ -1604,6 +1615,17 @@ module frr-isisd {
             }
             case protocol-other {
               uses redistribute-attributes;
+
+              leaf allow-ibgp {
+                when "../protocol = 'bgp'";
+                type boolean;
+                default "false";
+                description
+                  "Allow iBGP routes to be redistributed into IS-IS. By
+                   default only eBGP routes are redistributed, matching the
+                   behavior of Cisco and H3C devices. This leaf is only
+                   meaningful when the originating protocol is BGP.";
+              }
             }
           }
 

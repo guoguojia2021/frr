@@ -107,6 +107,7 @@ static struct isis_redist *isis_redist_get(struct isis_area *area, int family,
 
 	red = XCALLOC(MTYPE_ISIS_REDISTRIBUTE, sizeof(struct isis_redist));
 	red->table = table;
+	red->type = type;
 
 	listnode_add(area->redist_settings[protocol][type][level - 1], red);
 	return red;
@@ -198,6 +199,14 @@ static void isis_redist_update_ext_reach(struct isis_area *area, int level,
 
 	memcpy(&area_info, info, sizeof(area_info));
 	area_info.metric = redist->metric;
+
+	/* By default iBGP routes are not redistributed into IS-IS, matching
+	 * Cisco/H3C behavior. Only eBGP routes pass unless "allow-ibgp" is set.
+	 * Scoped to BGP redistribute entries so that default-information
+	 * originate keeps advertising a learned default regardless of source.
+	 */
+	if (redist->type == ZEBRA_ROUTE_BGP && info->ibgp && !redist->allow_ibgp)
+		area_info.distance = 255;
 
 	if (redist->map_name) {
 		map_ret = route_map_apply(redist->map, p, &area_info);
@@ -299,7 +308,8 @@ bool isis_redist_table_is_present(const struct vty *vty,
 /* Handle notification about route being added */
 void isis_redist_add(struct isis *isis, int type, struct prefix *p,
 		     struct prefix_ipv6 *src_p, uint8_t distance,
-		     uint32_t metric, const route_tag_t tag, uint16_t table)
+		     uint32_t metric, const route_tag_t tag, uint16_t table,
+		     bool ibgp)
 {
 	int family = p->family;
 	struct route_table *ei_table = get_ext_info(isis, family);
@@ -331,6 +341,7 @@ void isis_redist_add(struct isis *isis, int type, struct prefix *p,
 	info->distance = distance;
 	info->metric = metric;
 	info->tag = tag;
+	info->ibgp = ibgp;
 
 	if (is_default_prefix(p)
 	    && (!src_p || !src_p->prefixlen)) {
@@ -370,7 +381,7 @@ void isis_redist_delete(struct isis *isis, int type, struct prefix *p,
 		 * "always" setting will ignore routes with origin
 		 * DEFAULT_ROUTE. */
 		isis_redist_add(isis, DEFAULT_ROUTE, p, NULL, 254,
-				MAX_WIDE_PATH_METRIC, 0, table);
+				MAX_WIDE_PATH_METRIC, 0, table, false);
 		return;
 	}
 
@@ -478,7 +489,7 @@ void isis_redist_update(struct isis_area *area, int level, int family, int type,
 
 void isis_redist_set(struct isis_area *area, int level, int family, int type,
 		     uint32_t metric, const char *routemap, int originate_type,
-		     uint16_t table)
+		     uint16_t table, bool allow_ibgp)
 {
 	int protocol = redist_protocol(family);
 	struct isis_redist *redist = isis_redist_get(area, family, type, level,
@@ -490,6 +501,7 @@ void isis_redist_set(struct isis_area *area, int level, int family, int type,
 
 	redist->redist = (type == DEFAULT_ROUTE) ? originate_type : 1;
 	redist->metric = metric;
+	redist->allow_ibgp = allow_ibgp;
 	isis_redist_routemap_set(redist, routemap);
 
 	if (!area->ext_reach[protocol][level - 1]) {
@@ -532,6 +544,19 @@ void isis_redist_set(struct isis_area *area, int level, int family, int type,
 					     (const struct prefix_ipv6 *)src_p,
 					     info);
 	}
+}
+
+void isis_redist_set_allow_ibgp(struct isis_area *area, int level, int family,
+				int type, uint16_t table, bool allow_ibgp)
+{
+	struct isis_redist *redist;
+
+	redist = isis_redist_lookup(area, family, type, level, table);
+	if (!redist)
+		return;
+
+	redist->allow_ibgp = allow_ibgp;
+	isis_redist_update(area, level, family, type, table);
 }
 
 void isis_redist_unset(struct isis_area *area, int level, int family, int type,
@@ -684,7 +709,8 @@ DEFUN (isis_redistribute,
 		routemap = argv[idx_metric_rmap + 1]->arg;
 	}
 
-	isis_redist_set(area, level, family, type, metric, routemap, 0, 0);
+	isis_redist_set(area, level, family, type, metric, routemap, 0, 0,
+			false);
 	return 0;
 }
 
@@ -780,7 +806,7 @@ DEFUN (isis_default_originate,
 	}
 
 	isis_redist_set(area, level, family, DEFAULT_ROUTE, metric, routemap,
-			originate_type, 0);
+			originate_type, 0, false);
 	return 0;
 }
 
@@ -851,6 +877,8 @@ int isis_redist_config_write(struct vty *vty, struct isis_area *area,
 				if (redist->map_name)
 					vty_out(vty, " route-map %s",
 						redist->map_name);
+				if (redist->allow_ibgp)
+					vty_out(vty, " allow-ibgp");
 				vty_out(vty, "\n");
 				write++;
 			}

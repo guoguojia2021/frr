@@ -126,6 +126,13 @@ int isis_instance_redistribute_ipv4_metric_modify(
 	struct nb_cb_modify_args *args);
 int isis_instance_redistribute_ipv4_metric_destroy(
 	struct nb_cb_destroy_args *args);
+int isis_instance_redistribute_allow_ibgp_modify(struct nb_cb_modify_args *args);
+int isis_instance_redistribute_allow_ibgp_destroy(
+	struct nb_cb_destroy_args *args);
+int isis_instance_redistribute_ipv6_allow_ibgp_modify(
+	struct nb_cb_modify_args *args);
+int isis_instance_redistribute_ipv6_allow_ibgp_destroy(
+	struct nb_cb_destroy_args *args);
 int isis_instance_redistribute_ipv4_table_create(struct nb_cb_create_args *args);
 int isis_instance_redistribute_ipv4_table_destroy(
 	struct nb_cb_destroy_args *args);

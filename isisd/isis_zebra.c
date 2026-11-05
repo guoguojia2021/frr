@@ -504,12 +504,20 @@ static int isis_zebra_read(ZAPI_CALLBACK_ARGS)
 		cmd = ZEBRA_REDISTRIBUTE_ROUTE_DEL;
 	}
 
-	if (cmd == ZEBRA_REDISTRIBUTE_ROUTE_ADD)
+	if (cmd == ZEBRA_REDISTRIBUTE_ROUTE_ADD) {
+		/* bgpd marks routes learned from iBGP/confed peers (and
+		 * aggregates) with ZEBRA_FLAG_IBGP; zebra preserves it in the
+		 * route entry flags and echoes it back on redistribution. */
+		bool ibgp = (api.type == ZEBRA_ROUTE_BGP &&
+			     CHECK_FLAG(api.flags, ZEBRA_FLAG_IBGP));
+
 		isis_redist_add(isis, api.type, &api.prefix, &api.src_prefix,
-				api.distance, api.metric, api.tag, api.instance);
-	else
+				api.distance, api.metric, api.tag, api.instance,
+				ibgp);
+	} else {
 		isis_redist_delete(isis, api.type, &api.prefix, &api.src_prefix,
 				   api.instance);
+	}
 
 	return 0;
 }

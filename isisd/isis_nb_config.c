@@ -1099,7 +1099,7 @@ void default_info_origin_apply_finish(const struct lyd_node *dnode, int family)
 		routemap = yang_dnode_get_string(dnode, "route-map");
 
 	isis_redist_set(area, level, family, DEFAULT_ROUTE, metric, routemap,
-			originate_type, 0);
+			originate_type, 0, false);
 }
 
 void default_info_origin_ipv4_apply_finish(struct nb_cb_apply_finish_args *args)
@@ -1244,6 +1244,7 @@ void redistribute_apply_finish(const struct lyd_node *dnode, int family)
 	int type, level;
 	unsigned long metric = 0;
 	const char *routemap = NULL;
+	bool allow_ibgp = false;
 	struct isis_area *area;
 
 	type = yang_dnode_get_enum(dnode, "protocol");
@@ -1254,8 +1255,11 @@ void redistribute_apply_finish(const struct lyd_node *dnode, int family)
 		metric = yang_dnode_get_uint32(dnode, "metric");
 	if (yang_dnode_exists(dnode, "route-map"))
 		routemap = yang_dnode_get_string(dnode, "route-map");
+	if (yang_dnode_exists(dnode, "allow-ibgp"))
+		allow_ibgp = yang_dnode_get_bool(dnode, "allow-ibgp");
 
-	isis_redist_set(area, level, family, type, metric, routemap, 0, 0);
+	isis_redist_set(area, level, family, type, metric, routemap, 0, 0,
+			allow_ibgp);
 }
 
 void redistribute_ipv4_apply_finish(struct nb_cb_apply_finish_args *args)
@@ -1326,6 +1330,77 @@ int isis_instance_redistribute_ipv4_metric_destroy(struct nb_cb_destroy_args *ar
 }
 
 /*
+ * XPath: /frr-isisd:isis/instance/redistribute/ipv4/allow-ibgp
+ * XPath: /frr-isisd:isis/instance/redistribute/ipv6/allow-ibgp
+ */
+static int redistribute_allow_ibgp_apply(const struct lyd_node *dnode,
+					 int family, bool allow_ibgp)
+{
+	struct isis_area *area;
+	int type, level;
+
+	type = yang_dnode_get_enum(dnode, "../protocol");
+	level = yang_dnode_get_enum(dnode, "../level");
+	area = nb_running_get_entry(dnode, NULL, true);
+
+	/* Toggling allow-ibgp only changes how already-learned external info is
+	 * filtered, so re-evaluate it in place. Re-running
+	 * redistribute_apply_finish wouldn't help: the leaf has a default
+	 * value, so flipping it back to the default is not seen as a config
+	 * change and apply_finish is never invoked.
+	 */
+	isis_redist_set_allow_ibgp(area, level, family, type, 0, allow_ibgp);
+
+	return NB_OK;
+}
+
+static bool redistribute_allow_ibgp_get(const struct lyd_node *dnode)
+{
+	/* The leaf defaults to false, so an absent node means "not allowed". */
+	if (!yang_dnode_exists(dnode, "."))
+		return false;
+
+	return yang_dnode_get_bool(dnode, ".");
+}
+
+int isis_instance_redistribute_allow_ibgp_modify(struct nb_cb_modify_args *args)
+{
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	return redistribute_allow_ibgp_apply(
+		args->dnode, AF_INET, redistribute_allow_ibgp_get(args->dnode));
+}
+
+int isis_instance_redistribute_ipv6_allow_ibgp_modify(
+	struct nb_cb_modify_args *args)
+{
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	return redistribute_allow_ibgp_apply(
+		args->dnode, AF_INET6, redistribute_allow_ibgp_get(args->dnode));
+}
+
+int isis_instance_redistribute_allow_ibgp_destroy(struct nb_cb_destroy_args *args)
+{
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	/* Destroying the leaf restores its default: iBGP not allowed. */
+	return redistribute_allow_ibgp_apply(args->dnode, AF_INET, false);
+}
+
+int isis_instance_redistribute_ipv6_allow_ibgp_destroy(
+	struct nb_cb_destroy_args *args)
+{
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	return redistribute_allow_ibgp_apply(args->dnode, AF_INET6, false);
+}
+
+/*
  * XPath: /frr-isisd:isis/instance/redistribute/ipv4/table
  */
 int isis_instance_redistribute_ipv4_table_create(struct nb_cb_create_args *args)
@@ -1349,7 +1424,8 @@ int isis_instance_redistribute_ipv4_table_create(struct nb_cb_create_args *args)
 		routemap = yang_dnode_get_string(args->dnode, "route-map");
 
 	table = yang_dnode_get_uint16(args->dnode, "table");
-	isis_redist_set(area, level, AF_INET, type, metric, routemap, 0, table);
+	isis_redist_set(area, level, AF_INET, type, metric, routemap, 0, table,
+			false);
 
 	return NB_OK;
 }
