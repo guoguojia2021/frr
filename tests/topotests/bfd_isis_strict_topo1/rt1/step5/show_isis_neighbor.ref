@@ -1,0 +1,21 @@
+{
+  "areas": [
+    {
+      "area": "1",
+      "circuits": [
+        {
+          "interface": {
+            "name": "eth-rt5",
+            "state": "Initializing",
+            "bfd": {
+              "mode": "strict",
+              "strict-applies": true,
+              "blocked": true,
+              "peer-advertises-tlv148": false
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

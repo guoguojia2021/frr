@@ -101,9 +101,11 @@ struct isis_adjacency {
 	struct list *srv6_endx_sids; /* SRv6 End.X SIDs. */
 
 	/* BFD strict check - RFC 6213 */
-	bool bfd_enabled_received; /* Neighbor has BFD-enabled TLV */
+	/* Neighbor advertised TLV 148. Never gates the adjacency; only drives a
+	 * warning about the local standard vs. peer strict asymmetry.
+	 */
+	bool bfd_enabled_received;
 	bool bfd_strict_blocked;    /* Adjacency blocked by BFD strict check */
-	enum isis_bfd_mode bfd_negotiated_mode; /* Negotiated BFD mode with neighbor */
 };
 
 struct isis_threeway_adj;

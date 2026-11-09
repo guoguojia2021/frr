@@ -1,0 +1,16 @@
+{
+  "areas": [
+    {
+      "area": "1",
+      "circuits": [
+        {
+          "interface": {
+            "name": "eth-rt1",
+            "state": "Up",
+            "bfd": null
+          }
+        }
+      ]
+    }
+  ]
+}

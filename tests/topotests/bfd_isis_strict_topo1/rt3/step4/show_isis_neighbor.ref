@@ -1,0 +1,24 @@
+{
+  "areas": [
+    {
+      "area": "1",
+      "circuits": [
+        {
+          "interface": {
+            "name": "eth-rt1",
+            "state": "Up",
+            "bfd": {
+              "mode": "standard",
+              "strict-applies": false,
+              "blocked": false,
+              "hold-time-suppressed": false,
+              "peer-advertises-tlv148": true,
+              "session-active": true,
+              "status": "Up"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

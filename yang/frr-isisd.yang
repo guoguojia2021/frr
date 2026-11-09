@@ -571,18 +571,24 @@ module frr-isisd {
             value 1;
           }
           enum "strict" {
-            description "Strict BFD mode (RFC 6213) - BFD-enabled TLV is advertised in Hello packets. When both ends use strict mode, if BFD session goes down, adjacency will not be re-established until BFD comes back up, preventing traffic blackholes. Strict mode is a local behavior and is not signaled in the TLV.";
+            description "Strict BFD mode (RFC 6213) - the adjacency may only be UP while the BFD session is UP. If BFD goes down the adjacency is torn down and is not re-established until BFD comes back up, preventing traffic blackholes. The gating is unilateral: it applies as soon as strict mode is configured locally, regardless of whether the neighbor advertises the BFD-enabled TLV 148. This deviates from RFC 6213 section 3.1, which derives ISIS_BFD_REQUIRED from BFD support on both sides. A neighbor that runs no BFD at all therefore leaves the adjacency permanently blocked, so strict mode must only be enabled towards a BFD-capable neighbor.";
             value 2;
           }
         }
         default "disabled";
         description
           "BFD mode for this circuit. Standard and strict modes are mutually exclusive.
-           Standard mode: BFD monitors the adjacency but does not advertise BFD-enabled TLV.
-           Strict mode: BFD-enabled TLV (RFC 6213) is advertised in Hello packets. When both
-           ends use strict mode, if BFD session goes down, adjacency will not be re-established
-           until BFD comes back up, preventing traffic blackholes. Strict mode is a local
-           behavior and is not signaled in the TLV.";
+           Standard mode: purely local monitoring. BFD runs over the adjacency and tears it
+           down when BFD goes down, but the adjacency may come UP before BFD does, and the
+           BFD-enabled TLV is not advertised, so the neighbor's behavior is unaffected.
+           Strict mode: the adjacency is gated on the BFD session in both directions of the
+           state machine - it may not come UP until BFD is UP, and an adjacency that is
+           already UP when strict mode is enabled stops having its hold timer refreshed
+           until BFD comes up (RFC 6213 section 4). The gating is unilateral and does not
+           depend on what the neighbor advertises, so it also applies towards a neighbor
+           that sends no BFD-enabled TLV. Strict mode additionally advertises the
+           BFD-enabled TLV (RFC 6213) in Hello packets, which lets an RFC 6213 compliant
+           neighbor apply the same gating on its side.";
       }
       leaf profile {
         type string;

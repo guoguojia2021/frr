@@ -27,6 +27,7 @@
 #include "isisd/isis_common.h"
 #include "isisd/isis_flags.h"
 #include "isisd/isis_adjacency.h"
+#include "isisd/isis_bfd.h"
 #include "isisd/isis_circuit.h"
 #include "isisd/isis_network.h"
 #include "isisd/isis_misc.h"
@@ -262,10 +263,6 @@ static int process_p2p_hello(struct iih_info *iih)
 		adj->ext_circuit_id = tw_adj->local_circuit_id;
 #endif
 
-	/* 8.2.6 Monitoring point-to-point adjacencies */
-	adj->hold_time = iih->holdtime;
-	adj->last_upd = time(NULL);
-
 	bool changed;
 	isis_tlvs_to_adj(iih->tlvs, adj, &changed);
 #ifndef FABRICD
@@ -274,10 +271,22 @@ static int process_p2p_hello(struct iih_info *iih)
 	changed |= tlvs_to_adj_mt_set(iih->tlvs, iih->v4_usable, iih->v6_usable,
 				      adj);
 
-	/* lets take care of the expiry */
-	EVENT_OFF(adj->t_expire);
-	event_add_timer(master, isis_adj_expire, adj, (long)adj->hold_time,
-			&adj->t_expire);
+	/* 8.2.6 Monitoring point-to-point adjacencies
+	 *
+	 * RFC 6213 section 4: an adjacency that is already UP when BFD
+	 * strict mode starts applying must not be torn down immediately.
+	 * Stop refreshing its hold timer instead. The refresh resumes with
+	 * the first hello received after BFD comes up, and the adjacency
+	 * expires on its own if BFD never does.
+	 */
+	if (!isis_bfd_hold_time_suppressed(adj)) {
+		adj->hold_time = iih->holdtime;
+		adj->last_upd = time(NULL);
+
+		EVENT_OFF(adj->t_expire);
+		event_add_timer(master, isis_adj_expire, adj,
+				(long)adj->hold_time, &adj->t_expire);
+	}
 
 	/* While fabricds initial sync is in progress, ignore hellos from other
 	 * interfaces than the one we are performing the initial sync on. */
@@ -527,8 +536,6 @@ static int process_lan_hello(struct iih_info *iih)
 	}
 
 	adj->circuit_t = iih->circ_type;
-	adj->hold_time = iih->holdtime;
-	adj->last_upd = time(NULL);
 	adj->prio[iih->level - 1] = iih->priority;
 	memcpy(adj->lanid, iih->dis, ISIS_SYS_ID_LEN + 1);
 
@@ -537,10 +544,18 @@ static int process_lan_hello(struct iih_info *iih)
 	changed |= tlvs_to_adj_mt_set(iih->tlvs, iih->v4_usable, iih->v6_usable,
 				      adj);
 
-	/* lets take care of the expiry */
-	EVENT_OFF(adj->t_expire);
-	event_add_timer(master, isis_adj_expire, adj, (long)adj->hold_time,
-			&adj->t_expire);
+	/* RFC 6213 section 4: same as process_p2p_hello(), do not refresh the
+	 * hold timer of an UP adjacency while BFD strict mode is waiting for
+	 * its session to come up.
+	 */
+	if (!isis_bfd_hold_time_suppressed(adj)) {
+		adj->hold_time = iih->holdtime;
+		adj->last_upd = time(NULL);
+
+		EVENT_OFF(adj->t_expire);
+		event_add_timer(master, isis_adj_expire, adj,
+				(long)adj->hold_time, &adj->t_expire);
+	}
 
 	/*
 	 * If the snpa for this circuit is found from LAN Neighbours TLV
@@ -2056,12 +2071,14 @@ int send_hello(struct isis_circuit *circuit, int level)
 	if (circuit->ipv6_router)
 		isis_tlvs_add_ipv6_addresses(tlvs, circuit->ipv6_link);
 
-	/* Add BFD-enabled TLV if BFD is enabled (RFC 6213)
-	 * Both standard and strict BFD modes send the BFD-enabled TLV
-	 * so the neighbor knows BFD is active. Strict mode is a local
-	 * behavior and is not signaled in the TLV.
+	/* BFD-enabled TLV (RFC 6213) is only sent in strict mode.
+	 *
+	 * Advertising the TLV lets an RFC 6213 neighbor derive
+	 * ISIS_BFD_REQUIRED and gate its own adjacency on the BFD session.
+	 * Standard mode is meant to be a purely local monitoring knob with no
+	 * protocol-visible effect, so it must not advertise the TLV.
 	 */
-	if (circuit->bfd_config.mode != ISIS_BFD_MODE_DISABLED) {
+	if (circuit->bfd_config.mode == ISIS_BFD_MODE_STRICT) {
 		if (mt_count == 0) {
 			isis_tlvs_add_bfd_enabled(tlvs, ISIS_MT_IPV4_UNICAST,
 						 circuit->ip_router,

@@ -33,6 +33,7 @@
 #include "isisd/isis_misc.h"
 #include "isisd/isis_adjacency.h"
 #include "isisd/isis_circuit.h"
+#include "isisd/isis_bfd.h"
 #include "isisd/isis_pdu.h"
 #include "isisd/isis_lsp.h"
 #include "isisd/isis_te.h"
@@ -8205,43 +8206,17 @@ void isis_tlvs_to_adj(struct isis_tlvs *tlvs, struct isis_adjacency *adj,
 	tlvs_ipv6_addresses_to_adj(tlvs, adj, changed);
 	tlvs_global_ipv6_addresses_to_adj(tlvs, adj, changed);
 
-	/* Handle BFD-enabled TLV for RFC 6213
-	 * Strict BFD mode is a local configuration decision.
-	 * The BFD-Enabled TLV (RFC 6213) only signals that BFD is
-	 * enabled; there is no strict-mode flag in the TLV.
-	 *
-	 * Negotiation rules:
-	 * - Local strict + neighbor BFD-Enabled TLV → strict mode
-	 * - Local standard + neighbor BFD-Enabled TLV → standard mode
-	 * - No neighbor BFD-Enabled TLV → no BFD negotiation
+	/* BFD-enabled TLV (RFC 6213) from the neighbor. It never takes part in
+	 * deciding our own behavior, so that enabling strict mode locally gates the
+	 * adjacency on BFD even against a neighbor that does not advertise the TLV.
+	 * It is only used to warn about the local standard vs. peer strict asymmetry.
 	 */
 	bool bfd_enabled_received = bfd_enabled_received_for_adj(tlvs, adj);
 
 	if (bfd_enabled_received != adj->bfd_enabled_received) {
 		adj->bfd_enabled_received = bfd_enabled_received;
 		*changed = true;
-	}
-
-	/* Compute negotiated BFD mode:
-	 * - If local is strict AND neighbor has BFD enabled → strict
-	 * - If local is standard AND neighbor has BFD enabled → standard
-	 * - Otherwise → disabled (no BFD negotiation)
-	 */
-	enum isis_bfd_mode old_negotiated = adj->bfd_negotiated_mode;
-	enum isis_bfd_mode new_negotiated = ISIS_BFD_MODE_DISABLED;
-
-	if (adj->circuit->bfd_config.mode == ISIS_BFD_MODE_STRICT
-	    && bfd_enabled_received) {
-		/* Local strict + neighbor BFD enabled → strict */
-		new_negotiated = ISIS_BFD_MODE_STRICT;
-	} else if (adj->circuit->bfd_config.mode == ISIS_BFD_MODE_STANDARD
-		   && bfd_enabled_received) {
-		new_negotiated = ISIS_BFD_MODE_STANDARD;
-	}
-
-	if (old_negotiated != new_negotiated) {
-		adj->bfd_negotiated_mode = new_negotiated;
-		*changed = true;
+		isis_bfd_peer_advertised_changed(adj);
 	}
 }
 

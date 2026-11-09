@@ -1,0 +1,19 @@
+{
+  "2.2.2.2\/32": null,
+  "3.3.3.3\/32": [
+    {
+      "prefix": "3.3.3.3\/32",
+      "protocol": "isis",
+      "selected": true,
+      "installed": true,
+      "nexthops": [
+        {
+          "ip": "10.0.2.2",
+          "interfaceName": "eth-rt3",
+          "active": true
+        }
+      ]
+    }
+  ],
+  "4.4.4.4\/32": null
+}

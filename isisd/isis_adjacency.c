@@ -281,42 +281,22 @@ void isis_adj_process_threeway(struct isis_adjacency **padj,
 	isis_bfd_adj_establish(adj);
 
 	if (isis_bfd_adj_blocked(adj)) {
-		const char *bfd_reason = "";
-		if (!adj->bfd_session)
-			bfd_reason = "BFD session not yet created";
-		else if (bfd_sess_status(adj->bfd_session) != BSS_UP)
-			bfd_reason = "BFD session not UP";
-		else if (adj->bfd_strict_blocked)
-			bfd_reason = "BFD strict-blocked after session down";
 		if (IS_DEBUG_BFD)
 			zlog_debug(
 				"ISIS-Adj (%s): Strict BFD mode blocking adjacency UP for neighbor %s (%s)",
 				adj->circuit->area->area_tag, isis_adj_name(adj),
-				bfd_reason);
-		return;
-	}
-
-	/* RFC 6213: BFD strict mode handling
-	 * In strict BFD mode, start the BFD session as early as
-	 * possible (before the adjacency UP check) so that BFD
-	 * can begin establishing. Then check whether BFD session
-	 * is UP before allowing the adjacency to transition.
-	 */
-	isis_bfd_adj_establish(adj);
-
-	if (isis_bfd_adj_blocked(adj)) {
-		const char *bfd_reason = "";
-		if (!adj->bfd_session)
-			bfd_reason = "BFD session not yet created";
-		else if (bfd_sess_status(adj->bfd_session) != BSS_UP)
-			bfd_reason = "BFD session not UP";
-		else if (adj->bfd_strict_blocked)
-			bfd_reason = "BFD strict-blocked after session down";
-		if (IS_DEBUG_BFD)
-			zlog_debug(
-				"ISIS-Adj (%s): Strict BFD mode blocking adjacency UP for neighbor %s (%s)",
-				adj->circuit->area->area_tag, isis_adj_name(adj),
-				bfd_reason);
+				isis_bfd_block_reason(adj));
+		/* Only the transition to adj_state UP is gated, not the
+		 * three-way handshake itself. Leaving threeway_state at DOWN
+		 * would keep advertising THREEWAY_DOWN, so a non-strict neighbor
+		 * could never reach UP - and a standard-mode neighbor only
+		 * starts its BFD session once it is UP. Both sides would then
+		 * wait for each other forever.
+		 */
+		if (adj->threeway_state != next_tw_state) {
+			adj->threeway_state = next_tw_state;
+			send_hello_sched(adj->circuit, 0, TRIGGERED_IIH_DELAY);
+		}
 		return;
 	}
 
@@ -325,7 +305,7 @@ void isis_adj_process_threeway(struct isis_adjacency **padj,
 			isis_adj_state_change(padj, ISIS_ADJ_UP, NULL);
 			adj->adj_usage = adj_usage;
 
-			if (adj->bfd_negotiated_mode == ISIS_BFD_MODE_STRICT && IS_DEBUG_BFD)
+			if (isis_bfd_strict_applies(adj) && IS_DEBUG_BFD)
 				zlog_debug("ISIS-Adj (%s): Adjacency UP with neighbor %s after strict BFD session established",
 					  adj->circuit->area->area_tag,
 					  isis_adj_name(adj));
@@ -567,7 +547,7 @@ void isis_adj_print_json(struct isis_adjacency *adj, struct json_object *json,
 {
 	json_object *iface_json, *ipv4_addr_json, *ipv6_link_json,
 		*ipv6_non_link_json, *topo_json, *dis_flaps_json,
-		*area_addr_json, *adj_sid_json;
+		*area_addr_json, *adj_sid_json, *bfd_json;
 	time_t now;
 	struct isis_dynhn *dyn;
 	int level;
@@ -728,6 +708,33 @@ void isis_adj_print_json(struct isis_adjacency *adj, struct json_object *json,
 				json_object_string_add(ipv6_non_link_json,
 						       "ipv6", buf);
 			}
+		}
+
+		/* "blocked" explains an adjacency stuck in Initializing with a
+		 * healthy hold timer: strict mode is holding it down.
+		 */
+		if (adj->circuit &&
+		    adj->circuit->bfd_config.mode != ISIS_BFD_MODE_DISABLED) {
+			bfd_json = json_object_new_object();
+			json_object_object_add(iface_json, "bfd", bfd_json);
+			json_object_string_add(
+				bfd_json, "mode",
+				isis_bfd_mode_str(adj->circuit->bfd_config.mode));
+			json_object_boolean_add(bfd_json, "strict-applies",
+						isis_bfd_strict_applies(adj));
+			json_object_boolean_add(bfd_json, "blocked",
+						isis_bfd_adj_blocked(adj));
+			json_object_boolean_add(bfd_json, "hold-time-suppressed",
+						isis_bfd_hold_time_suppressed(adj));
+			json_object_boolean_add(bfd_json, "peer-advertises-tlv148",
+						adj->bfd_enabled_received);
+			json_object_boolean_add(bfd_json, "session-active",
+						adj->bfd_session != NULL);
+			if (adj->bfd_session)
+				json_object_string_add(
+					bfd_json, "status",
+					bfd_get_status_str(
+						bfd_sess_status(adj->bfd_session)));
 		}
 
 		adj_sid_json = json_object_new_object();
@@ -898,9 +905,10 @@ void isis_adj_print_vty(struct isis_adjacency *adj, struct vty *vty,
 				vty_out(vty, "      %s\n", buf);
 			}
 		}
-		if (adj->circuit && adj->bfd_negotiated_mode != ISIS_BFD_MODE_DISABLED) {
+		if (adj->circuit &&
+		    adj->circuit->bfd_config.mode != ISIS_BFD_MODE_DISABLED) {
 			const char *mode_str = "";
-			if (adj->bfd_negotiated_mode == ISIS_BFD_MODE_STRICT)
+			if (isis_bfd_strict_applies(adj))
 				mode_str = " (strict-mode)";
 			vty_out(vty, "    BFD%s is %s%s\n",
 				mode_str,
@@ -910,6 +918,13 @@ void isis_adj_print_vty(struct isis_adjacency *adj, struct vty *vty,
 					? ""
 					: bfd_get_status_str(bfd_sess_status(
 						  adj->bfd_session)));
+			vty_out(vty,
+				"      Neighbor advertises BFD-enabled TLV 148: %s\n",
+				adj->bfd_enabled_received ? "yes" : "no");
+			if (isis_bfd_adj_blocked(adj))
+				vty_out(vty,
+					"      Adjacency blocked by strict BFD: %s\n",
+					isis_bfd_block_reason(adj));
 		}
 		for (ALL_LIST_ELEMENTS_RO(adj->adj_sids, anode, sra)) {
 			const char *adj_type;
