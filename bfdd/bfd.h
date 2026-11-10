@@ -482,7 +482,7 @@ RB_PROTOTYPE(bfd_sr_endx_info_head, bfd_sr_endx_info, entry,
 
 extern struct bfd_sr_endx_info_head bfd_sr_endx_info_tree;
 
-/* IPv6 neighbour cache fed by zebra, keyed by (ifindex, ipaddr). */
+/* ARP/ND neighbour cache fed by zebra, keyed by (ifindex, ipaddr). */
 struct bfd_nd_info {
 	RB_ENTRY(bfd_nd_info) entry;
 	int ifindex;

@@ -5518,18 +5518,18 @@ int zclient_srv6_endx_sid_encode(struct stream *s, int cmd,
 				 const char *ifname,
 				 const struct ipaddr *nexthop)
 {
-	uint8_t len;
+	size_t len;
 	int family = ipaddr_family(nexthop);
 
 	if (family != AF_INET && family != AF_INET6)
 		return -1;
 
-	zclient_create_header(s, cmd, VRF_DEFAULT);
-	stream_put(s, sid, sizeof(*sid));
-
-	len = ifname ? strlen(ifname) : 0;
+	len = ifname ? strnlen(ifname, IFNAMSIZ) : 0;
 	if (len >= IFNAMSIZ)
 		return -1;
+
+	zclient_create_header(s, cmd, VRF_DEFAULT);
+	stream_put(s, sid, sizeof(*sid));
 	stream_putc(s, len);
 	if (len)
 		stream_put(s, ifname, len);
@@ -5577,8 +5577,8 @@ int zclient_srv6_endx_sid_decode(struct stream *s,
 
 /* Message format:
  * - header: command, vrf
- * - c: address family (AF_INET6 only)
- * - 16 bytes: IPv6 address
+ * - c: address family (AF_INET or AF_INET6)
+ * - 4 or 16 bytes: neighbour address
  * - c: interface name length, X bytes: interface name
  * - l: interface index
  * - 6 bytes: link-layer address
@@ -5589,18 +5589,22 @@ int zclient_bfd_neigh_encode(struct stream *s, int cmd,
 			     const struct ipaddr *ipaddr,
 			     const struct ethaddr *mac, uint32_t ndm_state)
 {
-	uint8_t len;
+	size_t len;
+	int family = ipaddr_family(ipaddr);
 
-	if (ipaddr_family(ipaddr) != AF_INET6)
+	if (family != AF_INET && family != AF_INET6)
 		return -1;
 
-	len = strlen(ifp->name);
+	len = strnlen(ifp->name, IFNAMSIZ);
 	if (len >= IFNAMSIZ)
 		return -1;
 
 	zclient_create_header(s, cmd, ifp->vrf->vrf_id);
-	stream_putc(s, AF_INET6);
-	stream_put(s, &ipaddr->ipaddr_v6, sizeof(struct in6_addr));
+	stream_putc(s, family);
+	if (family == AF_INET6)
+		stream_put(s, &ipaddr->ipaddr_v6, sizeof(struct in6_addr));
+	else
+		stream_put(s, &ipaddr->ipaddr_v4, sizeof(struct in_addr));
 	stream_putc(s, len);
 	stream_put(s, ifp->name, len);
 	stream_putl(s, ifp->ifindex);
@@ -5616,12 +5620,16 @@ int zclient_bfd_neigh_decode(struct stream *s, struct zapi_bfd_neigh *api)
 	uint8_t family;
 
 	STREAM_GETC(s, family);
-	if (family != AF_INET6)
-		return -1;
-
 	memset(&api->ipaddr, 0, sizeof(api->ipaddr));
-	api->ipaddr.ipa_type = IPADDR_V6;
-	STREAM_GET(&api->ipaddr.ipaddr_v6, s, sizeof(struct in6_addr));
+	if (family == AF_INET6) {
+		api->ipaddr.ipa_type = IPADDR_V6;
+		STREAM_GET(&api->ipaddr.ipaddr_v6, s, sizeof(struct in6_addr));
+	} else if (family == AF_INET) {
+		api->ipaddr.ipa_type = IPADDR_V4;
+		STREAM_GET(&api->ipaddr.ipaddr_v4, s, sizeof(struct in_addr));
+	} else {
+		return -1;
+	}
 
 	STREAM_GETC(s, ifnamelen);
 	if (ifnamelen >= IFNAMSIZ)

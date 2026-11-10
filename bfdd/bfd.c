@@ -3020,11 +3020,21 @@ RB_GENERATE(bfd_sr_endx_info_head, bfd_sr_endx_info, entry,
 struct bfd_sr_endx_info_head bfd_sr_endx_info_tree =
 	RB_INITIALIZER(&bfd_sr_endx_info_tree);
 
+/* Only block + first uSID identify a local End.X hop; zebra may carry
+ * further function or argument bytes that the sidlist lookup never sees.
+ */
+static void bfdd_sr_endx_key(const struct in6_addr *sid, struct in6_addr *key)
+{
+	memset(key, 0, sizeof(*key));
+	memcpy(key->s6_addr, sid->s6_addr,
+	       SRV6_USID_BLOCK_BYTES + SRV6_USID_HOP_BYTES);
+}
+
 struct bfd_sr_endx_info *bfdd_sr_endx_find(const struct in6_addr *sid)
 {
 	struct bfd_sr_endx_info search = {};
 
-	search.sid = *sid;
+	bfdd_sr_endx_key(sid, &search.sid);
 
 	return RB_FIND(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, &search);
 }
@@ -3056,7 +3066,7 @@ void bfdd_sr_endx_path_add(const struct in6_addr *sid, const char *ifname,
 	bi = bfdd_sr_endx_find(sid);
 	if (!bi) {
 		bi = XCALLOC(MTYPE_BFD_SRENDX, sizeof(*bi));
-		bi->sid = *sid;
+		bfdd_sr_endx_key(sid, &bi->sid);
 		bi->paths = list_new();
 		RB_INSERT(bfd_sr_endx_info_head, &bfd_sr_endx_info_tree, bi);
 	}

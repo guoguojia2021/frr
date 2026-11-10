@@ -5430,16 +5430,17 @@ int netlink_get_neighbor_state(const struct ipaddr *ip,
 }
 
 /*
- * Synchronously query the kernel for one IPv6 neighbour and return both its
- * link-layer address and NUD state. Used to seed bfdd's neighbour cache when
- * it reconnects to zebra, without broadcasting a full table dump.
+ * Synchronously query the kernel for one IPv4 or IPv6 neighbour and return
+ * both its link-layer address and NUD state. Used to seed bfdd's neighbour
+ * cache when it reconnects to zebra, without broadcasting a full table dump.
  *
  * *mac is left untouched and *has_mac set to false when the entry exists but
  * carries no usable Ethernet address.
  */
 static bool query_result_has_mac;
 static struct ethaddr query_result_mac;
-static struct in6_addr query_result_target;
+static struct ipaddr query_result_target;
+static ifindex_t query_result_ifindex;
 
 static int netlink_neigh_table_query_mac(struct nlmsghdr *h, ns_id_t ns_id,
 					 int startup)
@@ -5447,24 +5448,33 @@ static int netlink_neigh_table_query_mac(struct nlmsghdr *h, ns_id_t ns_id,
 	struct rtattr *tb[NDA_MAX + 1];
 	struct ndmsg *ndm;
 	int len;
+	size_t addrlen;
 
 	if (h->nlmsg_type != RTM_NEWNEIGH)
 		return 0;
 
 	ndm = NLMSG_DATA(h);
 	len = h->nlmsg_len - NLMSG_LENGTH(sizeof(struct ndmsg));
-	if (len < 0 || ndm->ndm_family != AF_INET6)
+	if (len < 0 || ndm->ndm_family != ipaddr_family(&query_result_target))
 		return 0;
+
+	/* Older kernels ignore the NDA_IFINDEX dump filter. */
+	if (ndm->ndm_ifindex != query_result_ifindex)
+		return 0;
+
+	addrlen = IS_IPADDR_V4(&query_result_target) ? IPV4_MAX_BYTELEN
+						     : IPV6_MAX_BYTELEN;
 
 	netlink_parse_rtattr(tb, NDA_MAX, NDA_RTA(ndm), len);
-	if (!tb[NDA_DST] || RTA_PAYLOAD(tb[NDA_DST]) != IPV6_MAX_BYTELEN)
+	if (!tb[NDA_DST] || RTA_PAYLOAD(tb[NDA_DST]) != addrlen)
 		return 0;
 
-	if (memcmp(RTA_DATA(tb[NDA_DST]), &query_result_target,
-		   IPV6_MAX_BYTELEN))
+	if (memcmp(RTA_DATA(tb[NDA_DST]), query_result_target.ip.addrbytes,
+		   addrlen))
 		return 0;
 
 	query_result_state = ndm->ndm_state;
+	query_result_has_mac = false;
 
 	if (tb[NDA_LLADDR] && RTA_PAYLOAD(tb[NDA_LLADDR]) == ETH_ALEN) {
 		memcpy(&query_result_mac, RTA_DATA(tb[NDA_LLADDR]), ETH_ALEN);
@@ -5483,14 +5493,15 @@ int netlink_get_neighbor_mac(const struct ipaddr *ip,
 	struct zebra_vrf *zvrf = ifp->vrf->info;
 	struct zebra_dplane_info dp_info;
 
-	if (!IS_IPADDR_V6(ip))
+	if (!IS_IPADDR_V4(ip) && !IS_IPADDR_V6(ip))
 		return -1;
 
 	zns = zvrf->zns;
 	query_result_state = NUD_FAILED;
 	query_result_has_mac = false;
 	memset(&query_result_mac, 0, sizeof(query_result_mac));
-	query_result_target = ip->ipaddr_v6;
+	query_result_target = *ip;
+	query_result_ifindex = ifp->ifindex;
 	memset(mac, 0, sizeof(*mac));
 	*has_mac = false;
 	*ndm_state = NUD_FAILED;
@@ -5501,8 +5512,8 @@ int netlink_get_neighbor_mac(const struct ipaddr *ip,
 	 * older kernels, so dump the neighbour table scoped to this interface
 	 * and pick the requested destination out of it.
 	 */
-	ret = netlink_request_neigh(&zns->netlink_cmd, AF_INET6, RTM_GETNEIGH,
-				    ifp->ifindex);
+	ret = netlink_request_neigh(&zns->netlink_cmd, ipaddr_family(ip),
+				    RTM_GETNEIGH, ifp->ifindex);
 	if (ret < 0)
 		return ret;
 

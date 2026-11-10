@@ -1080,7 +1080,7 @@ void zsend_srv6_endx_sid_notify(int cmd, const struct in6_addr *sid,
 						  nexthop);
 }
 
-/* Notify one BFD client about an IPv6 neighbour's link-layer address. */
+/* Notify one BFD client about a neighbour's link-layer address. */
 void zsend_bfd_neigh_notify_client(struct zserv *client, int cmd,
 				   struct interface *ifp,
 				   struct ipaddr *ipaddr,
@@ -1101,7 +1101,7 @@ void zsend_bfd_neigh_notify_client(struct zserv *client, int cmd,
 }
 
 /*
- * Notify BFD clients about an IPv6 neighbour change.
+ * Notify BFD clients about an IPv4 (ARP) or IPv6 (ND) neighbour change.
  *
  * ADD requires a usable link-layer address; DEL is allowed to carry a zero
  * MAC because the kernel may omit NDA_LLADDR when withdrawing an entry, and
@@ -1114,7 +1114,7 @@ void zsend_bfd_neigh_notify(int cmd, struct interface *ifp,
 	struct listnode *node;
 	struct zserv *client;
 
-	if (ipaddr_family(ipaddr) != AF_INET6)
+	if (ipaddr_family(ipaddr) != AF_INET6 && ipaddr_family(ipaddr) != AF_INET)
 		return;
 
 	if (cmd == ZEBRA_BFD_NEIGH_ADD && is_zero_mac(mac))
@@ -4538,6 +4538,9 @@ static void zsend_error_msg(struct zserv *client, enum zebra_error_types error,
  */
 static void zread_srv6_endx_sid_get(ZAPI_HANDLER_ARGS)
 {
+	if (client->proto != ZEBRA_ROUTE_BFD)
+		return;
+
 	if (IS_ZEBRA_DEBUG_PACKET)
 		zlog_debug("%s: End.X replay requested by %s", __func__,
 			   zebra_route_string(client->proto));

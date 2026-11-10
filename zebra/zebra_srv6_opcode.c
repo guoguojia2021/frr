@@ -947,9 +947,6 @@ opcode_sid_endx_replay_neigh(struct zserv *client,
 	bool has_mac = false;
 	int ndm_state = NUD_FAILED;
 
-	if (!IS_IPADDR_V6(&nexthop))
-		return;
-
 	ifp = if_lookup_by_name(osid->endx_ifname, VRF_DEFAULT);
 	if (!ifp)
 		return;

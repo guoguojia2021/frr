@@ -87,6 +87,10 @@ ENDX_NEXTHOP = "2001::20"
 ENDX_IFNAME_2 = "r1-eth1"
 ENDX_NEXTHOP_2 = "2001:1::21"
 
+# IPv4 (ARP) End.X member, configured on the second link at runtime.
+ENDX_NEXTHOP_V4 = "10.0.1.2"
+ENDX_LOCAL_V4 = "10.0.1.1"
+
 NON_ENDX_OPCODE = "0:0:0:D126::"
 NON_ENDX_SID = "fd00:20c:d126::"
 ENDX_F_OPCODE = "0:0:0:F126::"
@@ -818,6 +822,126 @@ def test_sbfd_endx_neighbor_aging_stays_usable():
             )
         )
     finally:
+        _resolve_endx_nexthop(r1)
+
+
+def _neigh_usable(router, address):
+    "Return the USABLE column bfdd reports for `address`, or None if absent"
+
+    match = re.search(
+        r"\s{}\s+\S+\s+0x[0-9a-f]+\s+(yes|no)".format(re.escape(address)),
+        router.vtysh_cmd("show bfd neighbors"),
+    )
+    return match.group(1) if match else None
+
+
+def test_sbfd_endx_ipv4_nexthop():
+    "An End.X member with an IPv4 nexthop is resolved through ARP and usable."
+
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1, r2 = tgen.gears["r1"], tgen.gears["r2"]
+    member = "opcode 0:0:0:E110:: end-x interface {} nexthop {}".format(
+        ENDX_IFNAME_2, ENDX_NEXTHOP_V4
+    )
+    config = "conf t\nsegment-routing\nsrv6\nlocators\nlocator loc1\n"
+
+    r1.cmd_raises("ip addr add {}/24 dev {}".format(ENDX_LOCAL_V4, ENDX_IFNAME_2))
+    r2.cmd_raises("ip addr add {}/24 dev r2-eth1".format(ENDX_NEXTHOP_V4))
+    r2.cmd_raises("sysctl -w net.ipv6.conf.r2-eth1.seg6_enabled=1")
+    try:
+        # Resolve ARP before the member exists so the path is usable as
+        # soon as zebra notifies it.
+        r1.run("ping -c 3 -W 1 {}".format(ENDX_NEXTHOP_V4))
+        r1.vtysh_cmd(config + member)
+
+        result, _ = topotest.run_and_expect(
+            partial(_endx_path_present, r1, ENDX_SID, ENDX_IFNAME_2,
+                    ENDX_NEXTHOP_V4),
+            True, count=UP_TRIES, wait=UP_WAIT,
+        )
+        assert result, "IPv4 End.X path was not cached:\n{}".format(
+            r1.vtysh_cmd("show bfd sr endx infos")
+        )
+
+        result, _ = topotest.run_and_expect(
+            partial(_neigh_usable, r1, ENDX_NEXTHOP_V4), "yes",
+            count=UP_TRIES, wait=UP_WAIT,
+        )
+        assert result, "ARP neighbour {} not learned as usable:\n{}".format(
+            ENDX_NEXTHOP_V4, r1.vtysh_cmd("show bfd neighbors")
+        )
+
+        # Leave the IPv4 member as the only usable path and return the
+        # probe over the same link.
+        r2.cmd_raises(
+            "ip -6 route replace {}/128 encap seg6local action End.DX6 "
+            "nh6 2001:1::11 dev r2-eth1".format(MULTI_HOP_REMAINDER)
+        )
+        r1.vtysh_cmd("conf t\ninterface {}\nshutdown".format(ENDX_IFNAME))
+        started = time.monotonic()
+
+        def ipv4_path_up():
+            return time.monotonic() - started >= 8 and _peer_status(r1, BFD_NAME) == "up"
+
+        result, _ = topotest.run_and_expect(ipv4_path_up, True, count=20, wait=1)
+        assert result, "session is not carried by the IPv4 End.X member:\n{}\n{}".format(
+            r1.vtysh_cmd("show bfd neighbors"),
+            r1.vtysh_cmd("show bfd peers detail"),
+        )
+
+        # No ping from here on: after the restart bfdd must learn the ARP
+        # entry from zebra's replay alone.
+        r1.killDaemons(["bfdd"])
+        r1.load_config(TopoRouter.RD_BFD, os.path.join(CWD, "r1/bfdd.conf"))
+        r1.startDaemons(["bfdd"])
+
+        result, _ = topotest.run_and_expect(
+            partial(_neigh_usable, r1, ENDX_NEXTHOP_V4), "yes",
+            count=UP_TRIES, wait=UP_WAIT,
+        )
+        assert result, "ARP neighbour {} not replayed after bfdd restart:\n{}".format(
+            ENDX_NEXTHOP_V4, r1.vtysh_cmd("show bfd neighbors")
+        )
+
+        result, status = topotest.run_and_expect(
+            partial(_peer_status, r1, BFD_NAME), "up", count=UP_TRIES, wait=UP_WAIT
+        )
+        assert result, "session {} is '{}' over the replayed IPv4 path:\n{}\n{}".format(
+            BFD_NAME,
+            status,
+            r1.vtysh_cmd("show bfd sr endx infos"),
+            r1.vtysh_cmd("show bfd peers detail"),
+        )
+
+        r1.vtysh_cmd(config + "no " + member)
+        result, _ = topotest.run_and_expect(
+            partial(_endx_path_present, r1, ENDX_SID, ENDX_IFNAME_2,
+                    ENDX_NEXTHOP_V4),
+            False, count=UP_TRIES, wait=UP_WAIT,
+        )
+        assert result, "deleted IPv4 End.X member is still cached:\n{}".format(
+            r1.vtysh_cmd("show bfd sr endx infos")
+        )
+
+        r1.cmd_raises("ip -4 neigh del {} dev {}".format(ENDX_NEXTHOP_V4, ENDX_IFNAME_2))
+        result, _ = topotest.run_and_expect(
+            partial(_neigh_usable, r1, ENDX_NEXTHOP_V4), None, count=20, wait=1,
+        )
+        assert result, "deleted ARP neighbour remains in bfdd:\n{}".format(
+            r1.vtysh_cmd("show bfd neighbors")
+        )
+    finally:
+        r1.vtysh_cmd("conf t\ninterface {}\nno shutdown".format(ENDX_IFNAME))
+        r2.cmd_raises(
+            "ip -6 route replace {}/128 encap seg6local action End.DX6 "
+            "nh6 2001::10 dev r2-eth0".format(MULTI_HOP_REMAINDER)
+        )
+        r1.vtysh_cmd(config + "no " + member)
+        r1.run("ip addr del {}/24 dev {}".format(ENDX_LOCAL_V4, ENDX_IFNAME_2))
+        r2.run("ip addr del {}/24 dev r2-eth1".format(ENDX_NEXTHOP_V4))
         _resolve_endx_nexthop(r1)
 
 

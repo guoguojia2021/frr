@@ -2390,9 +2390,12 @@ int bp_peer_raw_eth_socket(struct bfd_session *bs)
 {
 	int sd;
 
+	/* Send-only: protocol 0 keeps the kernel from copying received frames
+	 * to this socket. End.X members live in the default VRF and the
+	 * egress port is picked per packet via sll_ifindex.
+	 */
 	frr_with_privs(&bglobal.bfdd_privs) {
-		sd = vrf_socket(AF_PACKET, SOCK_RAW, IPPROTO_IP,
-				bs->vrf->vrf_id, NULL);
+		sd = vrf_socket(AF_PACKET, SOCK_RAW, 0, VRF_DEFAULT, NULL);
 	}
 	if (sd < 0) {
 		zlog_err("eth-new: failed to create socket: %s",
@@ -2941,23 +2944,6 @@ static void bp_sbfd_encap_ether(struct ether_header *eth,
  * neighbour cache holds a valid MAC for its nexthop. Members are tried in
  * notification order, so a failed member is transparently skipped.
  */
-static struct interface *sbfd_endx_if_lookup(const char *ifname)
-{
-	struct vrf *vrf;
-
-	/* zebra does not tell us which VRF an End.X member lives in, so scan
-	 * every VRF for the name (10.3 kept this helper private to if.c).
-	 */
-	RB_FOREACH (vrf, vrf_id_head, &vrfs_by_id) {
-		struct interface *ifp = if_lookup_by_name_vrf(ifname, vrf);
-
-		if (ifp)
-			return ifp;
-	}
-
-	return NULL;
-}
-
 static bool sbfd_endx_pick_path(const struct bfd_sr_endx_info *bi,
 				struct interface **ifp_out,
 				struct ethaddr *dmac_out, bool log_fail)
@@ -2971,7 +2957,8 @@ static bool sbfd_endx_pick_path(const struct bfd_sr_endx_info *bi,
 	for (ALL_LIST_ELEMENTS_RO(bi->paths, node, path)) {
 		ipaddr2str(&path->nexthop, nhbuf, sizeof(nhbuf));
 
-		ifp = sbfd_endx_if_lookup(path->ifname);
+		/* zebra resolves End.X members in the default VRF only. */
+		ifp = if_lookup_by_name(path->ifname, VRF_DEFAULT);
 		if (!ifp || !if_is_operative(ifp)) {
 			if (log_fail)
 				zlog_err("%s: path if %s nh %s: interface missing or not operative",
