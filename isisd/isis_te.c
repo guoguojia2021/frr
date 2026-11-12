@@ -1259,8 +1259,10 @@ static int lsp_to_edge_cb(const uint8_t *id, uint32_t metric, bool old_metric,
 		attr = NULL;
 	/*
 	 * Attributes may be Null if no local ID has been found in the LSP.
-	 * Stop processing here as without any local ID it is not possible to
-	 * create corresponding Edge in the TED.
+	 * Rather than stopping, build a fallback: key the Edge by the remote
+	 * address taken from the TLVs when one is present, otherwise mark it
+	 * node-only and key it by the hash of the source and destination
+	 * System IDs.
 	 */
 	if (!attr) {
 		attr = XCALLOC(MTYPE_LS_DB, sizeof(struct ls_attributes));

@@ -1186,8 +1186,9 @@ static bool opcode_sid_format_valid(const struct srv6_locator *locator,
  * locator prefix, then validated against 8.2.2 format rules.
  *
  * Behaviors: end / end-dt4 / end-dt6 / end-dt46 / end-x
- * Optional service-sid-marking (end-dt* only) is parsed and tracked but
- * has no datapath effect yet.
+ * Optional service-sid-marking (end-dt* only) shortens the installed RIB
+ * route by 4 bits and is handed to the dataplane as the
+ * FPM_SRV6_LOCALSID_MARKING attribute.
  */
 DEFUN (locator_opcode,
        locator_opcode_cmd,

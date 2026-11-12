@@ -702,7 +702,7 @@ bool bgp_ls_nlri_validate(const struct bgp_ls_nlri *nlri)
 		if (n->protocol_id == BGP_LS_PROTO_RESERVED)
 			return false;
 
-		/* IGP Router ID is mandatory (RFC 9552 Section 5.2.1.4) */
+		/* Either IGP Router ID or BGP Router ID must be present (RFC 9552 Section 5.2.1.4) */
 		if (!CHECK_FLAG(n->local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT) &&
 		    !CHECK_FLAG(n->local_node.present_tlvs, BGP_LS_NODE_DESC_BGP_ROUTER_ID_BIT))
 			return false;
@@ -721,12 +721,12 @@ bool bgp_ls_nlri_validate(const struct bgp_ls_nlri *nlri)
 		if (l->protocol_id == BGP_LS_PROTO_RESERVED)
 			return false;
 
-		/* Local node IGP Router ID is mandatory */
+		/* Local node needs either an IGP Router ID or a BGP Router ID */
 		if (!CHECK_FLAG(l->local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT) &&
 		    !CHECK_FLAG(l->local_node.present_tlvs, BGP_LS_NODE_DESC_BGP_ROUTER_ID_BIT))
 			return false;
 
-		/* Remote node IGP Router ID is mandatory */
+		/* Remote node needs either an IGP Router ID or a BGP Router ID */
 		if (!CHECK_FLAG(l->remote_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT) && 
 		    !CHECK_FLAG(l->remote_node.present_tlvs, BGP_LS_NODE_DESC_BGP_ROUTER_ID_BIT))
 			return false;
@@ -748,7 +748,7 @@ bool bgp_ls_nlri_validate(const struct bgp_ls_nlri *nlri)
 		if (p->protocol_id == BGP_LS_PROTO_RESERVED)
 			return false;
 
-		/* Local node IGP Router ID is mandatory */
+		/* Local node needs either an IGP Router ID or a BGP Router ID */
 		if (!CHECK_FLAG(p->local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT) &&
 		    !CHECK_FLAG(p->local_node.present_tlvs, BGP_LS_NODE_DESC_BGP_ROUTER_ID_BIT))
 			return false;
@@ -771,7 +771,7 @@ bool bgp_ls_nlri_validate(const struct bgp_ls_nlri *nlri)
 		if (p->protocol_id == BGP_LS_PROTO_RESERVED)
 			return false;
 
-		/* Local node IGP Router ID is mandatory */
+		/* Local node needs either an IGP Router ID or a BGP Router ID */
 		if (!CHECK_FLAG(p->local_node.present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT) &&
 		    !CHECK_FLAG(p->local_node.present_tlvs, BGP_LS_NODE_DESC_BGP_ROUTER_ID_BIT))
 			return false;
@@ -1399,10 +1399,13 @@ struct bgp_ls_attr *bgp_ls_attr_lookup(struct bgp_ls_attr_hash_head *hash,
  */
 
 /*
- * Intern BGP-LS NLRI (lookup and lock)
+ * Intern BGP-LS NLRI (lookup or insert, then lock)
  *
- * Looks up an existing NLRI in the hash table and increments its reference count.
- * Returns the NLRI if found, NULL otherwise.
+ * Looks up an existing NLRI in the hash table; if it is not found, a copy is
+ * inserted with a newly allocated ID. The reference count is incremented
+ * either way.
+ * Returns the interned NLRI, or NULL if BGP-LS is not initialized or the
+ * given ls_nlri is NULL.
  */
 struct bgp_ls_nlri *bgp_ls_nlri_intern(struct bgp_ls_nlri *ls_nlri)
 {
@@ -1437,10 +1440,12 @@ void bgp_ls_nlri_unintern(struct bgp_ls_nlri **pls_nlri)
 }
 
 /*
- * Intern BGP-LS attribute (lookup and lock)
+ * Intern BGP-LS attribute (lookup or insert, then lock)
  *
- * Looks up an existing BGP-LS attribute in the hash table and increments its reference count.
- * Returns the BGP-LS attribute if found, NULL otherwise.
+ * Looks up an existing BGP-LS attribute in the hash table; if it is not
+ * found, a copy is inserted. The reference count is incremented either way.
+ * Returns the interned attribute, or NULL if BGP-LS is not initialized or
+ * the given ls_attr is NULL.
  */
 struct bgp_ls_attr *bgp_ls_attr_intern(struct bgp_ls_attr *ls_attr)
 {
@@ -1496,7 +1501,10 @@ void bgp_ls_attr_unintern(struct bgp_ls_attr **pls_attr)
  *   - TLV 512: Autonomous System (4 bytes)
  *   - TLV 513: BGP-LS Identifier (4 bytes, deprecated)
  *   - TLV 514: OSPF Area-ID (4 bytes)
- *   - TLV 515: IGP Router-ID (4-16 bytes, MANDATORY)
+ *   - TLV 515: IGP Router-ID (4-16 bytes)
+ *   - TLV 516: BGP Router-ID (4 bytes, RFC 9086)
+ * Each sub-TLV is written only when its present_tlvs bit is set; at least one
+ * of TLV 515 or TLV 516 is required, enforced by bgp_ls_nlri_validate().
  *
  * tlv_type: BGP_LS_TLV_LOCAL_NODE_DESC or BGP_LS_TLV_REMOTE_NODE_DESC
  *
@@ -1550,7 +1558,7 @@ int bgp_ls_encode_node_descriptor(struct stream *s, const struct bgp_ls_node_des
 		stream_putl(s, desc->ospf_area_id);
 	}
 
-	/* IGP Router ID (TLV 515) - MANDATORY */
+	/* IGP Router ID (TLV 515) - written only when present */
 	if (CHECK_FLAG(desc->present_tlvs, BGP_LS_NODE_DESC_IGP_ROUTER_BIT)) {
 		if (STREAM_WRITEABLE(s) <
 		    (size_t)BGP_LS_TLV_HDR_SIZE + (size_t)desc->igp_router_id_len)
@@ -1663,7 +1671,7 @@ int bgp_ls_encode_link_descriptor(struct stream *s, const struct bgp_ls_link_des
 			stream_putw(s, desc->mt_id[i]);
 	}
 
-	/* Remote AS Number (TLV 264) */
+	/* Remote AS Number (TLV 270) */
 	if (CHECK_FLAG(desc->present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT)) {
 		if (STREAM_WRITEABLE(s) < BGP_LS_TLV_HDR_SIZE + 4)
 			return -1;
@@ -2403,8 +2411,8 @@ int bgp_ls_attr_prefix_sid_len(uint8_t flags)
 	 * are invalid and any SID Advertisement received with an invalid setting
 	 * for V- and L-Flags MUST be ignored.
 	 */
-	if (CHECK_FLAG(flags, BGP_LS_PREFIX_SID_FLAG_VALUE) !=
-	    CHECK_FLAG(flags, BGP_LS_PREFIX_SID_FLAG_LOCAL))
+	if (!!CHECK_FLAG(flags, BGP_LS_PREFIX_SID_FLAG_VALUE) !=
+	    !!CHECK_FLAG(flags, BGP_LS_PREFIX_SID_FLAG_LOCAL))
 		return -1;
 
 	return CHECK_FLAG(flags, BGP_LS_PREFIX_SID_FLAG_VALUE) ? 3 : 4;
@@ -2450,7 +2458,7 @@ static inline int stream_get_tlv_hdr(struct stream *s, uint16_t *type, uint16_t 
 
 /*
  * Skip unknown TLV in stream (RFC 9552 Section 5.1)
- * Unknown TLVs must be preserved and propagated
+ * The TLV value is skipped and discarded, not preserved or propagated
  */
 static inline void stream_skip_tlv(struct stream *s, uint16_t length)
 {
@@ -2473,7 +2481,9 @@ static inline void stream_skip_tlv(struct stream *s, uint16_t length)
  *   - TLV 512: Autonomous System (4 bytes, OPTIONAL)
  *   - TLV 513: BGP-LS Identifier (4 bytes, deprecated, OPTIONAL)
  *   - TLV 514: OSPF Area-ID (4 bytes, CONDITIONAL)
- *   - TLV 515: IGP Router-ID (variable, MANDATORY)
+ *   - TLV 515: IGP Router-ID (variable)
+ *   - TLV 516: BGP Router-ID (4 bytes, RFC 9086)
+ *   At least one of TLV 515 or TLV 516 must be present.
  *
  * Returns: 0 on success, -1 on error
  */
@@ -2585,7 +2595,7 @@ int bgp_ls_decode_node_descriptor(struct stream *s, struct bgp_ls_node_descripto
 			break;
 
 		default:
-			/* Unknown TLV - skip but preserve (RFC 9552 Section 5.1) */
+			/* Unknown TLV - skip and discard (RFC 9552 Section 5.1) */
 			flog_warn(EC_BGP_LS_PACKET,
 				  "BGP-LS: Unknown Node Descriptor sub-TLV %u, length %u (skipping)",
 				  sub_type, sub_len);
@@ -2770,7 +2780,7 @@ int bgp_ls_decode_link_descriptor(struct stream *s, struct bgp_ls_link_descripto
 			break;
 
 		default:
-			/* Unknown TLV - skip but preserve (RFC 9552 Section 5.1) */
+			/* Unknown TLV - skip and discard (RFC 9552 Section 5.1) */
 			flog_warn(EC_BGP_LS_PACKET,
 				  "BGP-LS: Unknown Link Descriptor TLV %u, length %u (skipping)",
 				  tlv_type, tlv_len);
@@ -2926,7 +2936,7 @@ int bgp_ls_decode_prefix_descriptor(struct stream *s, struct bgp_ls_prefix_descr
 			break;
 
 		default:
-			/* Unknown TLV - skip but preserve (RFC 9552 Section 5.1) */
+			/* Unknown TLV - skip and discard (RFC 9552 Section 5.1) */
 			flog_warn(EC_BGP_LS_PACKET,
 				  "BGP-LS: Unknown Prefix Descriptor TLV %u, length %u (skipping)",
 				  tlv_type, tlv_len);
@@ -2997,7 +3007,7 @@ int bgp_ls_decode_node_nlri(struct stream *s, struct bgp_ls_nlri *nlri, uint16_t
 		return -1;
 	}
 
-	/* Allocate NLRI structure */
+	/* Set NLRI type; the structure is allocated by the caller */
 	nlri->nlri_type = BGP_LS_NLRI_TYPE_NODE;
 
 	/* Read Protocol-ID (1 byte) */
@@ -3086,7 +3096,7 @@ int bgp_ls_decode_link_nlri(struct stream *s, struct bgp_ls_nlri *nlri, uint16_t
 		return -1;
 	}
 
-	/* Allocate NLRI structure */
+	/* Set NLRI type; the structure is allocated by the caller */
 	nlri->nlri_type = BGP_LS_NLRI_TYPE_LINK;
 
 	/* Read Protocol-ID (1 byte) */
@@ -3226,7 +3236,7 @@ int bgp_ls_decode_prefix_nlri(struct stream *s, struct bgp_ls_nlri *nlri, uint16
 		return -1;
 	}
 
-	/* Allocate NLRI structure */
+	/* Set NLRI type; the structure is allocated by the caller */
 	nlri->nlri_type = nlri_type;
 
 	/* Read Protocol-ID (1 byte) */
@@ -3335,7 +3345,7 @@ int bgp_ls_decode_nlri(struct stream *s, struct bgp_ls_nlri *nlri)
 		return bgp_ls_decode_prefix_nlri(s, nlri, nlri_type, nlri_length);
 
 	default:
-		/* Unknown NLRI type - preserve and propagate (RFC 9552 Section 5.2) */
+		/* Unknown NLRI type - skip its value and fail the parse */
 		flog_warn(EC_BGP_LS_PACKET, "BGP-LS: Unknown NLRI type %u, length %u (skipping)",
 			  nlri_type, nlri_length);
 		stream_forward_getp(s, nlri_length);

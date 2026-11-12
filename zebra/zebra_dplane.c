@@ -801,8 +801,14 @@ static void dplane_ctx_free_internal(struct zebra_dplane_ctx *ctx)
 	case DPLANE_OP_SID_LIST_INSTALL:
 	case DPLANE_OP_SID_LIST_UPDATE:
 	case DPLANE_OP_SID_LIST_DELETE:
-		/* alibgp does not currently produce these ops; defined only so
-		 * dplane_fpm_sonic.c can reference them in switch cases.
+		/*
+		 * PIC-context and SID-list ops are produced
+		 * (dplane_pic_context_*() from zebra_nhg.c, dplane_sidlist_*()
+		 * from zebra_srv6.c) and encoded by the FPM plugin. The
+		 * SID-list payload lives inline in the ctx union, so there is
+		 * nothing to release. The PIC-context ops share
+		 * dplane_ctx_nexthop_init() with the NH_* case above and do own
+		 * a copied nexthop group, which is not freed here.
 		 */
 		break;
 
@@ -6943,7 +6949,7 @@ static void kernel_dplane_log_detail(struct zebra_dplane_ctx *ctx)
 	case DPLANE_OP_SID_LIST_INSTALL:
 	case DPLANE_OP_SID_LIST_UPDATE:
 	case DPLANE_OP_SID_LIST_DELETE:
-		/* alibgp does not currently produce these ops. */
+		/* These ops carry no extra per-op detail worth logging. */
 		break;
 
 	case DPLANE_OP_LSP_INSTALL:
@@ -7158,7 +7164,7 @@ static void kernel_dplane_handle_result(struct zebra_dplane_ctx *ctx)
 	case DPLANE_OP_SID_LIST_INSTALL:
 	case DPLANE_OP_SID_LIST_UPDATE:
 	case DPLANE_OP_SID_LIST_DELETE:
-		/* alibgp does not currently produce these ops. */
+		/* No per-op result counter is kept for these ops. */
 		break;
 
 	case DPLANE_OP_LSP_INSTALL:

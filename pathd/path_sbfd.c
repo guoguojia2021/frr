@@ -723,9 +723,10 @@ void sbfd_sip_update_by_srv6_config(void)
 }
 
 /*
- * Compatibility no-op: parse the config-write long form so that saved
- * configurations reload. Timers are handled by the sbfd echo command and
- * yang defaults.
+ * Compatibility command for the config-write long form, so that saved
+ * configurations reload. Not a no-op: it destroys the sbfd echo node,
+ * creates the sbfd initiator node and applies the parsed discriminator,
+ * source address and timer values as northbound changes.
  */
 DEFPY(seamless_bfd_init_param,
       seamless_bfd_init_param_cmd,

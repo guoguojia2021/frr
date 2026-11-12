@@ -1248,12 +1248,6 @@ static void fpm_srv6_route_reset(struct event *t)
 }
 
 /*
- * SRv6 localsid change via netlink interface, using a dataplane context object
- *
- * Returns -1 on failure, 0 when the msg doesn't fit entirely in the buffer
- * otherwise the number of bytes written to buf.
- */
-/*
  * Encode one End.X/uA ECMP member as a (nexthop, outgoing interface) attribute
  * pair.
  *
@@ -1306,6 +1300,12 @@ static bool fpm_srv6_put_endx_member(struct nlmsghdr *n, size_t datalen,
 			   strlen(ifname) + 1);
 }
 
+/*
+ * SRv6 localsid change via netlink interface, using a dataplane context object
+ *
+ * Returns -1 on failure, 0 when the msg doesn't fit entirely in the buffer
+ * otherwise the number of bytes written to buf.
+ */
 static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 					   struct zebra_dplane_ctx *ctx,
 					   uint8_t *data, size_t datalen,
@@ -1887,8 +1887,11 @@ static ssize_t netlink_srv6_vpn_route_msg_encode(int cmd,
 		encap_src_addr = srv6->encap_src_addr;
 	} else {
 		/*
-		 * by default, we use the loopback address as encap source
-		 * address, if it is valid
+		 * by default, use the first global IPv6 address (neither
+		 * loopback nor link-local) found across the default VRF's
+		 * interfaces as the encap source address. The "lo" lookup
+		 * only gates this scan; the loopback address itself is
+		 * excluded by the predicate below.
 		 */
 		ifp = if_lookup_by_name("lo", VRF_DEFAULT);
 		vrf = vrf_lookup_by_name(VRF_DEFAULT_NAME);

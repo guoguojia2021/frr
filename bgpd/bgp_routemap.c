@@ -4307,9 +4307,10 @@ static const struct route_map_rule_cmd route_set_ipv6_nexthop_peer_cmd = {
 	route_set_ipv6_nexthop_peer_free
 };
 
-/* `set ipv6 nexthop peer-address' */
+/* `set ipv6 next-hop unchanged' */
 
-/* Set nexthop to object.  ojbect must be pointer to struct attr. */
+/* Mark the IPv6 nexthop as unchanged.  Object must be pointer to
+   struct bgp_path_info. */
 static enum route_map_cmd_result_t
 route_set_ipv6_nexthop_unchanged(void *rule, const struct prefix *pfx, void *object)
 {
@@ -4327,8 +4328,8 @@ route_set_ipv6_nexthop_unchanged(void *rule, const struct prefix *pfx, void *obj
 	return RMAP_OKAY;
 }
 
-/* Route map `ip next-hop' compile function.  Given string is converted
-   to struct in_addr structure. */
+/* Route map `ipv6 next-hop unchanged' compile function.  The argument is
+   ignored; a constant rule value is allocated and returned. */
 static void *route_set_ipv6_nexthop_unchanged_compile(const char *arg)
 {
 	int *rins = NULL;
@@ -4339,13 +4340,13 @@ static void *route_set_ipv6_nexthop_unchanged_compile(const char *arg)
 	return rins;
 }
 
-/* Free route map's compiled `ip next-hop' value. */
+/* Free route map's compiled `ipv6 next-hop unchanged' value. */
 static void route_set_ipv6_nexthop_unchanged_free(void *rule)
 {
 	XFREE(MTYPE_ROUTE_MAP_COMPILED, rule);
 }
 
-/* Route map commands for ip nexthop set. */
+/* Route map commands for ipv6 next-hop unchanged set. */
 static const struct route_map_rule_cmd route_set_ipv6_nexthop_unchanged_cmd = {
 	"ipv6 next-hop unchanged",
 	route_set_ipv6_nexthop_unchanged,

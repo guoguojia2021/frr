@@ -224,7 +224,7 @@ enum bgp_ls_attr_tlv {
 	(BGP_LS_PROTOCOL_ID_SIZE + BGP_LS_IDENTIFIER_SIZE) /* Protocol-ID + Identifier */
 #define BGP_LS_NLRI_TYPE_SIZE	2			   /* NLRI Type field */
 #define BGP_LS_NLRI_LENGTH_SIZE 2			   /* NLRI Length field */
-/* Minimum NLRI length: Protocol-ID + Identifier + Node Descriptor TLV header + min descriptor */
+/* Minimum NLRI length: Protocol-ID + Identifier + Node Descriptor TLV header */
 #define BGP_LS_NLRI_MIN_LENGTH                                                                    \
 	(BGP_LS_PROTOCOL_ID_SIZE + BGP_LS_IDENTIFIER_SIZE + BGP_LS_TLV_HDR_SIZE)
 #define BGP_LS_AS_NUMBER_SIZE	    4		     /* AS Number value */

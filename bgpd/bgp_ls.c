@@ -486,7 +486,7 @@ struct bgp_dest *bgp_ls_lookup_nlri_by_str(struct bgp *bgp, const char *nlri_str
  *
  * This function handles locally originated BGP-LS routes from IGP.
  * It creates a synthetic prefix in the standard BGP RIB using AF_UNSPEC
- * and stores the full NLRI in bgp_path_info_extra->ls_nlri.
+ * and stores the full NLRI in bgp_dest->ls_nlri.
  *
  * The function uses a dual-storage approach:
  * 1. BGP-LS hash table - for fast NLRI lookups and ID allocation
@@ -494,6 +494,7 @@ struct bgp_dest *bgp_ls_lookup_nlri_by_str(struct bgp *bgp, const char *nlri_str
  *
  * @param bgp - BGP instance
  * @param nlri - BGP-LS NLRI to install
+ * @param ls_attr - BGP-LS attributes to attach, may be NULL
  * @return 0 on success, -1 on error
  */
 int bgp_ls_update(struct bgp *bgp, struct bgp_ls_nlri *nlri, struct bgp_ls_attr *ls_attr)
@@ -771,11 +772,6 @@ done:
  */
 
 /*
- * Register BGP with zebra link-state database to receive updates from IGPs
- *
- * @return true on success, false on failure
- */
-/*
  * Timer callback: retry link-state sync request periodically until cancelled.
  * This handles race conditions where ISIS may not be ready when BGP first
  * registers (e.g., ISIS not started yet, or mpls-te export not configured).
@@ -797,6 +793,11 @@ static void bgp_ls_sync_retry_timer(struct event *thread)
 		bgp, BGP_LS_SYNC_RETRY_INTERVAL, &bgp->ls_info->t_ls_sync);
 }
 
+/*
+ * Register BGP with zebra link-state database to receive updates from IGPs
+ *
+ * @return true on success, false on failure
+ */
 bool bgp_ls_register(struct bgp *bgp)
 {
 	if (!bgp->ls_info)

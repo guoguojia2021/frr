@@ -119,7 +119,7 @@ typedef struct bfpm_glob_t_ {
 	/* Input/output buffer to the client. */
 	pthread_mutex_t ibuf_mtx;
 	struct stream_fifo *ibuf_fifo;
-	/* Buffer of data waiting to be written to zebra. */
+	/* Buffer of data waiting to be written to the bfdsyncd socket. */
 	struct buffer *waitbuf;
 
 	struct stream *obuf;
@@ -155,7 +155,7 @@ static void bfpm_start_connect_timer(const char *reason);
 static void _bfd_send_bfpm_srmsg(struct hash_bucket *hb, void *arg);
 
 /*
- * zfpm_thread_should_yield
+ * bfpm_thread_should_yield
  */
 static inline int bfpm_thread_should_yield(struct event *t)
 {
@@ -163,7 +163,7 @@ static inline int bfpm_thread_should_yield(struct event *t)
 }
 
 /*
- * zfpm_state_to_str
+ * bfpm_state_to_str
  */
 static const char *bfpm_state_to_str(bfpm_state_t state)
 {
@@ -187,7 +187,7 @@ static const char *bfpm_state_to_str(bfpm_state_t state)
 }
 
 /*
- * zfpm_get_elapsed_time
+ * bfpm_get_elapsed_time
  *
  * Returns the time elapsed (in seconds) since the given time.
  */
@@ -206,7 +206,7 @@ static time_t bfpm_get_elapsed_time(time_t reference)
 }
 
 /*
- * zfpm_read_on
+ * bfpm_read_on
  */
 static inline void bfpm_read_on(void)
 {
@@ -218,7 +218,7 @@ static inline void bfpm_read_on(void)
 }
 
 /*
- * zfpm_write_on
+ * bfpm_write_on
  */
 static inline void bfpm_write_on(void)
 {
@@ -230,7 +230,7 @@ static inline void bfpm_write_on(void)
 }
 
 /*
- * zfpm_read_off
+ * bfpm_read_off
  */
 static inline void bfpm_read_off(void)
 {
@@ -238,7 +238,7 @@ static inline void bfpm_read_off(void)
 }
 
 /*
- * zfpm_write_off
+ * bfpm_write_off
  */
 static inline void bfpm_write_off(void)
 {
@@ -247,7 +247,7 @@ static inline void bfpm_write_off(void)
 
 
 /*
- * zfpm_connection_up
+ * bfpm_connection_up
  *
  * Called when the connection to the FPM comes up.
  */
@@ -265,7 +265,7 @@ static void bfpm_connection_up(const char *detail)
 }
 
 /*
- * zfpm_connect_check
+ * bfpm_connect_check
  *
  * Check if an asynchronous connect() to the FPM is complete.
  */
@@ -298,7 +298,7 @@ static void bfpm_connect_check(void)
 }
 
 /*
- * zfpm_conn_down_thread_cb
+ * bfpm_conn_down_thread_cb
  *
  * Callback that is invoked to clean up state after the TCP connection
  * to the FPM goes down.
@@ -316,7 +316,7 @@ static void bfpm_conn_down_thread_cb(struct event *thread)
 }
 
 /*
- * zfpm_connection_down
+ * bfpm_connection_down
  *
  * Called when the connection to the FPM has gone down.
  */
@@ -364,7 +364,7 @@ const char *bfd_status_translate(int status)
 }
 
 /*
- * zfpm_read_cb
+ * bfpm_read_cb
  */
 static void bfpm_read_cb(struct event *thread)
 {
@@ -541,7 +541,7 @@ stream_failure:
 }
 
 /*
- * zfpm_writes_pending
+ * bfpm_writes_pending
  *
  * Returns true if we may have something to write to the FPM.
  */
@@ -559,7 +559,7 @@ static int bfpm_writes_pending(void)
 }
 
 /*
- * zfpm_write_cb
+ * bfpm_write_cb
  */
 static void bfpm_write_cb(struct event *thread)
 {
@@ -632,7 +632,7 @@ static void bfpm_write_cb(struct event *thread)
 }
 
 /*
- * zfpm_connect_cb
+ * bfpm_connect_cb
  */
 static void bfpm_connect_cb(struct event *t)
 {
@@ -694,7 +694,7 @@ static void bfpm_connect_cb(struct event *t)
 }
 
 /*
- * zfpm_set_state
+ * bfpm_set_state
  *
  * Move state machine into the given state.
  */
@@ -744,7 +744,7 @@ static void bfpm_set_state(bfpm_state_t state, const char *reason)
 }
 
 /*
- * zfpm_calc_connect_delay
+ * bfpm_calc_connect_delay
  *
  * Returns the number of seconds after which we should attempt to
  * reconnect to the FPM.
@@ -770,7 +770,7 @@ static long bfpm_calc_connect_delay(void)
 }
 
 /*
- * zfpm_start_connect_timer
+ * bfpm_start_connect_timer
  */
 static void bfpm_start_connect_timer(const char *reason)
 {
@@ -792,9 +792,9 @@ static void bfpm_start_connect_timer(const char *reason)
 }
 
 /*
- * zfpm_is_enabled
+ * bfpm_is_enabled
  *
- * Returns true if the zebra FPM module has been enabled.
+ * Returns true if the BFD FPM module has been enabled.
  */
 static inline int bfpm_is_enabled(void)
 {
@@ -802,7 +802,7 @@ static inline int bfpm_is_enabled(void)
 }
 
 /*
- * zfpm_conn_is_up
+ * bfpm_conn_is_up
  *
  * Returns true if the connection to the FPM is up.
  */
@@ -899,8 +899,9 @@ void extract_segment_from_addr_list(char * segment, size_t max_size, struct in6_
 	return;
 }
 /*
- * bfd_peer_sendmsg - Format and send a peer register/Unregister
- *                    command to Zebra to be forwarded to BFD
+ * bfd_fpm_peer_sendmsg - Format and send a BFD session create/delete
+ *                        message to bfdsyncd over the FPM socket for
+ *                        hardware offload
  */
 void bfd_fpm_peer_sendmsg(struct bfd_session *bfd, bool create)
 {
@@ -1156,15 +1157,12 @@ void bfd_fpm_soft_peer_event_notify(struct bfd_session *bfd, bool up)
 }
 
 /**
- * zfpm_init
+ * bfpm_init
  *
- * One-time initialization of the Zebra FPM module.
+ * One-time initialization of the BFD FPM module. The module is always
+ * enabled and connects to bfdsyncd at BFDSYNCD_DEFAULT_IP port 2720.
  *
- * @param[in] port port at which FPM is running.
- * @param[in] enable true if the zebra FPM module should be enabled
- * @param[in] format to use to talk to the FPM. Can be 'netink' or 'protobuf'.
- *
- * Returns true on success.
+ * @param[in] master event loop that drives the FPM connection.
  */
 void bfpm_init(struct event_loop *master)
 {
@@ -1175,7 +1173,8 @@ void bfpm_init(struct event_loop *master)
 	bfpm_g->state = BFPM_STATE_IDLE;
 
 	/*
-	 * Disable FPM interface if no suitable format is available.
+	 * The bfdsyncd wire format is fixed, so there is no format
+	 * negotiation and the FPM interface is always enabled.
 	 */
 
 	bfpm_g->enabled = 1;

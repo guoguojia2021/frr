@@ -366,7 +366,9 @@ static int ptm_bfd_process_echo_pkt(struct bfd_vrf_global *bvrf, int s)
 	if (bp_bfd_echo_in(bvrf, s, &ttl, &my_discr, &remote_discr) == -1)
 		return 0;
 
-	/* Your discriminator not zero - use it to find session */
+	/* Prefer the peer (remote) discriminator carried in the echo packet to
+	 * find the session; fall back to our local discriminator.
+	 */
 	bfd = bfd_id_lookup(remote_discr);
 	if (bfd == NULL) {
 		bfd = bfd_id_lookup(my_discr);
@@ -1207,11 +1209,13 @@ void bfd_recv_cb(struct event *t)
 }
 
 /*
- * bp_bfd_echo_in: proccesses an BFD echo packet. On TTL == BFD_TTL_VAL
- * the packet is looped back or returns the my discriminator ID along
- * with the TTL.
+ * bp_bfd_echo_in: proccesses an BFD echo packet and returns the local
+ * (my_discr) and peer (remote_discr) discriminator IDs along with the TTL.
+ * The TTL == BFD_TTL_VAL loopback/reflection path is compiled out: an sBFD
+ * echo reply legitimately returns with hop limit 255, so reflecting it was
+ * wrong. A zero discriminator is only logged, never rejected.
  *
- * Returns -1 on error or loopback or 0 on success.
+ * Returns -1 on receive or short-packet error, 0 on success.
  */
 int bp_bfd_echo_in(struct bfd_vrf_global *bvrf, int sd, uint8_t *ttl,
 		   uint32_t *my_discr, uint32_t *remote_discr)

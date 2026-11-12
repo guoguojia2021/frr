@@ -174,10 +174,12 @@ opcode_sid_endx_member_conflict(const struct srv6_locator *locator,
  * the function portion of the SID; we right-pack the (function_bits_length)
  * bits starting at byte offset (block+node)/8.
  *
- * Note: BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH is 20 bits today; if the
- * configured function length exceeds 20 the upper bits are truncated.
- * For 8.2.2-style opcodes that's acceptable because the receiver will
- * use the full SID (transposition_len=0) directly, not reconstruct from
+ * Note: this packs up to 32 function bits (func_len_bits is capped at 32
+ * below), not BGP_PREFIX_SID_SRV6_MAX_FUNCTION_LENGTH (20). Nothing is
+ * truncated here; when the locator's function length exceeds 20 bits, BGP
+ * declines to transpose the func into a label and advertises the full SID
+ * instead. For 8.2.2-style opcodes that's acceptable because the receiver
+ * will use the full SID (transposition_len=0) directly, not reconstruct from
  * the label.
  */
 static uint32_t opcode_func_from_word(const struct zebra_srv6_opcode_sid *osid)
@@ -837,9 +839,11 @@ opcode_sid_notify_allocated(struct zebra_srv6_opcode_sid *osid)
  * are datapath-only; End.X in particular shares one SID value across several
  * ECMP members and would emit a redundant push on every member edit.
  *
- * The vrf_id/sm_sid/installed conditions keep a published SID identical to what
- * zebra_srv6_opcode_lookup_for_request() would have returned, so a zclient's
- * local view never diverges from the legacy request path. In particular
+ * This function checks the locator, vrf_id and behavior. The ->installed gate
+ * that zebra_srv6_opcode_lookup_for_request() also applies is enforced by the
+ * push_add caller; together the two keep a published SID identical to what
+ * that lookup would have returned, so a zclient's local view never diverges
+ * from the legacy request path. In particular
  * vrf_id == VRF_UNKNOWN must not be published: zebra_srv6_opcode_add() returns
  * early when the VRF is not yet enabled, and zebra_srv6_opcode_vrf_enable()
  * publishes later under the resolved vrf_id.

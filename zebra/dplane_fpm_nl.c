@@ -1051,19 +1051,6 @@ static void fpm_connect(struct event *t)
 #define DPLANE_FPM_NL_BUF_SIZE 65536
 
 /*
- * Encode a zebra dplane context describing an SRv6 seg6local route into a
- * private SONiC RTM_NEWSRV6LOCALSID / RTM_DELSRV6LOCALSID nlmsg suitable
- * for fpmsyncd consumption.
- *
- * Returns:
- *   -1 on a hard failure (caller should treat the route as unencodable).
- *    0 when the buffer is too small (back-pressure path).
- *   number of bytes written on success.
- *
- * Ported from dplane_fpm_sonic.c; adapted to 10.3 alibgp APIs
- * (zebra_vrf_lookup_by_table returning vrf_id_t).
- */
-/*
  * Encode one End.X/uA ECMP member as a (nexthop, outgoing interface) attribute
  * pair.
  *
@@ -1116,6 +1103,19 @@ static bool fpm_srv6_put_endx_member(struct nlmsghdr *n, size_t datalen,
 			   strlen(ifname) + 1);
 }
 
+/*
+ * Encode a zebra dplane context describing an SRv6 seg6local route into a
+ * private SONiC RTM_NEWSRV6LOCALSID / RTM_DELSRV6LOCALSID nlmsg suitable
+ * for fpmsyncd consumption.
+ *
+ * Returns:
+ *   -1 on a hard failure (caller should treat the route as unencodable).
+ *    0 when the buffer is too small (back-pressure path).
+ *   number of bytes written on success.
+ *
+ * Ported from dplane_fpm_sonic.c; adapted to 10.3 alibgp APIs
+ * (zebra_vrf_lookup_by_table returning vrf_id_t).
+ */
 static ssize_t netlink_srv6_localsid_msg_encode(int cmd,
 						struct zebra_dplane_ctx *ctx,
 						uint8_t *data, size_t datalen)

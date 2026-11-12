@@ -159,7 +159,7 @@ int bgp_ls_populate_link_attr(struct ls_attributes *ls_attr, struct bgp_ls_attr 
 		SET_FLAG(attr->present_tlvs, BGP_LS_ATTR_IPV6_ROUTER_ID_REMOTE_BIT);
 	}
 
-	/* Extended Admin Group (TLV 1093) */
+	/* Extended Admin Group (TLV 1173) */
 	if (CHECK_FLAG(ls_attr->flags, LS_ATTR_EXT_ADM_GRP)) {
 		admin_group_copy(&attr->ext_admin_group, &ls_attr->ext_admin_group);
 		SET_FLAG(attr->present_tlvs, BGP_LS_ATTR_EXT_ADMIN_GROUP_BIT);
@@ -575,7 +575,7 @@ int bgp_ls_originate_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_r
 			       BGP_LS_LINK_DESC_IPV6_NEIGH_BIT);
 	}
 
-	/* Remote AS Number (TLV 264) */
+	/* Remote AS Number (TLV 270) */
 	if (CHECK_FLAG(edge->attributes->flags, LS_ATTR_REMOTE_AS)) {
 		nlri.nlri_data.link.link_desc.remote_asn = edge->attributes->standard.remote_as;
 		SET_FLAG(nlri.nlri_data.link.link_desc.present_tlvs,
@@ -732,7 +732,7 @@ int bgp_ls_withdraw_link(struct bgp *bgp, uint8_t protocol_id, uint8_t *local_ro
 			       BGP_LS_LINK_DESC_IPV6_NEIGH_BIT);
 	}
 
-	/* Remote AS Number (TLV 264) */
+	/* Remote AS Number (TLV 270) */
 	if (CHECK_FLAG(edge->attributes->flags, LS_ATTR_REMOTE_AS)) {
 		nlri.nlri_data.link.link_desc.remote_asn = edge->attributes->standard.remote_as;
 		SET_FLAG(nlri.nlri_data.link.link_desc.present_tlvs,
@@ -842,8 +842,9 @@ int bgp_ls_originate_prefix(struct bgp *bgp, uint8_t protocol_id, uint8_t *route
 	/*
 	 * Set Multi-Topology ID in the Prefix Descriptor (TLV 263).
 	 * Per RFC 9552 §5.2.3.2, MT-ID 0 (default/IPv4-unicast topology)
-	 * MUST be omitted; only non-zero MT-IDs (e.g. 2 for IPv6-unicast)
-	 * are encoded on the wire.
+	 * MUST be omitted. Neither this function nor the wire encoder
+	 * filters zero: the guarantee comes from the producer, which only
+	 * sets LS_PREF_MT_ID for a non-zero MT-ID.
 	 */
 	if (CHECK_FLAG(subnet->ls_pref->flags, LS_PREF_MT_ID)) {
 		mt_id_val = XCALLOC(MTYPE_BGP_LS_ATTR, sizeof(uint16_t));
@@ -1027,10 +1028,8 @@ int bgp_ls_process_vertex(struct bgp *bgp, struct ls_vertex *vertex, uint8_t eve
 		break;
 	case BGP_LS_PROTO_ISIS_L1:
 	case BGP_LS_PROTO_ISIS_L2:
-		/* IS-IS uses 6-byte System ID + 1 byte pseudonode ID = 7 bytes */
+		/* IS-IS uses a 6-byte System ID; the pseudonode ID is not encoded */
 		memcpy(router_id, vertex->node->adv.id.iso.sys_id, ISO_SYS_ID_LEN);
-		// router_id[6] = 0; /* Pseudonode ID = 0 for router */
-		// router_id_len = 7;
 		router_id_len = 6;
 		break;
 	case BGP_LS_PROTO_DIRECT:
@@ -1164,10 +1163,8 @@ int bgp_ls_process_subnet(struct bgp *bgp, struct ls_subnet *subnet, uint8_t eve
 		break;
 	case BGP_LS_PROTO_ISIS_L1:
 	case BGP_LS_PROTO_ISIS_L2:
-		/* IS-IS uses 6-byte System ID + 1 byte pseudonode ID = 7 bytes */
+		/* IS-IS uses a 6-byte System ID; the pseudonode ID is not encoded */
 		memcpy(router_id, subnet->vertex->node->adv.id.iso.sys_id, ISO_SYS_ID_LEN);
-		// router_id[6] = 0; /* Pseudonode ID = 0 for router */
-		// router_id_len = 7;
 		router_id_len = 6;
 		break;
 	case BGP_LS_PROTO_DIRECT:
