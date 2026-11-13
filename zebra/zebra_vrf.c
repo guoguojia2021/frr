@@ -450,7 +450,8 @@ static void zebra_vrf_table_create(struct zebra_vrf *zvrf, afi_t afi,
 	p.family = afi2family(afi);
 
 	rn = srcdest_rnode_get(zvrf->table[afi][safi], &p, NULL);
-	zebra_rib_create_dest(rn);
+	if (!rib_dest_from_rnode(rn))
+		zebra_rib_create_dest(rn);
 }
 
 /* Allocate new zebra VRF. */
