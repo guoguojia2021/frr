@@ -785,7 +785,14 @@ static void dplane_ctx_free_internal(struct zebra_dplane_ctx *ctx)
 
 	case DPLANE_OP_NH_INSTALL:
 	case DPLANE_OP_NH_UPDATE:
-	case DPLANE_OP_NH_DELETE: {
+	case DPLANE_OP_NH_DELETE:
+	case DPLANE_OP_PIC_CONTEXT_INSTALL:
+	case DPLANE_OP_PIC_CONTEXT_UPDATE:
+	case DPLANE_OP_PIC_CONTEXT_DELETE: {
+		/*
+		 * PIC-context ops share dplane_ctx_nexthop_init() with the
+		 * NH_* ops, so they own a copied nexthop group as well.
+		 */
 		if (ctx->u.rinfo.nhe.ng.nexthop) {
 			/* This deals with recursive nexthops too */
 			nexthops_free(ctx->u.rinfo.nhe.ng.nexthop);
@@ -795,9 +802,6 @@ static void dplane_ctx_free_internal(struct zebra_dplane_ctx *ctx)
 		break;
 	}
 
-	case DPLANE_OP_PIC_CONTEXT_INSTALL:
-	case DPLANE_OP_PIC_CONTEXT_UPDATE:
-	case DPLANE_OP_PIC_CONTEXT_DELETE:
 	case DPLANE_OP_SID_LIST_INSTALL:
 	case DPLANE_OP_SID_LIST_UPDATE:
 	case DPLANE_OP_SID_LIST_DELETE:
