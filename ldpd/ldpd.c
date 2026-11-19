@@ -32,6 +32,7 @@
 #include "zclient.h"
 #include "vrf.h"
 #include "filter.h"
+#include "plist.h"
 #include "qobj.h"
 #include "libfrr.h"
 #include "lib_errors.h"
@@ -498,6 +499,7 @@ ldpd_shutdown(void)
 
 	vrf_terminate();
 	access_list_reset();
+	prefix_list_reset();
 	ldp_zebra_destroy();
 
 	frr_fini();

@@ -18,6 +18,7 @@
 #include "vrf.h"
 #include "nexthop.h"
 #include "filter.h"
+#include "plist.h"
 #include "routing_nb.h"
 
 #include "static_vrf.h"
@@ -80,6 +81,8 @@ static void sigint(void)
 
 	/* clean up SRv6 data structures */
 	static_srv6_cleanup();
+
+	prefix_list_reset();
 
 	frr_fini();
 
