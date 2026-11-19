@@ -107,6 +107,7 @@ extern void bfd_fpm_sbfd_reflector_sendmsg(struct sbfd_reflector *sr,
 					   bool create);
 extern void bfd_fpm_soft_peer_event_notify(struct bfd_session *bfd, bool up);
 extern void bfpm_init(struct event_loop *master);
+extern void bfpm_fini(void);
 
 extern const char *bfd_status_translate(int status);
 extern void extract_segment_from_addr_list(char *segment, size_t max_size,

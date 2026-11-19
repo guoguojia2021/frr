@@ -14,6 +14,7 @@
 #include <err.h>
 
 #include "filter.h"
+#include "plist.h"
 #include "if.h"
 #include "vrf.h"
 
@@ -78,12 +79,15 @@ static void sigterm_handler(void)
 
 	/* Shutdown and free all protocol related memory. */
 	bfd_shutdown();
+	bfpm_fini();
 
 	bfd_vrf_terminate();
 
 	bfdd_zclient_terminate();
 
 	bfd_db_deinit();
+
+	prefix_list_reset();
 
 	/* Terminate and free() FRR related memory. */
 	frr_fini();

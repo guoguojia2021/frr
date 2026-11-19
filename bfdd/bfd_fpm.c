@@ -1194,6 +1194,26 @@ void bfpm_init(struct event_loop *master)
 	return;
 }
 
+void bfpm_fini(void)
+{
+	EVENT_OFF(bfpm_g->t_connect);
+	EVENT_OFF(bfpm_g->t_conn_down);
+	EVENT_OFF(bfpm_g->t_read);
+	EVENT_OFF(bfpm_g->t_write);
+
+	if (bfpm_g->sock >= 0) {
+		close(bfpm_g->sock);
+		bfpm_g->sock = -1;
+	}
+
+	stream_free(bfpm_g->obuf);
+	stream_free(bfpm_g->ibuf);
+	buffer_free(bfpm_g->waitbuf);
+	bfpm_g->obuf = NULL;
+	bfpm_g->ibuf = NULL;
+	bfpm_g->waitbuf = NULL;
+}
+
 static void _bfd_send_bfpm_srmsg(struct hash_bucket *hb, void *arg)
 {
 	struct sbfd_reflector *sr = hb->data;
