@@ -7141,7 +7141,12 @@ static void bgp_clear_route_table(struct peer *peer, afi_t afi, safi_t safi,
 				  struct bgp_table *table)
 {
 	struct bgp_dest *dest;
-	int force = peer->bgp->process_queue ? 0 : 1;
+	/* During shutdown the clear-node work queue never runs, so clear
+	 * synchronously. Otherwise the peer_lock taken in bgp_clear_route()
+	 * is never released by bgp_clear_node_complete() and the peer (plus
+	 * the whole BGP instance it references) leaks at exit.
+	 */
+	int force = (peer->bgp->process_queue && !bm->terminating) ? 0 : 1;
 
 	if (!table)
 		table = peer->bgp->rib[afi][safi];
