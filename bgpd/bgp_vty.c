@@ -2349,6 +2349,74 @@ DEFUN (no_bgp_adv_lprio,
     return CMD_SUCCESS;
 }
 
+/* alibgp: valid only in a bgp vrf instance, since the default instance is the
+ * vpn instance that vrf routes are leaked into.
+ */
+DEFUN (bgp_vpn_export_best_only,
+       bgp_vpn_export_best_only_cmd,
+       "bgp vpn export best-only",
+       BGP_STR
+       "VPN export policy\n"
+       "Export routes to the default instance VPN RIB\n"
+       "Export only while the best path is not imported from VPN\n")
+{
+	VTY_DECLVAR_CONTEXT(bgp, bgp);
+	struct bgp *bgp_default = bgp_get_default();
+	afi_t afi;
+
+	if (BGP_INSTANCE_TYPE_VRF != bgp->inst_type) {
+		vty_out(vty,
+			"%% bgp vpn export best-only valid only for bgp vrf instance\n");
+		return CMD_WARNING_CONFIG_FAILED;
+	}
+
+	/* If already set, return */
+	if (CHECK_FLAG(bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY))
+		return CMD_SUCCESS;
+
+	/* Withdraw everything leaked from this instance, then re-leak it under
+	 * the new rule so prefixes whose best came from vpn drop out.
+	 */
+	for (afi = AFI_IP; afi <= AFI_IP6; afi++)
+		vpn_leak_prechange(BGP_VPN_POLICY_DIR_TOVPN, afi, bgp_default,
+				   bgp);
+
+	SET_FLAG(bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY);
+
+	for (afi = AFI_IP; afi <= AFI_IP6; afi++)
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, afi, bgp_default,
+				    bgp);
+
+	return CMD_SUCCESS;
+}
+
+DEFUN (no_bgp_vpn_export_best_only,
+       no_bgp_vpn_export_best_only_cmd,
+       "no bgp vpn export best-only",
+       NO_STR
+       BGP_STR
+       "VPN export policy\n"
+       "Export routes to the default instance VPN RIB\n"
+       "Export only while the best path is not imported from VPN\n")
+{
+	VTY_DECLVAR_CONTEXT(bgp, bgp);
+	struct bgp *bgp_default = bgp_get_default();
+	afi_t afi;
+
+	/* If already unset, return */
+	if (!CHECK_FLAG(bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY))
+		return CMD_SUCCESS;
+
+	UNSET_FLAG(bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY);
+
+	/* Re-leak the prefixes that were being held back. */
+	for (afi = AFI_IP; afi <= AFI_IP6; afi++)
+		vpn_leak_postchange(BGP_VPN_POLICY_DIR_TOVPN, afi, bgp_default,
+				    bgp);
+
+	return CMD_SUCCESS;
+}
+
 DEFUN (bgp_maxmed_onstartup,
        bgp_maxmed_onstartup_cmd,
        "bgp max-med on-startup (5-86400) [(0-4294967295)]",
@@ -21299,6 +21367,12 @@ int bgp_config_write(struct vty *vty)
 			vty_out (vty, " bgp advertise-low-priority\n");
 		}
 
+		/* alibgp: BGP vpn export best-only configuration */
+		if (CHECK_FLAG(bgp->alibgp_flags,
+			       BGP_FLAG_VPN_EXPORT_BEST_ONLY)) {
+			vty_out(vty, " bgp vpn export best-only\n");
+		}
+
 		/* BGP advertise-low-priority peer-up configuration */
 		if (bgp->peer_adv_lprio) {
 			vty_out (vty, " bgp advertise-low-priority peer-up %d\n",
@@ -22168,6 +22242,10 @@ void bgp_vty_init(void)
 	/* Deprecated "advertise-low-priority [peer-up <>]" commmand */
 	install_element(BGP_NODE, &bgp_adv_lprio_cmd);
 	install_element(BGP_NODE, &no_bgp_adv_lprio_cmd);
+
+	/* alibgp: bgp vpn export best-only */
+	install_element(BGP_NODE, &bgp_vpn_export_best_only_cmd);
+	install_element(BGP_NODE, &no_bgp_vpn_export_best_only_cmd);
 	install_element(BGP_NODE, &bgp_peer_adv_lprio_cmd);
 	install_element(BGP_NODE, &no_bgp_peer_adv_lprio_cmd);
 

@@ -1941,6 +1941,28 @@ vpn_leak_from_vrf_get_per_nexthop_label(afi_t afi, struct bgp_path_info *pi,
 							afi);
 }
 
+/* alibgp: with "bgp vpn export best-only" a prefix must not be leaked to vpn
+ * while its best path in this instance came from vpn. Note the SELECTED flag
+ * still reflects the previous best-path run when this is called from
+ * bgp_update(); the transition itself is handled by
+ * vpn_leak_from_vrf_best_changed().
+ */
+static bool vpn_leak_best_imported_from_vpn(struct bgp *from_bgp,
+					    struct bgp_dest *dest)
+{
+	struct bgp_path_info *pi;
+
+	if (!CHECK_FLAG(from_bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY))
+		return false;
+
+	for (pi = bgp_dest_get_bgp_path_info(dest); pi; pi = pi->next) {
+		if (CHECK_FLAG(pi->flags, BGP_PATH_SELECTED))
+			return !is_route_injectable_into_vpn(pi);
+	}
+
+	return false;
+}
+
 /* cf vnc_import_bgp_add_route_mode_nvegroup() and add_vnc_route() */
 void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 			      struct bgp *from_bgp,	   /* from */
@@ -1987,6 +2009,14 @@ void vpn_leak_from_vrf_update(struct bgp *to_bgp,	     /* to */
 	/* Is this route exportable into the VPN table? */
 	if (!is_route_injectable_into_vpn(path_vrf))
 		return;
+
+	/* alibgp: is the best path of this prefix one we imported from vpn? */
+	if (vpn_leak_best_imported_from_vpn(from_bgp, path_vrf->net)) {
+		if (debug)
+			zlog_debug("%s: %s skipping %pFX: best path is imported from vpn",
+				   __func__, from_bgp->name, p);
+		return;
+	}
 
 	if (!vpn_leak_to_vpn_active(from_bgp, afi, &debugmsg, false)) {
 		if (debug)
@@ -2455,6 +2485,95 @@ void vpn_leak_from_vrf_update_all(struct bgp *to_bgp, struct bgp *from_bgp,
 						NULL);
 		}
 	}
+}
+
+/* alibgp: export suppression keys off the best path, which is chosen in
+ * bgp_process_main_one() rather than at receive time, so a change of best has
+ * to re-drive the leak for every exportable path of this prefix.
+ */
+void vpn_leak_from_vrf_best_changed(struct bgp *bgp, afi_t afi, safi_t safi,
+				    struct bgp_dest *dest,
+				    struct bgp_path_info *new_select,
+				    struct bgp_path_info *old_select)
+{
+	struct bgp *to_bgp = bgp_get_default();
+	struct bgp_path_info *pi;
+	bool old_best_imported, new_best_imported;
+	int debug = BGP_DEBUG(vpn, VPN_LEAK_FROM_VRF);
+	unsigned int withdrawn = 0, leaked = 0;
+
+	if (!to_bgp)
+		return;
+
+	if ((afi != AFI_IP && afi != AFI_IP6) || safi != SAFI_UNICAST)
+		return;
+
+	if (bgp->inst_type != BGP_INSTANCE_TYPE_VRF)
+		return;
+
+	/* The three gates above run on every best-path decision of every
+	 * instance and reject all but vrf unicast prefixes, so they stay
+	 * silent; from here on logging is affordable.
+	 */
+	if (debug)
+		zlog_debug("%s: entry: leak-from=%s, p=%pBD, afi=%d, safi=%d, new_best from %s, old_best from %s",
+			   __func__, bgp->name_pretty, dest, afi, safi,
+			   new_select ? new_select->peer->host : "NONE",
+			   old_select ? old_select->peer->host : "NONE");
+
+	if (!CHECK_FLAG(bgp->alibgp_flags, BGP_FLAG_VPN_EXPORT_BEST_ONLY)) {
+		if (debug)
+			zlog_debug("%s: %pBD: skipping: %s has no \"bgp vpn export best-only\"",
+				   __func__, dest, bgp->name_pretty);
+		return;
+	}
+
+	old_best_imported =
+		old_select && !is_route_injectable_into_vpn(old_select);
+	new_best_imported =
+		new_select && !is_route_injectable_into_vpn(new_select);
+
+	if (old_best_imported == new_best_imported) {
+		if (debug)
+			zlog_debug("%s: %pBD: skipping: best path still %simported from vpn, nothing to re-drive",
+				   __func__, dest,
+				   new_best_imported ? "" : "not ");
+		return;
+	}
+
+	if (debug)
+		zlog_debug("%s: %pBD: best path imported from vpn %d -> %d, about to %s every exportable path",
+			   __func__, dest, old_best_imported, new_best_imported,
+			   new_best_imported ? "withdraw" : "re-leak");
+
+	for (pi = bgp_dest_get_bgp_path_info(dest); pi; pi = pi->next) {
+		if (!is_route_injectable_into_vpn(pi)) {
+			if (debug)
+				zlog_debug("%s: %pBD: path %p from %s is not exportable (type=%d, sub_type=%d)",
+					   __func__, dest, pi, pi->peer->host,
+					   pi->type, pi->sub_type);
+			continue;
+		}
+
+		if (new_best_imported) {
+			if (debug)
+				zlog_debug("%s: %pBD: withdrawing path %p from %s",
+					   __func__, dest, pi,
+					   pi->peer->host);
+			vpn_leak_from_vrf_withdraw(to_bgp, bgp, pi);
+			withdrawn++;
+		} else {
+			if (debug)
+				zlog_debug("%s: %pBD: re-leaking path %p from %s",
+					   __func__, dest, pi, pi->peer->host);
+			vpn_leak_from_vrf_update(to_bgp, bgp, pi, NULL);
+			leaked++;
+		}
+	}
+
+	if (debug)
+		zlog_debug("%s: %pBD: done, withdrew %u path(s), leaked %u path(s)",
+			   __func__, dest, withdrawn, leaked);
 }
 
 void vrf_leak_from_vrf_update(struct bgp *to_vrf, struct bgp *from_vrf,

@@ -834,6 +834,11 @@ struct bgp {
 	/* alibgp flags. */
 	uint32_t alibgp_flags;
 #define BGP_FLAG_ADV_LOW_PRIORITY         (1 << 0)
+/* Hold back vrf -> vpn export for a prefix while its best path in this
+ * instance is itself imported from vpn: leaking a route we do not prefer
+ * invites the vpn to hand it straight back to us.
+ */
+#define BGP_FLAG_VPN_EXPORT_BEST_ONLY     (1 << 1)
 
 	/* BGP per AF peer count */
 	uint32_t af_peer_count[AFI_MAX][SAFI_MAX];

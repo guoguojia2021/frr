@@ -56,6 +56,14 @@ extern void vpn_leak_from_vrf_withdraw_all(struct bgp *to_bgp,
 extern void vpn_leak_from_vrf_update_all(struct bgp *to_bgp,
 					 struct bgp *from_bgp, afi_t afi);
 
+/* alibgp: re-evaluate vrf -> vpn export when best path selection changes,
+ * because "bgp vpn export best-only" makes export depend on which path won.
+ */
+extern void vpn_leak_from_vrf_best_changed(struct bgp *bgp, afi_t afi,
+					   safi_t safi, struct bgp_dest *dest,
+					   struct bgp_path_info *new_select,
+					   struct bgp_path_info *old_select);
+
 extern void vpn_leak_to_vrf_withdraw_all(struct bgp *to_bgp, afi_t afi);
 
 extern void vrf_leak_from_vrf_update(struct bgp *to_vrf, struct bgp *from_vrf,

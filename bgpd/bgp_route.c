@@ -4483,6 +4483,12 @@ static void bgp_process_main_one(struct bgp *bgp, struct bgp_dest *dest,
 	bgp_process_evpn_route_injection(bgp, afi, safi, dest, new_select,
 					 old_select);
 
+	/* alibgp: vrf -> vpn export suppression follows the best path, so a
+	 * change of best must withdraw or re-export the leaked routes.
+	 */
+	vpn_leak_from_vrf_best_changed(bgp, afi, safi, dest, new_select,
+				       old_select);
+
 	/* Clear any route change flags. */
 	bgp_zebra_clear_route_change_flags(dest);
 
