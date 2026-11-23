@@ -476,7 +476,7 @@ static inline int bmp_get_peer_distinguisher(struct bgp *bgp, afi_t afi, uint8_t
 		return 1;
 
 	/* vrf default => ok, distinguisher 0 */
-	if (bgp->inst_type == VRF_DEFAULT)
+	if (bgp->inst_type == BGP_INSTANCE_TYPE_DEFAULT)
 		return (*result_ref = 0);
 
 	prd = &bgp->vpn_policy[AFI_IP].tovpn_rd;
@@ -1051,7 +1051,7 @@ static bool bmp_packet_config_check(struct bmp_targets *bt, uint8_t bmitype,
 /* Emit a Route Monitoring BMP header + the raw BGP UPDATE PDU cached in bmq
  * to the pullwr of this BMP session.
  */
-static void bmp_monitor_packet_write(struct bmp *bmp, struct bmp_mirrorq *bmq,
+static bool bmp_monitor_packet_write(struct bmp *bmp, struct bmp_mirrorq *bmq,
 				     struct peer *peer, uint8_t adjflag)
 {
 	struct stream *hdr;
@@ -1064,8 +1064,11 @@ static void bmp_monitor_packet_write(struct bmp *bmp, struct bmp_mirrorq *bmq,
 	peer_type_flag = bmp_get_peer_type(peer);
 
 	if (bmp_get_peer_distinguisher(peer->bgp, AFI_UNSPEC, peer_type_flag,
-				       &peer_distinguisher))
-		return;
+				       &peer_distinguisher)) {
+		zlog_warn("skipping bmp message for peer %s: can't get peer distinguisher",
+			  peer->host);
+		return false;
+	}
 
 	hdr = stream_new(BGP_MAX_PACKET_SIZE);
 	bmp_common_hdr(hdr, BMP_VERSION_3, BMP_TYPE_ROUTE_MONITORING);
@@ -1077,6 +1080,7 @@ static void bmp_monitor_packet_write(struct bmp *bmp, struct bmp_mirrorq *bmq,
 	pullwr_write_stream(bmp->pullwr, hdr);
 	pullwr_write(bmp->pullwr, bmq->data, bmq->len);
 	stream_free(hdr);
+	return true;
 }
 
 static struct bmp_mirrorq *bmp_pull_mirror(struct bmp *bmp)
@@ -1229,14 +1233,21 @@ static void bmp_wrmirror_lost(struct bmp *bmp, struct pullwr *pullwr)
 {
 	struct stream *s;
 	struct timeval tv;
+	struct peer *peer_self;
 	uint8_t peer_type_flag;
 	uint64_t peer_distinguisher = 0;
 
+	/* global BMP targets carry no bt->bgp to build a per-peer header from */
+	if (is_gbmp_en())
+		return;
+
+	peer_self = bmp->targets->bgp->peer_self;
+
 	gettimeofday(&tv, NULL);
 
-	peer_type_flag = bmp_get_peer_type_vrf(bmp->targets->bgp->vrf_id);
+	peer_type_flag = bmp_get_peer_type(peer_self);
 
-	if (bmp_get_peer_distinguisher(bmp->targets->bgp, AFI_UNSPEC, peer_type_flag,
+	if (bmp_get_peer_distinguisher(peer_self->bgp, AFI_UNSPEC, peer_type_flag,
 				       &peer_distinguisher)) {
 		zlog_warn("skipping bmp message for reason: can't get peer distinguisher");
 		return;
@@ -1245,7 +1256,7 @@ static void bmp_wrmirror_lost(struct bmp *bmp, struct pullwr *pullwr)
 	s = stream_new(BGP_MAX_PACKET_SIZE);
 
 	bmp_common_hdr(s, BMP_VERSION_3, BMP_TYPE_ROUTE_MIRRORING);
-	bmp_per_peer_hdr(s, bmp->targets->bgp, bmp->targets->bgp->peer_self, 0, peer_type_flag,
+	bmp_per_peer_hdr(s, peer_self->bgp, peer_self, 0, peer_type_flag,
 			 peer_distinguisher, &tv);
 
 	stream_putw(s, BMP_MIRROR_TLV_TYPE_INFO);
@@ -1286,16 +1297,17 @@ static bool bmp_wrmirror(struct bmp *bmp, struct pullwr *pullwr)
 	if (bmq->bmitype == BMP_ADJ_OUT_POSTPOLICY) {
 		if (bmp_packet_config_check(bmp->targets, bmq->bmitype,
 					    bmq->afi, bmq->safi)) {
-			bmp_monitor_packet_write(bmp, bmq, peer,
-						 BMP_PEER_FLAG_L |
-							 BMP_PEER_FLAG_O);
-			bmp->bmp_stat.bmp_stat_rm_adj_out_post_policy++;
-			written = true;
+			if (bmp_monitor_packet_write(bmp, bmq, peer,
+						     BMP_PEER_FLAG_L |
+							     BMP_PEER_FLAG_O)) {
+				bmp->bmp_stat.bmp_stat_rm_adj_out_post_policy++;
+				written = true;
+			}
 		}
 		goto out;
 	}
 
-	peer_type_flag = bmp_get_peer_type_vrf(bmp->targets->bgp->vrf_id);
+	peer_type_flag = bmp_get_peer_type(peer);
 
 	if (bmp_get_peer_distinguisher(peer->bgp, AFI_UNSPEC, peer_type_flag, &peer_distinguisher)) {
 		zlog_warn("skipping bmp message for peer %s: can't get peer distinguisher",
