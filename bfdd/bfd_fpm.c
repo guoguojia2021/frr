@@ -490,6 +490,9 @@ static void bfpm_read_cb(struct event *thread)
         {
 			/*recv hw BFD_NOTIFY_UP msg, set flag BFD_HWFLAG_CREATE_SUCCESS*/
             SET_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS);
+
+			/* Hardware owns the session now: hand over packet detection. */
+			bfd_recvtimer_delete(bs);
 			if ((bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO))
 			{
 				/*

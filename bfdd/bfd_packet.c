@@ -1147,7 +1147,7 @@ void bfd_recv_cb(struct event *t)
 
 		if (bfd->ses_state == PTM_BFD_UP) {
 			bfd_fpm_peer_sendmsg(bfd, true);
-			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
 				bfd_recvtimer_delete(bfd);
 
 			/* if bfd config interval is not changed, frr stop xmttimer_ev */
@@ -1197,7 +1197,7 @@ void bfd_recv_cb(struct event *t)
 
 		if (bfd->ses_state == PTM_BFD_UP) {
 			bfd_fpm_peer_sendmsg(bfd, true);
-			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+			if (CHECK_FLAG(bfd->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS))
 				bfd_recvtimer_delete(bfd);
 
 			/* if bfd config interval is not changed, frr stop xmttimer_ev */

@@ -34,7 +34,18 @@ void bfd_recvtimer_update(struct bfd_session *bs)
 	    bs->sock == -1)
 		return;
 
-	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE))
+	/*
+	 * Only stop software detection once hardware has confirmed it owns
+	 * the session.  Keying this off SENDCREATE alone removes the only
+	 * detector while the offload request is still pending, so a session
+	 * whose peer disappears during that window never times out.
+	 * SBFD sessions keep the previous behaviour and rely on their own
+	 * timers.
+	 */
+	if (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_CREATE_SUCCESS) ||
+	    (CHECK_FLAG(bs->hwbfd_flags, BFD_HWFLAG_SENDCREATE) &&
+	     (bs->bfd_mode == BFD_MODE_TYPE_SBFD_INIT ||
+	      bs->bfd_mode == BFD_MODE_TYPE_SBFD_ECHO)))
 		return;
 
 	tv_normalize(&tv);
