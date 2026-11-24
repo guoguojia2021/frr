@@ -868,7 +868,8 @@ static uint16_t lsp_refresh_time(struct isis_lsp *lsp, uint16_t rem_lifetime)
 static void lsp_build_internal_reach_ipv4(struct isis_lsp *lsp,
 					  struct isis_area *area,
 					  struct prefix_ipv4 *ipv4,
-					  uint32_t metric)
+					  uint32_t narrow_metric,
+					  uint32_t wide_metric)
 {
 	struct sr_prefix_cfg *pcfgs[SR_ALGORITHM_COUNT] = {NULL};
 
@@ -876,7 +877,7 @@ static void lsp_build_internal_reach_ipv4(struct isis_lsp *lsp,
 		lsp_debug(
 			"ISIS (%s): Adding old-style IP reachability for %pFX",
 			area->area_tag, ipv4);
-		isis_tlvs_add_oldstyle_ip_reach(lsp->tlvs, ipv4, metric);
+		isis_tlvs_add_oldstyle_ip_reach(lsp->tlvs, ipv4, narrow_metric);
 	}
 
 	if (area->newmetric) {
@@ -894,15 +895,15 @@ static void lsp_build_internal_reach_ipv4(struct isis_lsp *lsp,
 					isis_sr_cfg_prefix_find(area, ipv4, i);
 			}
 
-		isis_tlvs_add_extended_ip_reach(lsp->tlvs, ipv4, metric, false,
-						pcfgs);
+		isis_tlvs_add_extended_ip_reach(lsp->tlvs, ipv4, wide_metric,
+						false, pcfgs);
 	}
 }
 
 static void lsp_build_internal_reach_ipv6(struct isis_lsp *lsp,
 					  struct isis_area *area,
 					  struct prefix_ipv6 *ipv6,
-					  uint32_t metric)
+					  uint32_t wide_metric)
 {
 	struct sr_prefix_cfg *pcfgs[SR_ALGORITHM_COUNT] = {NULL};
 
@@ -920,7 +921,7 @@ static void lsp_build_internal_reach_ipv6(struct isis_lsp *lsp,
 		}
 
 	isis_tlvs_add_ipv6_reach(lsp->tlvs, isis_area_ipv6_topology(area), ipv6,
-				 metric, false, pcfgs);
+				 wide_metric, false, pcfgs);
 }
 
 
@@ -1317,9 +1318,24 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 			continue;
 		}
 
-		uint32_t metric = area->oldmetric
-					  ? circuit->metric[level - 1]
-					  : circuit->te_metric[level - 1];
+		/*
+		 * Narrow and wide TLVs are built from their own metric array.
+		 * Configuration keeps the two equal, but the pinning mechanisms
+		 * - LDP-sync hold-down and the high-metric policies - write each
+		 * array the infinity of its own scale, and collapsing them into
+		 * one value here would hand the narrow infinity to wide peers,
+		 * who read 62 as a cheap link and route into a label blackhole.
+		 *
+		 * IPv6 reachability is the exception to "the style picks the
+		 * array": RFC 5308 TLV 236 carries a 3-octet wide-scale metric
+		 * and has no narrow counterpart, so it is emitted under every
+		 * metric-style and always reads the wide array. A narrow-scale
+		 * number there reaches the peer as a cheap link. Both pinning
+		 * mechanisms pin both arrays, which is what makes the wide array
+		 * meaningful under narrow metric-style.
+		 */
+		uint32_t narrow_metric = circuit->metric[level - 1];
+		uint32_t wide_metric = circuit->te_metric[level - 1];
 
 		if (area->advertise_passive_only && !circuit->is_passive) {
 			lsp_debug(
@@ -1334,8 +1350,9 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 				struct prefix_ipv4 *ipv4;
 				for (ALL_LIST_ELEMENTS_RO(circuit->ip_addrs, ipnode,
 							  ipv4))
-					lsp_build_internal_reach_ipv4(lsp, area, ipv4,
-								      metric);
+					lsp_build_internal_reach_ipv4(
+						lsp, area, ipv4, narrow_metric,
+						wide_metric);
 			}
 
 			if (circuit->ipv6_router && circuit->ipv6_non_link->count > 0) {
@@ -1344,8 +1361,8 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 
 				for (ALL_LIST_ELEMENTS_RO(circuit->ipv6_non_link,
 							  ipnode, ipv6))
-					lsp_build_internal_reach_ipv6(lsp, area, ipv6,
-								      metric);
+					lsp_build_internal_reach_ipv6(
+						lsp, area, ipv6, wide_metric);
 			}
 		}
 
@@ -1364,12 +1381,12 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 							area->area_tag, ne_id);
 						isis_tlvs_add_oldstyle_reach(
 							lsp->tlvs, ne_id,
-							metric);
+							narrow_metric);
 					}
 					if (area->newmetric)
 						tlvs_add_mt_bcast(
 							lsp->tlvs, circuit,
-							level, ne_id, metric);
+							level, ne_id, wide_metric);
 				}
 			} else {
 				lsp_debug(
@@ -1390,14 +1407,14 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 						"ISIS (%s): Adding old-style is reach for %pSY",
 						area->area_tag, ne_id);
 					isis_tlvs_add_oldstyle_reach(
-						lsp->tlvs, ne_id, metric);
+						lsp->tlvs, ne_id, narrow_metric);
 				}
 				if (area->newmetric) {
 					uint32_t neighbor_metric;
 					if (fabricd_tier(area) == 0) {
 						neighbor_metric = 0xffe;
 					} else {
-						neighbor_metric = metric;
+						neighbor_metric = wide_metric;
 					}
 
 					tlvs_add_mt_p2p(lsp->tlvs, circuit,

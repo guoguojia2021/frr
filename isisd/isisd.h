@@ -185,6 +185,8 @@ struct isis_area {
 	bool advertise_passive_only;
 	/* Are we advertising high metrics? */
 	bool advertise_high_metrics;
+	/* Advertise max metric on interfaces with no explicit metric config? */
+	bool default_metric_maximum;
 	/* L1/L2 router identifier for inter-area traffic */
 	char attached_bit_send;
 	char attached_bit_rcv_ignore;
@@ -311,6 +313,8 @@ void isis_area_switchover_routes(struct isis_area *area, int family,
 void isis_area_overload_bit_set(struct isis_area *area, bool overload_bit);
 void isis_area_advertise_high_metrics_set(struct isis_area *area,
 					  bool advertise_high_metrics);
+void isis_area_default_metric_maximum_set(struct isis_area *area,
+					  bool enable);
 void isis_area_ipv6_topology_overload_set(struct isis_area *area, bool overload_bit);
 void isis_area_ipv6_topology_overload_on_start_timer(struct event *thread);
 void isis_area_attached_bit_send_set(struct isis_area *area, bool attached_bit);

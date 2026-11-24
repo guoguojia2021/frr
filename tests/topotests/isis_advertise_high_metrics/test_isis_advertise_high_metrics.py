@@ -301,11 +301,14 @@ def test_isis_advertise_high_metrics_narrow():
         """
     )
 
-    # Confirm high narrow metrics values on each isis interface on r1
-    check_interface_metrics("r1", [63])
+    # Confirm high narrow metrics values on each isis interface on r1.
+    # The pin writes both metric scales at once, so a narrow area advertises the
+    # narrow infinity (62) and not 63, which is only the ceiling for a typed
+    # metric; 63 would leave the link usable in the narrow SPF.
+    check_interface_metrics("r1", [62])
 
     # Confirm high narrow metrics values within isis database on r1
-    check_lsp_metrics("r1", "r1.00-00", [63])
+    check_lsp_metrics("r1", "r1.00-00", [62])
 
     # Remove advertise high metrics
     r1.vtysh_cmd(
@@ -369,11 +372,15 @@ def test_isis_advertise_high_metrics_transition():
         """
     )
 
-    # Confirm high transition metrics values on each isis interface on r1
-    check_interface_metrics("r1", [62])
+    # Confirm high transition metrics values on each isis interface on r1.
+    # "show isis interface" reports the wide scale whenever newmetric is set, so
+    # a transition area shows the wide infinity.
+    check_interface_metrics("r1", [16777214])
 
-    # Confirm high transition metrics values within isis database on r1
-    check_lsp_metrics("r1", "r1.00-00", [62])
+    # Confirm high transition metrics values within isis database on r1.
+    # Transition emits both TLV families, so the LSP carries the narrow and the
+    # wide infinity side by side.
+    check_lsp_metrics("r1", "r1.00-00", [62, 16777214])
 
     # Remove advertise high metrics
     r1.vtysh_cmd(

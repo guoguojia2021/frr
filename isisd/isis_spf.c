@@ -1016,6 +1016,14 @@ lspfragloop:
 					   ipv4_reachs->head
 				 : NULL;
 		     r; r = r->next) {
+			/*
+			 * RFC 5305 section 4: a prefix advertised with a metric
+			 * larger than MAX_PATH_METRIC MUST NOT be considered
+			 * during the normal SPF computation.
+			 */
+			if ((uint64_t)cost + r->metric > MAX_WIDE_PATH_METRIC)
+				continue;
+
 			dist = cost + r->metric;
 			ip_info.dest.u.prefix4 = r->prefix.prefix;
 			ip_info.dest.prefixlen = r->prefix.prefixlen;
@@ -1075,6 +1083,10 @@ lspfragloop:
 				 ? (struct isis_ipv6_reach *)ipv6_reachs->head
 				 : NULL;
 		     r; r = r->next) {
+			/* RFC 5308 section 2, see the IPv4 case above */
+			if ((uint64_t)cost + r->metric > MAX_WIDE_PATH_METRIC)
+				continue;
+
 			dist = cost + r->metric;
 			vtype = r->external ? VTYPE_IP6REACH_EXTERNAL
 					    : VTYPE_IP6REACH_INTERNAL;

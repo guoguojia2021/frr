@@ -236,6 +236,11 @@ void isis_circuit_circ_type_set(struct isis_circuit *circuit, int circ_type);
 
 ferr_r isis_circuit_metric_set(struct isis_circuit *circuit, int level,
 			       int metric);
+void isis_circuit_metric_set_max(struct isis_circuit *circuit, int level);
+bool isis_circuit_high_metric_active(struct isis_circuit *circuit,
+				     struct isis_area *area);
+void isis_circuit_metric_config_get_and_set(struct isis_circuit *circuit,
+					    struct isis_area *area);
 
 ferr_r isis_circuit_passwd_unset(struct isis_circuit *circuit);
 ferr_r isis_circuit_passwd_set(struct isis_circuit *circuit,

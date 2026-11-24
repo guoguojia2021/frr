@@ -398,6 +398,24 @@ int isis_instance_advertise_high_metrics_modify(struct nb_cb_modify_args *args)
 }
 
 /*
+ * XPath: /frr-isisd:isis/instance/default-metric-maximum
+ */
+int isis_instance_default_metric_maximum_modify(struct nb_cb_modify_args *args)
+{
+	struct isis_area *area;
+	bool enable;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	enable = yang_dnode_get_bool(args->dnode, NULL);
+	area = nb_running_get_entry(args->dnode, NULL, true);
+	isis_area_default_metric_maximum_set(area, enable);
+
+	return NB_OK;
+}
+
+/*
  * XPath: /frr-isisd:isis/instance/metric-style
  */
 int isis_instance_metric_style_modify(struct nb_cb_modify_args *args)
@@ -4321,7 +4339,26 @@ int lib_interface_isis_metric_level_1_modify(struct nb_cb_modify_args *args)
 		return NB_OK;
 
 	circuit = nb_running_get_entry(args->dnode, NULL, true);
+
+	/*
+	 * An area-level high-metric policy outranks the interface metric, so
+	 * the typed value is recorded in the configuration but not applied to
+	 * the circuit. isis_circuit_metric_config_get_and_set() puts it into
+	 * effect once the policy is lifted.
+	 */
+	if (isis_circuit_high_metric_active(circuit, circuit->area))
+		return NB_OK;
+
 	met = yang_dnode_get_uint32(args->dnode, NULL);
+	/*
+	 * This runs for an in-place change to a leaf of an existing metric
+	 * container; a container being created is handled by
+	 * lib_interface_isis_metric_create() instead. Either way the value is
+	 * operator-typed - the container is a presence container that nothing
+	 * creates implicitly, so a modify here is never a value libyang filled in,
+	 * not even when it is 10, the schema default. Comparing against that
+	 * default would read a deliberate 10 as unconfigured.
+	 */
 	isis_circuit_metric_set(circuit, IS_LEVEL_1, met);
 
 	return NB_OK;
@@ -4339,8 +4376,88 @@ int lib_interface_isis_metric_level_2_modify(struct nb_cb_modify_args *args)
 		return NB_OK;
 
 	circuit = nb_running_get_entry(args->dnode, NULL, true);
+
+	/* See the level-1 callback: a high-metric policy outranks this leaf. */
+	if (isis_circuit_high_metric_active(circuit, circuit->area))
+		return NB_OK;
+
 	met = yang_dnode_get_uint32(args->dnode, NULL);
+	/* See the level-1 callback: reaching a leaf means the container exists. */
 	isis_circuit_metric_set(circuit, IS_LEVEL_2, met);
+
+	return NB_OK;
+}
+
+/*
+ * XPath: /frr-interface:lib/interface/frr-isisd:isis/metric
+ */
+int lib_interface_isis_metric_create(struct nb_cb_create_args *args)
+{
+	struct isis_circuit *circuit;
+	int level;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	circuit = nb_running_get_entry(args->dnode, NULL, true);
+
+	/* See the modify callbacks: a high-metric policy outranks this container. */
+	if (isis_circuit_high_metric_active(circuit, circuit->area))
+		return NB_OK;
+
+	/*
+	 * This callback, not the leaf ones, is what applies a freshly typed
+	 * "isis metric": nb_config_diff_created() drops any leaf whose value
+	 * equals its schema default, so "isis metric 10" produces a create for
+	 * the container and nothing at all for the leaves. args->dnode is the
+	 * validated candidate node, which does carry both levels - the one the
+	 * operator named and the one validation filled from the default.
+	 */
+	for (level = IS_LEVEL_1; level <= IS_LEVEL_2; level++)
+		isis_circuit_metric_set(
+			circuit, level,
+			level == IS_LEVEL_1
+				? yang_dnode_get_uint32(args->dnode, "level-1")
+				: yang_dnode_get_uint32(args->dnode, "level-2"));
+
+	return NB_OK;
+}
+
+int lib_interface_isis_metric_destroy(struct nb_cb_destroy_args *args)
+{
+	struct isis_circuit *circuit;
+	int level;
+
+	if (args->event != NB_EV_APPLY)
+		return NB_OK;
+
+	circuit = nb_running_get_entry(args->dnode, NULL, true);
+
+	/* See the create callback: a high-metric policy outranks this container. */
+	if (isis_circuit_high_metric_active(circuit, circuit->area))
+		return NB_OK;
+
+	/*
+	 * The container going away is the only thing that marks the interface
+	 * unprovisioned, so both levels fall back - to each TLV family's maximum
+	 * under default-metric-maximum, to the yang default otherwise. The fallback
+	 * is spelled out here rather than delegated to
+	 * isis_circuit_metric_config_get_and_set(), because callbacks run before
+	 * nb_config_replace() swaps the candidate in: the global running_config
+	 * still holds the container that is being destroyed.
+	 */
+	for (level = IS_LEVEL_1; level <= IS_LEVEL_2; level++) {
+		if (circuit->area && circuit->area->default_metric_maximum)
+			isis_circuit_metric_set_max(circuit, level);
+		else
+			isis_circuit_metric_set(
+				circuit, level,
+				level == IS_LEVEL_1
+					? (int)yang_get_default_uint32(
+						  "/frr-interface:lib/interface/frr-isisd:isis/metric/level-1")
+					: (int)yang_get_default_uint32(
+						  "/frr-interface:lib/interface/frr-isisd:isis/metric/level-2"));
+	}
 
 	return NB_OK;
 }

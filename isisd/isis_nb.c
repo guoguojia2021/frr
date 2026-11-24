@@ -102,6 +102,13 @@ const struct frr_yang_module_info frr_isisd_info = {
 			}
 		},
 		{
+			.xpath = "/frr-isisd:isis/instance/default-metric-maximum",
+			.cbs = {
+				.cli_show = cli_show_default_metric_maximum,
+				.modify = isis_instance_default_metric_maximum_modify,
+			}
+		},
+		{
 			.xpath = "/frr-isisd:isis/instance/metric-style",
 			.cbs = {
 				.cli_show = cli_show_isis_metric_style,
@@ -1129,6 +1136,8 @@ const struct frr_yang_module_info frr_isisd_info = {
 			.xpath = "/frr-interface:lib/interface/frr-isisd:isis/metric",
 			.cbs = {
 				.cli_show = cli_show_ip_isis_metric,
+				.create = lib_interface_isis_metric_create,
+				.destroy = lib_interface_isis_metric_destroy,
 			},
 		},
 		{

@@ -65,43 +65,64 @@ int isis_if_delete_hook(struct interface *);
 DEFINE_HOOK(isis_circuit_new_hook, (struct isis_circuit *circuit), (circuit));
 DEFINE_HOOK(isis_circuit_del_hook, (struct isis_circuit *circuit), (circuit));
 
+/*
+ * Whether an area-level high-metric policy currently owns this circuit's
+ * advertised metric. This is the top of the precedence order:
+ *
+ *   high-metric policy > "isis metric" on the interface >
+ *   default-metric-maximum > the yang default of 10
+ *
+ * Everything below the policy is suppressed for as long as this returns true,
+ * and is restored from configuration by isis_circuit_metric_config_get_and_set()
+ * when it stops being true. Callers that write a circuit metric on the
+ * operator's behalf consult it first; the policy's own writer does not, or it
+ * could never pin anything.
+ *
+ * Three mechanisms pin and they are not configured together:
+ * advertise-high-metrics pins for as long as it is set, the overload variant
+ * only while its startup window is open, and the ipv6-unicast topology carries
+ * its own copy of the overload setting.
+ *
+ * The area is a parameter rather than circuit->area because the one caller
+ * that must not be told "no" is isis_circuit_enable(), which pins the circuit
+ * before isis_area_add_circuit() has attached it - reading circuit->area
+ * there sees NULL and the startup window silently never takes hold.
+ */
+bool isis_circuit_high_metric_active(struct isis_circuit *circuit,
+				     struct isis_area *area)
+{
+	struct isis_area_mt_setting *mt6;
+
+	if (!area)
+		return false;
+
+	if (area->advertise_high_metrics)
+		return true;
+
+	/* Immediate overload, or the startup timer still running. */
+	if (area->overload_advertise_high_metrics
+	    && (area->overload_on_startup_time == 0
+		|| area->t_overload_on_startup_timer))
+		return true;
+
+	mt6 = area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
+	if (circuit->ipv6_router && mt6 && mt6->enabled
+	    && mt6->overload_advertise_high_metrics
+	    && (mt6->overload_on_startup_time == 0
+		|| mt6->t_overload_on_startup_timer))
+		return true;
+
+	return false;
+}
+
 static void isis_area_circuit_set_high_metric(struct isis_area *area,
 					      struct isis_circuit *circuit)
 {
-	uint32_t metric = 0;
-	bool should_set_high_metric = false;
+	if (!isis_circuit_high_metric_active(circuit, area))
+		return;
 
-	if (area->oldmetric && area->newmetric) {
-		metric = ISIS_NARROW_METRIC_INFINITY;
-	} else if (area->newmetric) {
-		metric = MAX_WIDE_LINK_METRIC;
-	} else {
-		metric = MAX_NARROW_LINK_METRIC;
-	}
-
-	if (area->advertise_high_metrics) {
-		should_set_high_metric = true;
-	} else if (area->overload_advertise_high_metrics) {
-		if (area->overload_on_startup_time == 0 || area->t_overload_on_startup_timer) {
-			should_set_high_metric = true;
-		}
-	}
-
-	struct isis_area_mt_setting *mt6 =
-		area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
-	if (circuit->ipv6_router && mt6 && mt6->enabled && mt6->overload_advertise_high_metrics) {
-		if (mt6->overload_on_startup_time == 0
-		    || mt6->t_overload_on_startup_timer) {
-			should_set_high_metric = true;
-		}
-	}
-
-	if (should_set_high_metric) {
-		circuit->metric[0] = metric;
-		circuit->metric[1] = metric;
-		circuit->te_metric[0] = metric;
-		circuit->te_metric[1] = metric;
-	}
+	isis_circuit_metric_set_max(circuit, IS_LEVEL_1);
+	isis_circuit_metric_set_max(circuit, IS_LEVEL_2);
 }
 
 static void isis_circuit_enable(struct isis_circuit *circuit)
@@ -289,6 +310,26 @@ void isis_circuit_configure(struct isis_circuit *circuit,
 	listnode_add(area->circuit_list, circuit);
 
 	circuit->idx = flags_get_index(&area->flags);
+
+	/*
+	 * The circuit was created before its area was known, so its metric
+	 * still holds the yang default. Whether a link nobody provisioned
+	 * should come up at the area maximum depends on the metric-style,
+	 * which is only available now.
+	 *
+	 * Not while a high-metric policy owns the circuit, though. On the bind
+	 * path isis_circuit_enable() pins the metric first and only then hands
+	 * the circuit to isis_area_add_circuit(), which lands here through the
+	 * CSM - so the pin is already in place by the time this runs, and
+	 * re-deriving from configuration would undo it: a provisioned link back
+	 * to its typed value, an unprovisioned one to the knob's maximum or the
+	 * default. The policy's own teardown walks the circuit list and calls
+	 * isis_circuit_metric_config_get_and_set() then, which is when this
+	 * derivation has to happen.
+	 */
+	if (area->default_metric_maximum
+	    && !isis_circuit_high_metric_active(circuit, area))
+		isis_circuit_metric_config_get_and_set(circuit, area);
 
 	hook_call(isis_circuit_new_hook, circuit);
 
@@ -992,6 +1033,91 @@ void circuit_update_nlpids(struct isis_circuit *circuit)
 	return;
 }
 
+/*
+ * Every override path below pins each TLV family to that family's own
+ * maximum, so the number alone cannot tell an operator why a link is
+ * expensive. Report the reason instead, most proximate writer first: a
+ * circuit pinned by LDP-sync is pinned regardless of area state, an area
+ * pinned by the overload or advertise-high-metrics machinery overrides
+ * per-interface configuration, and only then does the running configuration
+ * decide between an explicit metric, the area's default-metric-maximum
+ * fallback and the yang default.
+ */
+static const char *isis_circuit_metric_source(struct isis_circuit *circuit,
+					      int level)
+{
+	struct isis_area *area = circuit->area;
+	char xpath[XPATH_MAXLEN];
+	struct lyd_node *dnode;
+
+	if (!area || !circuit->interface)
+		return "unknown";
+
+	if (circuit->ldp_sync_info &&
+	    CHECK_FLAG(circuit->ldp_sync_info->flags, LDP_SYNC_FLAG_SET_METRIC))
+		return "ldp-sync";
+
+	/*
+	 * Name the policy only while it is actually holding the metric: an
+	 * overload advertise-high-metrics whose startup window has expired no
+	 * longer pins, and claiming it would contradict the value printed just
+	 * above.
+	 */
+	if (isis_circuit_high_metric_active(circuit, area)) {
+		struct isis_area_mt_setting *mt6;
+
+		/*
+		 * Name the mechanism that is actually holding the metric. The
+		 * area-level and overload forms are mutually exclusive in the
+		 * configuration, so the plain leaf is unambiguous; what is left
+		 * is telling the area overload window from the ipv6-unicast
+		 * topology's own copy.
+		 */
+		if (area->advertise_high_metrics)
+			return "advertise-high-metrics";
+		if (area->overload_advertise_high_metrics
+		    && (area->overload_on_startup_time == 0
+			|| area->t_overload_on_startup_timer))
+			return "overload";
+		mt6 = area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
+		if (mt6)
+			return "ipv6-overload";
+		return "overload";
+	}
+
+	snprintf(xpath, sizeof(xpath), "/frr-interface:lib/interface[name='%s']",
+		 circuit->interface->name);
+	dnode = yang_dnode_get(running_config->dnode, xpath);
+
+	if (dnode) {
+		const char *leaf = (level == IS_LEVEL_1)
+					   ? "./frr-isisd:isis/metric/level-1"
+					   : "./frr-isisd:isis/metric/level-2";
+
+		/*
+		 * Existence is enough: the metric container is a presence container
+		 * that nothing creates implicitly, so the leaves are in running_config
+		 * exactly when an operator typed "isis metric". Comparing against the
+		 * schema default would not work here - it reads a typed 10 as
+		 * unconfigured, which is the whole ambiguity this label exists to
+		 * resolve.
+		 */
+		if (yang_dnode_exists(dnode, leaf))
+			return "configured";
+	}
+
+	/*
+	 * Nobody typed a metric, so the value came from the area's fallback -
+	 * and default-metric-maximum is a different fallback from the yang
+	 * default. Naming both "default" would put this label at odds with the
+	 * number printed next to it.
+	 */
+	if (area->default_metric_maximum)
+		return "default-metric-maximum";
+
+	return "default";
+}
+
 void isis_circuit_print_json(struct isis_circuit *circuit,
 			     struct json_object *json, char detail)
 {
@@ -1057,6 +1183,9 @@ void isis_circuit_print_json(struct isis_circuit *circuit,
 			else
 				json_object_int_add(level_json, "metric",
 						    circuit->metric[level - 1]);
+			json_object_string_add(
+				level_json, "metric-source",
+				isis_circuit_metric_source(circuit, level));
 			if (!circuit->is_passive) {
 				json_object_int_add(level_json, "active-neighbors",
 						    circuit->upadjcount[level - 1]);
@@ -1171,9 +1300,14 @@ void isis_circuit_print_vty(struct isis_circuit *circuit, struct vty *vty,
 			else
 				vty_out(vty, "      Metric: %d",
 					circuit->metric[0]);
-			if (!circuit->is_passive) {
+			if (!circuit->is_passive)
 				vty_out(vty, ", Active neighbors: %u\n",
 					circuit->upadjcount[0]);
+			else
+				vty_out(vty, "\n");
+			vty_out(vty, "      Metric source: %s\n",
+				isis_circuit_metric_source(circuit, IS_LEVEL_1));
+			if (!circuit->is_passive) {
 				vty_out(vty,
 					"      Hello interval: %u, Holddown count: %u, Padding: %s\n",
 					circuit->hello_interval[0],
@@ -1191,8 +1325,6 @@ void isis_circuit_print_vty(struct isis_circuit *circuit, struct vty *vty,
 						(circuit->u.bc.is_dr[0]
 							 ? "is DIS"
 							 : "is not DIS"));
-			} else {
-				vty_out(vty, "\n");
 			}
 		}
 		if (circuit->is_type & IS_LEVEL_2) {
@@ -1203,9 +1335,14 @@ void isis_circuit_print_vty(struct isis_circuit *circuit, struct vty *vty,
 			else
 				vty_out(vty, "      Metric: %d",
 					circuit->metric[1]);
-			if (!circuit->is_passive) {
+			if (!circuit->is_passive)
 				vty_out(vty, ", Active neighbors: %u\n",
 					circuit->upadjcount[1]);
+			else
+				vty_out(vty, "\n");
+			vty_out(vty, "      Metric source: %s\n",
+				isis_circuit_metric_source(circuit, IS_LEVEL_2));
+			if (!circuit->is_passive) {
 				vty_out(vty,
 					"      Hello interval: %u, Holddown count: %u, Padding: %s\n",
 					circuit->hello_interval[1],
@@ -1223,8 +1360,6 @@ void isis_circuit_print_vty(struct isis_circuit *circuit, struct vty *vty,
 						(circuit->u.bc.is_dr[1]
 							 ? "is DIS"
 							 : "is not DIS"));
-			} else {
-				vty_out(vty, "\n");
 			}
 		}
 		if (listcount(circuit->ip_addrs) > 0) {
@@ -1589,6 +1724,39 @@ ferr_r isis_circuit_metric_set(struct isis_circuit *circuit, int level,
 			lsp_regenerate_schedule(circuit->area, level, 0);
 	}
 	return ferr_ok();
+}
+
+/*
+ * Pin one level to infinity, on the scale of each TLV family.
+ *
+ * lsp_build() feeds the narrow TLVs from circuit->metric and the wide TLVs
+ * from circuit->te_metric, so a single number cannot be "high" in both
+ * families: 62 is infinity to a narrow peer and one of the cheapest values a
+ * wide peer can read. Every high-metric mechanism therefore writes the two
+ * arrays separately, and the value a family advertises no longer depends on
+ * metric-style - switching style just changes which array is read.
+ *
+ * Each array gets the infinity its own SPF pass recognises, not merely its
+ * largest encodable value: isis_spf.c excludes an adjacency whose metric is
+ * ISIS_WIDE_METRIC_INFINITY on the wide pass and ISIS_NARROW_METRIC_INFINITY
+ * on the narrow one, and isis_ldp_sync.c pins the narrow array to the same 62.
+ * MAX_NARROW_LINK_METRIC is 63 and is only the ceiling for an operator-typed
+ * metric; pinning to it would leave the link in the narrow SPF as an expensive
+ * but usable path while the wide family excludes it outright.
+ *
+ * Unlike isis_circuit_metric_set() this is not something an operator can
+ * mistype, so the narrow value is written even in wide areas and vice versa;
+ * the TLV builder only reads the array belonging to the advertised family.
+ */
+void isis_circuit_metric_set_max(struct isis_circuit *circuit, int level)
+{
+	assert(level == IS_LEVEL_1 || level == IS_LEVEL_2);
+
+	circuit->metric[level - 1] = ISIS_NARROW_METRIC_INFINITY;
+	circuit->te_metric[level - 1] = ISIS_WIDE_METRIC_INFINITY;
+
+	if (circuit->area)
+		lsp_regenerate_schedule(circuit->area, level, 0);
 }
 
 ferr_r isis_circuit_passwd_unset(struct isis_circuit *circuit)

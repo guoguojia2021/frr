@@ -515,7 +515,9 @@ DEFPY_YANG(set_overload_bit, set_overload_bit_cmd, "[no] set-overload-bit",
 }
 
 /*
+ * XPath: /frr-isisd:isis/instance/overload/enabled
  * XPath: /frr-isisd:isis/instance/overload/advertise-high-metrics
+ * XPath: /frr-isisd:isis/instance/overload/on-startup
  */
 DEFPY_YANG(set_overload_bit_advertise_high_metrics, set_overload_bit_advertise_high_metrics_cmd,
 	   "[no] set-overload-bit advertise-high-metrics",
@@ -523,8 +525,20 @@ DEFPY_YANG(set_overload_bit_advertise_high_metrics, set_overload_bit_advertise_h
 	   "Set overload bit to avoid any transit traffic\n"
 	   "Set overload high metric value on all interfaces\n")
 {
+	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY,
+			      no ? "false" : "true");
 	nb_cli_enqueue_change(vty, "./overload/advertise-high-metrics", NB_OP_MODIFY,
 			      no ? "false" : "true");
+	/*
+	 * Pinning only happens on the overload_bit branch of
+	 * isis_area_overload_bit_set(), and a startup window left behind by the
+	 * on-startup form makes that function take its post-startup early
+	 * return, so the immediate form has to clear the window to be
+	 * immediate.
+	 */
+	if (!no)
+		nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY,
+				      "0");
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -621,6 +635,30 @@ void cli_show_advertise_high_metrics(struct vty *vty,
 		vty_out(vty, " advertise-high-metrics\n");
 	else if (show_defaults)
 		vty_out(vty, " no advertise-high-metrics\n");
+}
+
+/*
+ * XPath: /frr-isisd:isis/instance/default-metric-maximum
+ */
+DEFPY_YANG(default_metric_maximum, default_metric_maximum_cmd,
+	   "[no] default-metric-maximum",
+	   NO_STR
+	   "Advertise the maximum link metric on interfaces carrying no explicit metric\n")
+{
+	nb_cli_enqueue_change(vty, "./default-metric-maximum",
+			      NB_OP_MODIFY, no ? "false" : "true");
+
+	return nb_cli_apply_changes(vty, NULL);
+}
+
+void cli_show_default_metric_maximum(struct vty *vty,
+				     const struct lyd_node *dnode,
+				     bool show_defaults)
+{
+	if (yang_dnode_get_bool(dnode, NULL))
+		vty_out(vty, " default-metric-maximum\n");
+	else if (show_defaults)
+		vty_out(vty, " no default-metric-maximum\n");
 }
 
 /*
@@ -2890,12 +2928,25 @@ DEFPY_YANG(no_isis_metric, no_isis_metric_cmd,
       "Specify metric for level-2 routing\n"
       "Default metric value\n")
 {
-	if (!level || strmatch(level, "level-1"))
-		nb_cli_enqueue_change(vty, "./frr-isisd:isis/metric/level-1",
+	if (level) {
+		/*
+		 * A per-level "no" cannot remove the leaf - validation refills it
+		 * from the schema default - so it resets that level to 10 and leaves
+		 * the metric container in place. The interface stays provisioned.
+		 */
+		nb_cli_enqueue_change(vty,
+				      strmatch(level, "level-1")
+					      ? "./frr-isisd:isis/metric/level-1"
+					      : "./frr-isisd:isis/metric/level-2",
 				      NB_OP_MODIFY, NULL);
-	if (!level || strmatch(level, "level-2"))
-		nb_cli_enqueue_change(vty, "./frr-isisd:isis/metric/level-2",
-				      NB_OP_MODIFY, NULL);
+	} else {
+		/*
+		 * Removing the whole container is what marks the interface as
+		 * unprovisioned, which is the state default-metric-maximum keys on.
+		 */
+		nb_cli_enqueue_change(vty, "./frr-isisd:isis/metric", NB_OP_DESTROY,
+				      NULL);
+	}
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -4279,6 +4330,7 @@ void isis_cli_init(void)
 	install_element(ISIS_NODE, &no_metric_style_cmd);
 
 	install_element(ISIS_NODE, &advertise_high_metrics_cmd);
+	install_element(ISIS_NODE, &default_metric_maximum_cmd);
 
 	install_element(ISIS_NODE, &area_passwd_cmd);
 	install_element(ISIS_NODE, &domain_passwd_cmd);

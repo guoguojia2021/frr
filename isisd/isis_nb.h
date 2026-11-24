@@ -30,6 +30,7 @@ int isis_instance_overload_enabled_modify(struct nb_cb_modify_args *args);
 int isis_instance_overload_on_startup_modify(struct nb_cb_modify_args *args);
 int isis_instance_overload_advertise_high_metrics_modify(struct nb_cb_modify_args *args);
 int isis_instance_advertise_high_metrics_modify(struct nb_cb_modify_args *args);
+int isis_instance_default_metric_maximum_modify(struct nb_cb_modify_args *args);
 int isis_instance_metric_style_modify(struct nb_cb_modify_args *args);
 int isis_instance_purge_originator_modify(struct nb_cb_modify_args *args);
 int isis_instance_admin_group_send_zero_modify(struct nb_cb_modify_args *args);
@@ -394,6 +395,8 @@ int lib_interface_isis_hello_multiplier_level_2_modify(
 	struct nb_cb_modify_args *args);
 int lib_interface_isis_metric_level_1_modify(struct nb_cb_modify_args *args);
 int lib_interface_isis_metric_level_2_modify(struct nb_cb_modify_args *args);
+int lib_interface_isis_metric_create(struct nb_cb_create_args *args);
+int lib_interface_isis_metric_destroy(struct nb_cb_destroy_args *args);
 int lib_interface_isis_priority_level_1_modify(struct nb_cb_modify_args *args);
 int lib_interface_isis_priority_level_2_modify(struct nb_cb_modify_args *args);
 int lib_interface_isis_network_type_modify(struct nb_cb_modify_args *args);
@@ -593,6 +596,9 @@ void cli_show_isis_overload_advertise_high_metrics(struct vty *vty,
 				       const struct lyd_node *dnode,
 				       bool show_defaults);
 void cli_show_advertise_high_metrics(struct vty *vty,
+				     const struct lyd_node *dnode,
+				     bool show_defaults);
+void cli_show_default_metric_maximum(struct vty *vty,
 				     const struct lyd_node *dnode,
 				     bool show_defaults);
 void cli_show_isis_metric_style(struct vty *vty, const struct lyd_node *dnode,
