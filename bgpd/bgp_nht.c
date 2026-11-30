@@ -780,12 +780,17 @@ static void bgp_process_nexthop_update(struct bgp_nexthop_cache *bnc,
 		 * a validity flip is a change; flagging every refresh
 		 * re-iterates the dependent VPN and SRv6 service routes for
 		 * nothing, and pre-sets CHANGED so the nexthop comparison below
-		 * is skipped entirely.
+		 * is skipped entirely. A POLICY_CHANGED bit means the matched
+		 * policy instance changed (color-only fallback superseded by a
+		 * more specific policy or vice versa); the nexthop payload is
+		 * identical but the resolving segment list is not, so the route
+		 * has to be reinstalled.
 		 */
 		if (primary !=
 			    !!CHECK_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID) ||
 		    backup != !!CHECK_FLAG(bnc->flags,
-					   BGP_NEXTHOP_SRV6_BACKUPTE_VALID))
+					   BGP_NEXTHOP_SRV6_BACKUPTE_VALID) ||
+		    CHECK_FLAG(nhr->message, ZAPI_MESSAGE_SRTE_POLICY_CHANGED))
 			SET_FLAG(bnc->change_flags, BGP_NEXTHOP_CHANGED);
 
 		COND_FLAG(bnc->flags, BGP_NEXTHOP_SRV6TE_VALID, primary);

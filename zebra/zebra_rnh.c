@@ -707,6 +707,11 @@ static void zebra_rnh_notify_protocol_clients(struct zebra_vrf *zvrf, afi_t afi,
 		zebra_send_rnh_update(rnh, client, zvrf->vrf->vrf_id);
 	}
 
+	/* One-shot indication: every client tracking this RNH was notified
+	 * above and will reinstall the affected routes.
+	 */
+	rnh->srte_policy_changed = false;
+
 	if (re)
 		zebra_rnh_clear_nexthop_rnh_filters(re);
 }
@@ -1089,6 +1094,8 @@ static void zebra_rnh_eval_nexthop_entry_srte(afi_t afi,
 {
 	int state_changed = 0;
 	struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(rnh->vrf_id);
+	struct zebra_sr_policy *old_policy = rnh->policy;
+	struct zebra_sr_policy *old_backup_policy = rnh->backup_policy;
 
 	if (IS_ZEBRA_DEBUG_SRV6)
 		zlog_debug("%s: rnh=%pFX color=%u policy=%s(status=%d) backup_policy=%s(status=%d)",
@@ -1119,13 +1126,26 @@ static void zebra_rnh_eval_nexthop_entry_srte(afi_t afi,
 	}
 
 	if (state_changed) {
-		if (IS_ZEBRA_DEBUG_SRV6)
-			zlog_debug("%s: state_changed rnh=%pFX srp_status=%d backup_srp_status=%d",
-				   __func__, &rnh->node->p,
-				   rnh->srp_status, rnh->backup_srp_status);
 		if (rnh->policy || rnh->backup_policy)
 			zebra_rnh_remove_from_srte_table(rnh);
 		zebra_rnh_store_in_srte_table(rnh, policy, backup_policy);
+
+		/* One-shot indication that the resolved policy instance
+		 * changed. This must be based on the policies actually
+		 * bound by the store above: an unqualified lookup (policy
+		 * == NULL) may still resolve to the root color-only policy,
+		 * in which case the binding is unchanged and dependent
+		 * routes do not need to be reinstalled.
+		 */
+		if (rnh->policy != old_policy ||
+		    rnh->backup_policy != old_backup_policy)
+			rnh->srte_policy_changed = true;
+
+		if (IS_ZEBRA_DEBUG_SRV6)
+			zlog_debug("%s: state_changed rnh=%pFX srp_status=%d backup_srp_status=%d policy_changed=%d",
+				   __func__, &rnh->node->p,
+				   rnh->srp_status, rnh->backup_srp_status,
+				   rnh->srte_policy_changed);
 		zebra_rnh_notify_protocol_clients(zvrf, afi, rnh, NULL,
 						  rnh->state);
 	}
@@ -1525,6 +1545,8 @@ int zebra_send_rnh_update(struct rnh *rnh, struct zserv *client,
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE_PRIMARY_VALID);
 	if (rnh->backup_srp_status == ZEBRA_SR_POLICY_UP)
 		SET_FLAG(message, ZAPI_MESSAGE_SRTE_BACKUP_VALID);
+	if (rnh->srte_policy_changed)
+		SET_FLAG(message, ZAPI_MESSAGE_SRTE_POLICY_CHANGED);
 	{
 		struct zebra_vrf *zvrf = zebra_vrf_lookup_by_id(vrf_id);
 

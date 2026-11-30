@@ -64,6 +64,8 @@ topology:
 import os
 import sys
 import json
+import shutil
+import tempfile
 import pytest
 import functools
 
@@ -473,6 +475,539 @@ def test_bgp_srv6_te():
     test_func = functools.partial(_bgp_check_no_color_route, pe3)
     success, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
     assert result is None, 'Failed to verify removal of tunnel info in "{}"'.format(pe3)
+
+
+# The colored VPN route falls back to the color-only root policy of its primary
+# color until an endpoint-specific policy for the same (endpoint, color) is
+# configured.  Switching between the two policies keeps the primary and backup
+# validity bits unchanged, so nothing but the explicit "matched policy changed"
+# notification can tell bgpd to reinstall the route.  The reinstall is visible
+# in zebra: the nexthop group of the route stops (or starts) carrying
+# NEXTHOP_GROUP_COLOR_ONLY, which reflects whether the nexthop resolved over
+# the color-only root policy or over an endpoint-specific one.
+#
+# test_srte_switch_to_endpoint_specific_policy configures that policy and
+# expects the route to switch onto it.
+# test_srte_switch_back_to_color_only_policy removes it again and expects the
+# route to switch back to the color-only root policy.
+SWITCH_PREFIX = "2.2.2.2/32"
+SWITCH_RD = "2:2"
+SWITCH_ENDPOINT = "2001:db8:13::1"
+SWITCH_COLOR = 2
+BACKUP_COLOR = 1
+# Endpoint of the other PE's loopback interface (pe1), which pe3/pathd.conf
+# already carries endpoint-specific policies for.
+OTHER_ENDPOINT = "2001:db8:12::1"
+# Segment list used by the color-only root policies and by the existing
+# endpoint-specific policies for OTHER_ENDPOINT in pe3/pathd.conf.
+ROOT_SIDLIST = "b"
+# Segment list of the endpoint-specific policy (the color-only root policy for
+# this color uses segment-list "b" in pe3/pathd.conf).
+SPECIFIC_SIDLIST = "d"
+TUNNEL = "srv6-tunnel:{}|{}(endpoint|color)".format(SWITCH_ENDPOINT, SWITCH_COLOR)
+BACKUP_TUNNEL = "srv6-tunnel:{}|1(endpoint|color)".format(SWITCH_ENDPOINT)
+
+
+def _switch_route_entry(router):
+    output = json.loads(
+        router.vtysh_cmd("show ip route vrf vrf1 {} json".format(SWITCH_PREFIX))
+    )
+    routes = output.get(SWITCH_PREFIX)
+    return routes[0] if routes else None
+
+
+def _switch_colored_parent(route):
+    for nh in route.get("nexthops", []):
+        if (
+            not nh.get("resolver")
+            and nh.get("ip") == SWITCH_ENDPOINT
+            and nh.get("srteColor") == SWITCH_COLOR
+        ):
+            return nh
+    return None
+
+
+def _switch_nexthop_group(router, group_id):
+    if group_id is None:
+        return None
+    output = json.loads(
+        router.vtysh_cmd("show nexthop-group rib {} json".format(group_id))
+    )
+    return output.get(str(group_id))
+
+
+def _check_switch_state(router, color_only):
+    route = _switch_route_entry(router)
+    if route is None:
+        return "route {} not found in vrf1".format(SWITCH_PREFIX)
+
+    parent = _switch_colored_parent(route)
+    if parent is None:
+        return "no colored nexthop {} color {}: {}".format(
+            SWITCH_ENDPOINT, SWITCH_COLOR, route
+        )
+    if not parent.get("active"):
+        return "colored nexthop not active: {}".format(parent)
+
+    group_id = route.get("nexthopGroupId")
+    if group_id is None:
+        return "route {} has no nexthop group".format(SWITCH_PREFIX)
+    group = _switch_nexthop_group(router, group_id)
+    if group is None:
+        return "nexthop group {} not found".format(group_id)
+    if bool(group.get("colorOnly")) != color_only:
+        return "nexthop group {} colorOnly is {}, want {}".format(
+            group_id, group.get("colorOnly"), color_only
+        )
+    return None
+
+
+def check_switch_state(router, color_only, ctx):
+    func = functools.partial(_check_switch_state, router, color_only)
+    _, result = topotest.run_and_expect(func, None, count=30, wait=1)
+    assert result is None, "{}: {}".format(ctx, result)
+
+
+def _set_color_attr(pe2, enable):
+    set_cmd = "" if enable else "no "
+    pe2.vtysh_cmd(
+        """
+          configure terminal
+            route-map setcolor permit 10
+              {}set extcommunity color 01:1 01:2
+        """.format(set_cmd)
+    )
+
+
+def _set_endpoint_policy(pe3, endpoint, sidlist, enable):
+    if enable:
+        pe3.vtysh_cmd(
+            """
+              configure terminal
+                segment-routing
+                 traffic-eng
+                  policy color {color} endpoint {endpoint}
+                   candidate-path preference 10 name {sidlist} explicit segment-list {sidlist} weight 1
+            """.format(
+                color=SWITCH_COLOR,
+                endpoint=endpoint,
+                sidlist=sidlist,
+            )
+        )
+    else:
+        pe3.vtysh_cmd(
+            """
+              configure terminal
+                segment-routing
+                 traffic-eng
+                  no policy color {color} endpoint {endpoint}
+            """.format(color=SWITCH_COLOR, endpoint=endpoint)
+        )
+
+
+def _set_specific_policy(pe3, enable):
+    _set_endpoint_policy(pe3, SWITCH_ENDPOINT, SPECIFIC_SIDLIST, enable)
+
+
+def _set_root_color_policy(pe3, enable):
+    if enable:
+        pe3.vtysh_cmd(
+            """
+              configure terminal
+                segment-routing
+                 traffic-eng
+                  policy color {color} endpoint ::
+                   candidate-path preference 10 name {sidlist} explicit segment-list {sidlist} weight 1
+            """.format(color=SWITCH_COLOR, sidlist=ROOT_SIDLIST)
+        )
+    else:
+        pe3.vtysh_cmd(
+            """
+              configure terminal
+                segment-routing
+                 traffic-eng
+                  no policy color {color} endpoint ::
+            """.format(color=SWITCH_COLOR)
+        )
+
+
+def _set_color_flag(pe2, flag):
+    """Set the color extended community with an explicit CO flag (0 or 1)."""
+    if flag:
+        colors = "{flag:d}{color} {flag:d}{backup}".format(
+            flag=flag, color=BACKUP_COLOR, backup=SWITCH_COLOR
+        )
+    else:
+        colors = "{} {}".format(BACKUP_COLOR, SWITCH_COLOR)
+    pe2.vtysh_cmd(
+        """
+          configure terminal
+            route-map setcolor permit 10
+              no set extcommunity color
+              set extcommunity color {}
+        """.format(colors)
+    )
+
+
+def _vpn_route_error(router, tunnel, backup_tunnel, community=None):
+    output = json.loads(
+        router.vtysh_cmd("show bgp ipv4 vpn {} json".format(SWITCH_PREFIX))
+    )
+    path = {
+        "Relay-Nexthop(tunnel)": tunnel,
+        "Relay-Nexthop(backup-tunnel)": backup_tunnel,
+    }
+    if community is not None:
+        path["extendedCommunity"] = {"string": community}
+    expected = {SWITCH_RD: {"paths": [path]}}
+    return topotest.json_cmp(output, expected)
+
+
+def _wait_vpn_route(router, tunnel, backup_tunnel, community=None, count=30):
+    func = functools.partial(_vpn_route_error, router, tunnel, backup_tunnel, community)
+    _, result = topotest.run_and_expect(func, None, count=count, wait=1)
+    return result
+
+
+def _colored_parents(route, color):
+    return [
+        nh
+        for nh in route.get("nexthops", [])
+        if not nh.get("resolver") and nh.get("srteColor") == color
+    ]
+
+
+def _wait_colored_route(pe3):
+    def _bgp_tunnel_restored(router):
+        output = json.loads(
+            router.vtysh_cmd("show bgp ipv4 vpn {} json".format(SWITCH_PREFIX))
+        )
+        expected = {
+            SWITCH_RD: {
+                "paths": [
+                    {
+                        "Relay-Nexthop(tunnel)": TUNNEL,
+                        "Relay-Nexthop(backup-tunnel)": BACKUP_TUNNEL,
+                    }
+                ]
+            }
+        }
+        return topotest.json_cmp(output, expected)
+
+    test_func = functools.partial(_bgp_tunnel_restored, pe3)
+    success, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
+    assert result is None, "Colored route not restored on pe3: {}".format(result)
+
+
+def _wait_uncolored_route(pe3):
+    def _bgp_tunnel_gone(router):
+        output = json.loads(
+            router.vtysh_cmd("show bgp ipv4 vpn {} json".format(SWITCH_PREFIX))
+        )
+        expected = {
+            SWITCH_RD: {
+                "paths": [
+                    {
+                        "Relay-Nexthop(tunnel)": None,
+                        "Relay-Nexthop(backup-tunnel)": None,
+                        "extendedCommunity": {"string": "RT:2:2"},
+                    }
+                ]
+            }
+        }
+        return topotest.json_cmp(output, expected)
+
+    test_func = functools.partial(_bgp_tunnel_gone, pe3)
+    success, result = topotest.run_and_expect(test_func, None, count=30, wait=1)
+    assert result is None, "Color attribute not removed on pe3: {}".format(result)
+
+
+def test_srte_switch_to_endpoint_specific_policy():
+    tgen = get_topogen()
+
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    pe2 = tgen.gears["pe2"]
+    pe3 = tgen.gears["pe3"]
+
+    step("Colored route resolves over the color-only root policy")
+    # test_bgp_srv6_te removes the color attribute at its end; put it back.
+    _set_color_attr(pe2, True)
+    _wait_colored_route(pe3)
+    # No endpoint-specific policy for (2001:db8:13::1, 2) yet, only
+    # "policy color 2 endpoint ::": the nexthop resolves over that root
+    # policy's segment list and the nexthop group is marked color-only.
+    _set_specific_policy(pe3, False)
+    check_switch_state(pe3, True, "color-only fallback")
+
+    step("Configure the endpoint-specific policy: the route switches onto it")
+    _set_specific_policy(pe3, True)
+    # The primary and backup validity bits do not change during the switch, so
+    # the new policy only takes effect if zebra flagged the policy change
+    # (ZAPI_MESSAGE_SRTE_POLICY_CHANGED) and bgpd reinstalled the route: the
+    # nexthop group must be recomputed without the color-only marker.
+    check_switch_state(pe3, False, "endpoint-specific policy")
+
+
+def test_srte_switch_back_to_color_only_policy():
+    tgen = get_topogen()
+
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    pe2 = tgen.gears["pe2"]
+    pe3 = tgen.gears["pe3"]
+
+    step("Colored route resolves over the endpoint-specific policy")
+    _set_color_attr(pe2, True)
+    _wait_colored_route(pe3)
+    _set_specific_policy(pe3, True)
+    check_switch_state(pe3, False, "endpoint-specific policy")
+
+    step("Remove the endpoint-specific policy: back to the color-only root")
+    _set_specific_policy(pe3, False)
+    check_switch_state(pe3, True, "color-only fallback restored")
+
+    step("Remove the color attribute and leave the topology as found")
+    _set_color_attr(pe2, False)
+    _wait_uncolored_route(pe3)
+
+
+def test_srte_backup_color_failover():
+    tgen = get_topogen()
+
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    pe2 = tgen.gears["pe2"]
+    pe3 = tgen.gears["pe3"]
+
+    step("Colored route resolves over the primary color-only policy")
+    _set_color_attr(pe2, True)
+    _wait_colored_route(pe3)
+    _set_specific_policy(pe3, False)
+    check_switch_state(pe3, True, "primary color-only policy")
+
+    step("Remove the primary color-only policy: the route fails over to the backup color")
+    try:
+        _set_root_color_policy(pe3, False)
+        # The primary color has no policy left, so bgpd announces the route
+        # with the backup color.  Only the backup tunnel line remains.
+        result = _wait_vpn_route(pe3, None, BACKUP_TUNNEL)
+        assert result is None, (
+            "Removing the primary color-only policy did not move the route "
+            "onto the backup color: {}".format(result)
+        )
+
+        def _backup_failover(router):
+            route = _switch_route_entry(router)
+            if route is None:
+                return "route {} not found in vrf1".format(SWITCH_PREFIX)
+            parents = _colored_parents(route, BACKUP_COLOR)
+            if len(parents) != 1:
+                return "expected one nexthop resolved with backup color {}, got {}".format(
+                    BACKUP_COLOR, route.get("nexthops")
+                )
+            if not parents[0].get("active"):
+                return "backup-colored nexthop is not active: {}".format(parents[0])
+            group = _switch_nexthop_group(router, route.get("nexthopGroupId"))
+            if group is None:
+                return "nexthop group {} not found".format(
+                    route.get("nexthopGroupId")
+                )
+            if not group.get("colorOnly"):
+                return "nexthop group {} is not color-only: {}".format(
+                    group.get("id"), group
+                )
+            return None
+
+        _, result = topotest.run_and_expect(
+            functools.partial(_backup_failover, pe3), None, count=30, wait=1
+        )
+        assert result is None, "Backup color failover in zebra failed: {}".format(
+            result
+        )
+    finally:
+        step("Restore the primary color-only policy")
+        _set_root_color_policy(pe3, True)
+
+    _wait_colored_route(pe3)
+    check_switch_state(pe3, True, "primary color-only policy restored")
+
+
+def test_srte_exact_match_color_flag():
+    tgen = get_topogen()
+
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    pe2 = tgen.gears["pe2"]
+    pe3 = tgen.gears["pe3"]
+
+    step("Color-only resolution while the color carries the default CO flag (01)")
+    _set_specific_policy(pe3, False)
+    _set_color_attr(pe2, True)
+    _wait_colored_route(pe3)
+    check_switch_state(pe3, True, "color-only policy")
+
+    step("CO flag 00 asks for an exact endpoint match: the root policy must not be used")
+    _set_color_flag(pe2, 0)
+    try:
+        # Only "policy color 2 endpoint ::" exists for this endpoint: an
+        # exact-match color must not fall back to it, so no tunnel is built.
+        result = _wait_vpn_route(
+            pe3, None, None, community="RT:2:2 Color:00:1 Color:00:2"
+        )
+        assert result is None, (
+            "A color-only root policy was used for a CO-flag 00 color: {}".format(
+                result
+            )
+        )
+
+        step("Configure the exact endpoint policy: the tunnel comes up")
+        _set_specific_policy(pe3, True)
+        # The backup color has no exact endpoint policy either, so only the
+        # primary tunnel is shown.
+        result = _wait_vpn_route(pe3, TUNNEL, None)
+        assert result is None, (
+            "The CO-flag 00 color did not match the endpoint-specific policy: "
+            "{}".format(result)
+        )
+        check_switch_state(pe3, False, "endpoint-specific policy")
+    finally:
+        step("Restore the color-only state")
+        _set_specific_policy(pe3, False)
+        _set_color_attr(pe2, True)
+
+    _wait_colored_route(pe3)
+    check_switch_state(pe3, True, "color-only policy restored")
+
+
+def _start_peer1_with_extra_route(peer1):
+    """Restart peer1 with an extra 2.2.2.2/32 announcement."""
+    tmpdir = tempfile.mkdtemp(prefix="peer1-ecmp-")
+    shutil.copy(os.path.join(CWD, "peer1", "exabgp.cfg"), tmpdir)
+    cfg = os.path.join(tmpdir, "exabgp.cfg")
+    with open(cfg) as cfg_file:
+        text = cfg_file.read()
+    text = text.replace(
+        "route 1.1.1.1/32 next-hop 192.0.1.1;",
+        "route 1.1.1.1/32 next-hop 192.0.1.1;\n"
+        "        route 2.2.2.2/32 next-hop 192.0.1.1;",
+    )
+    assert "route 2.2.2.2/32 next-hop 192.0.1.1;" in text, (
+        "Failed to inject 2.2.2.2/32 into {}".format(cfg)
+    )
+    with open(cfg, "w") as cfg_file:
+        cfg_file.write(text)
+    peer1.stop()
+    peer1.start(tmpdir, os.path.join(CWD, "exabgp.env"))
+    return tmpdir
+
+
+def _restart_peer1(peer1):
+    peer1.stop()
+    peer1.start(os.path.join(CWD, "peer1"), os.path.join(CWD, "exabgp.env"))
+
+
+def _ecmp_state_error(router, expected_parents, color_only):
+    route = _switch_route_entry(router)
+    if route is None:
+        return "route {} not found in vrf1".format(SWITCH_PREFIX)
+    parents = _colored_parents(route, SWITCH_COLOR)
+    if len(parents) != expected_parents:
+        return "expected {} colored nexthops, got {}: {}".format(
+            expected_parents, len(parents), route.get("nexthops")
+        )
+    group = _switch_nexthop_group(router, route.get("nexthopGroupId"))
+    if group is None:
+        return "nexthop group {} not found".format(route.get("nexthopGroupId"))
+    if bool(group.get("colorOnly")) != color_only:
+        return "nexthop group {} colorOnly is {}, want {}".format(
+            group.get("id"), group.get("colorOnly"), color_only
+        )
+    return None
+
+
+def _wait_ecmp_state(router, expected_parents, color_only, count=60):
+    func = functools.partial(
+        _ecmp_state_error, router, expected_parents, color_only
+    )
+    _, result = topotest.run_and_expect(func, None, count=count, wait=1)
+    return result
+
+
+# Both PE paths resolve SR-TE nexthops for the same VPN prefix.  As long as an
+# endpoint-specific policy exists for one of them, the nexthop group as a whole
+# is not color-only; once both endpoints fall back to their color-only root
+# policies the group must carry NEXTHOP_GROUP_COLOR_ONLY again.  The paths
+# arrive over IPv6 extended-nexthop sessions, so their VPN nexthop attribute is
+# encoded as global+link-local (length 48,
+# BGP_ATTR_NHLEN_VPNV6_GLOBAL_AND_LL).
+def test_srte_ecmp_mixed_color_only():
+    tgen = get_topogen()
+
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    pe1 = tgen.gears["pe1"]
+    pe2 = tgen.gears["pe2"]
+    pe3 = tgen.gears["pe3"]
+    peer1 = tgen.gears["peer1"]
+
+    tmpdir = None
+    try:
+        step("Make pe1 export a second VPN path for {}".format(SWITCH_PREFIX))
+        pe1.vtysh_cmd(
+            """
+              configure terminal
+                ip prefix-list ip1 seq 10 permit 2.2.2.2/32
+                router bgp 200 vrf vrf1
+                 address-family ipv4 unicast
+                  rd vpn export 2:2
+            """
+        )
+        tmpdir = _start_peer1_with_extra_route(peer1)
+        _set_color_attr(pe2, True)
+
+        step("Color-only and endpoint-specific paths: the group is not color-only")
+        _set_specific_policy(pe3, True)
+        result = _wait_ecmp_state(pe3, 2, False)
+        assert result is None, (
+            "Two colored paths did not form a mixed SR-TE ECMP: {}".format(result)
+        )
+
+        step("Remove the endpoint-specific policies: both paths become color-only")
+        _set_specific_policy(pe3, False)
+        _set_endpoint_policy(pe3, OTHER_ENDPOINT, ROOT_SIDLIST, False)
+        result = _wait_ecmp_state(pe3, 2, True)
+        assert result is None, (
+            "The ECMP group is not color-only after removing the "
+            "endpoint-specific policies: {}".format(result)
+        )
+    finally:
+        _set_specific_policy(pe3, False)
+        _set_endpoint_policy(pe3, OTHER_ENDPOINT, ROOT_SIDLIST, True)
+        if tmpdir:
+            _restart_peer1(peer1)
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        pe1.vtysh_cmd(
+            """
+              configure terminal
+                router bgp 200 vrf vrf1
+                 address-family ipv4 unicast
+                  rd vpn export 1:1
+            """
+        )
+        pe1.vtysh_cmd(
+            """
+              configure terminal
+                no ip prefix-list ip1 seq 10
+            """
+        )
+        _set_color_attr(pe2, False)
+
 
 if __name__ == "__main__":
     args = ["-s"] + sys.argv[1:]

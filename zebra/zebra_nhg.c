@@ -3900,10 +3900,12 @@ static int nexthop_srv6_active(struct nexthop *nexthop,
 		goto inactive;
 	}
 
-	if (CHECK_FLAG(policy->flags, ZEBRA_SR_POLICY_FLAG_COLOR_ONLY))
+	if (CHECK_FLAG(policy->flags, ZEBRA_SR_POLICY_FLAG_COLOR_ONLY)) {
 		SET_FLAG(nexthop->flags, NEXTHOP_FLAG_COLOR_ONLY);
-	else
+	} else {
+		UNSET_FLAG(nexthop->flags, NEXTHOP_FLAG_COLOR_ONLY);
 		UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_COLOR_ONLY);
+	}
 
 	SET_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST);
 	is_bsid = CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_SRV6_BSID);
@@ -4251,8 +4253,9 @@ static uint32_t nexthop_list_active_update(struct route_node *rn,
 					     (is_backup ? NULL : nhe));
 
 		/* Only color-only SRv6 tunnel nexthops keep COLOR_ONLY set on the
-		 * NHE.  nexthop_srv6_active() sets NEXTHOP_FLAG_COLOR_ONLY only
-		 * when the matching SR policy is the color-only root policy. */
+		 * NHE.  nexthop_srv6_active() keeps NEXTHOP_FLAG_COLOR_ONLY set
+		 * only while the matching SR policy is the color-only root
+		 * policy. */
 		if (!CHECK_FLAG(nexthop->flags, NEXTHOP_FLAG_COLOR_ONLY))
 			UNSET_FLAG(nhe->flags, NEXTHOP_GROUP_COLOR_ONLY);
 

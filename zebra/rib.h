@@ -96,8 +96,21 @@ struct rnh {
 	uint32_t srte_backup_color;
 	enum zebra_sr_policy_status srp_status;
 	enum zebra_sr_policy_status backup_srp_status;
+	/*
+	 * The policy this nexthop is linked into for re-evaluation, which is not
+	 * necessarily one it resolved through. A lookup that misses parks the rnh
+	 * on the color table's /0 root - the COLOR_ONLY placeholder
+	 * zebra_srte_table_create() leaves at ZEBRA_SR_POLICY_INIT - so that
+	 * zebra_srte_evaluate_rn_nexthops() finds it when a more specific policy
+	 * arrives. Non-NULL after the first store and not cleared on unlink, so
+	 * whether the nexthop resolves is srp_status's call alone: reading it off
+	 * these pointers reports the placeholder as valid, and would let a CO=00
+	 * nexthop steer over the color-only fallback RFC 9012 forbids it.
+	 */
 	struct zebra_sr_policy *policy;
 	struct zebra_sr_policy *backup_policy;
+	/* Matched policy instance changed; advertise it in the next NHT update */
+	bool srte_policy_changed;
 };
 
 #define DISTANCE_INFINITY  255

@@ -131,6 +131,7 @@ int bgp_path_info_nexthop_cmp(struct bgp_path_info *bpi1,
 					&bpi2->attr->mp_nexthop_global);
 				break;
 			case BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL:
+			case BGP_ATTR_NHLEN_VPNV6_GLOBAL_AND_LL:
 				addr1 = (CHECK_FLAG(bpi1->attr->nh_flags,
 						    BGP_ATTR_NH_MP_PREFER_GLOBAL))
 						? bpi1->attr->mp_nexthop_global

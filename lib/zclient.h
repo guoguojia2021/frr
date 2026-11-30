@@ -458,6 +458,13 @@ extern int zclient_bfd_session_update(ZAPI_CALLBACK_ARGS);
 #define ZAPI_MESSAGE_SRTE_PRIMARY_VALID 0x1000
 #define ZAPI_MESSAGE_SRTE_BACKUP_VALID  0x2000
 #define ZAPI_MESSAGE_NHT_RESOLVE_VIA_DEFAULT 0x4000
+/*
+ * The matched SR policy instance changed (color-only fallback superseded by
+ * a more specific policy, or vice versa). The nexthop payload is unchanged,
+ * but the resolving segment list is not, so clients must reinstall the
+ * routes steered by this nexthop to pick up the new list.
+ */
+#define ZAPI_MESSAGE_SRTE_POLICY_CHANGED 0x8000
 
 #define ZSERV_VERSION 6
 /* Zserv protocol message header */
