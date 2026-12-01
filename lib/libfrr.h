@@ -201,7 +201,10 @@ DECLARE_HOOK(frr_early_init, (struct event_loop * tm), (tm));
 DECLARE_HOOK(frr_late_init, (struct event_loop * tm), (tm));
 /* fork() happens between late_init and config_pre */
 DECLARE_HOOK(frr_config_pre, (struct event_loop * tm), (tm));
-DECLARE_HOOK(frr_config_post, (struct event_loop * tm), (tm));
+/* read_ok is false when the configuration file could not be read; a daemon
+ * that must keep a startup window open for a later read consults it. */
+DECLARE_HOOK(frr_config_post, (struct event_loop * tm, bool read_ok),
+	     (tm, read_ok));
 
 extern void frr_config_fork(void);
 

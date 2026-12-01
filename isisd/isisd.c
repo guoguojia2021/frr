@@ -95,7 +95,6 @@ struct event *t_isis_cfg;
 #ifndef FABRICD
 DEFINE_HOOK(isis_hook_db_overload, (const struct isis_area *area), (area));
 #endif /* ifndef FABRICD */
-extern bool device_startup;
 /*
  * Prototypes.
  */
@@ -3272,13 +3271,12 @@ void isis_area_metricstyle_set(struct isis_area *area, bool old_metric,
 	area->oldmetric = old_metric;
 	area->newmetric = new_metric;
 	/*
-	 * Nothing to re-derive: every writer keeps the two metric arrays on
-	 * their own scale. High-metric pins write 62 into circuit->metric and
-	 * 16777214 into circuit->te_metric, LDP-sync writes its own infinity
-	 * into each array, and an explicit or default metric is the same
-	 * number in both. The value a family advertises therefore does not
-	 * depend on metric-style - switching style only changes which array
-	 * the TLV builder reads.
+	 * Nothing to re-derive, as in FRR: switching style only changes which
+	 * array the TLV builder reads. High-metric pins keep the values of the
+	 * style they were pinned under (63/63 under narrow, 62/62 under
+	 * transition, 62/0xFFFFFE under wide) until the next event that writes
+	 * them again - the policy is toggled, a circuit is re-bound, or LDP-sync
+	 * restores it.
 	 */
 	lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);
 }
@@ -3288,21 +3286,22 @@ static void isis_area_circuit_max_metric_set(struct isis_area *area)
 	struct listnode *node;
 	struct isis_circuit *circuit;
 
-	/* Pin every circuit on the scale of each TLV family. */
+	/* Pin every circuit to the value the area's metric-style selects. */
 	for (ALL_LIST_ELEMENTS_RO(area->circuit_list, node, circuit)) {
-		isis_circuit_metric_set_max(circuit, IS_LEVEL_1);
-		isis_circuit_metric_set_max(circuit, IS_LEVEL_2);
+		isis_circuit_metric_set_max(circuit, IS_LEVEL_1, area);
+		isis_circuit_metric_set_max(circuit, IS_LEVEL_2, area);
 	}
 }
 
 /*
  * The inverse of isis_area_circuit_max_metric_set(): hand the circuits back to
- * their configuration. Only those no high-metric policy still owns may be
- * restored, and which those are is isis_circuit_high_metric_active()'s call
- * alone - it is the one judgement that knows about all three pinning
- * mechanisms, including the ipv6-unicast topology's, which the area-level
- * flags do not cover. Restore sites funnel through here rather than
- * hand-rolling a subset of that test.
+ * their configuration. Only those no area-level high-metric policy still owns
+ * may be restored, and which those are is
+ * isis_circuit_area_high_metric_active()'s call alone. The ipv6-unicast
+ * topology's overload is deliberately not consulted: it pins no array, so a
+ * circuit it covers is always free to have its standard metric re-derived.
+ * Restore sites funnel through here rather than hand-rolling a subset of that
+ * test.
  */
 static void isis_area_circuit_config_metric_restore(struct isis_area *area)
 {
@@ -3310,55 +3309,34 @@ static void isis_area_circuit_config_metric_restore(struct isis_area *area)
 	struct isis_circuit *circuit;
 
 	for (ALL_LIST_ELEMENTS_RO(area->circuit_list, node, circuit))
-		if (!isis_circuit_high_metric_active(circuit, area))
+		if (!isis_circuit_area_high_metric_active(circuit, area))
 			isis_circuit_metric_config_get_and_set(circuit, area);
 }
 
 void isis_circuit_metric_config_get_and_set(struct isis_circuit *circuit,
 					    struct isis_area *area)
 {
-	char xpath[XPATH_MAXLEN];
-	struct lyd_node *dnode;
-	int level;
-
-	/* Get configured metric values */
-	snprintf(xpath, XPATH_MAXLEN,
-		 "/frr-interface:lib/interface[name='%s']",
-		 circuit->interface->name);
+	/*
+	 * A policy that still owns the circuit keeps it pinned. Re-pin rather
+	 * than skip: the passive toggle runs disable/enable through the CSM,
+	 * and the disable half hands the circuit back to configuration before
+	 * this comes round again. Skipping would leave the typed metric
+	 * advertised while the policy says otherwise.
+	 */
+	if (isis_circuit_area_high_metric_active(circuit, area)) {
+		isis_circuit_metric_set_max(circuit, IS_LEVEL_1, area);
+		isis_circuit_metric_set_max(circuit, IS_LEVEL_2, area);
+		return;
+	}
 
 	/*
-	 * The metric leaves are optional, so probe before reading: a bare
-	 * yang_dnode_get_uint32() aborts when the leaf is absent. Existence is the
-	 * whole test, because the metric container is a presence container that
-	 * nothing creates implicitly - it is there exactly when an operator typed
-	 * "isis metric", and when it is there validation fills both leaves, the
-	 * unnamed one from the schema default. Comparing values instead would not
-	 * tell a typed 10 from an unprovisioned circuit, and default-metric-maximum
-	 * has to be able to.
+	 * No policy owns the circuit, so hand it to configuration. The values
+	 * come from the circuit's recorded configuration, not from
+	 * running_config: northbound callbacks run before the candidate
+	 * replaces running_config, so the global tree is one transaction
+	 * behind whenever this is reached from one of them.
 	 */
-	dnode = yang_dnode_get(running_config->dnode, xpath);
-
-	for (level = IS_LEVEL_1; level <= IS_LEVEL_2; level++) {
-		const char *leaf = (level == IS_LEVEL_1)
-					       ? "./frr-isisd:isis/metric/level-1"
-					       : "./frr-isisd:isis/metric/level-2";
-		bool configured = dnode && yang_dnode_exists(dnode, leaf);
-
-		if (configured)
-			isis_circuit_metric_set(
-				circuit, level,
-				yang_dnode_get_uint32(dnode, "%s", leaf));
-		else if (area && area->default_metric_maximum)
-			isis_circuit_metric_set_max(circuit, level);
-		else
-			isis_circuit_metric_set(
-				circuit, level,
-				level == IS_LEVEL_1
-					? (int)yang_get_default_uint32(
-						  "/frr-interface:lib/interface/frr-isisd:isis/metric/level-1")
-					: (int)yang_get_default_uint32(
-						  "/frr-interface:lib/interface/frr-isisd:isis/metric/level-2"));
-	}
+	isis_circuit_metric_config_restore(circuit, area);
 }
 
 void isis_area_default_metric_maximum_set(struct isis_area *area,
@@ -3383,6 +3361,15 @@ void isis_area_overload_bit_set(struct isis_area *area, bool overload_bit)
 	area->overload_bit = new_overload_bit;
 	if (device_startup == false && area->overload_on_startup_time > 0) {
 		area->overload_bit = 0;
+		/*
+		 * A cleanup that arrives while a startup window is still open
+		 * must end the window: leaving the timer to fire later would
+		 * put the bit back after the caller asked for it to be gone.
+		 */
+		if (!overload_bit && area->t_overload_on_startup_timer) {
+			EVENT_OFF(area->t_overload_on_startup_timer);
+			area->t_overload_on_startup_timer = NULL;
+		}
 		isis_area_circuit_config_metric_restore(area);
 		lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);
 		return;
@@ -3402,6 +3389,14 @@ void isis_area_overload_bit_set(struct isis_area *area, bool overload_bit)
 
 		area->overload_counter++;
 	} else {
+		/*
+		 * Lifting the overload bit drops everything this form holds, in
+		 * one step: the startup timer (whatever window it still had
+		 * open), the bit itself (already cleared above, which is what
+		 * makes isis_circuit_area_high_metric_active() stop naming
+		 * overload even if advertise-high-metrics is still configured),
+		 * and the pinned metric, handed back to configuration.
+		 */
 		if (area->t_overload_on_startup_timer) {
 			EVENT_OFF(area->t_overload_on_startup_timer);
 			area->t_overload_on_startup_timer = NULL;
@@ -3474,17 +3469,29 @@ void isis_area_ipv6_topology_overload_set(struct isis_area *area, bool overload_
 
 	setting = area_get_mt_setting(area, ISIS_MT_IPV6_UNICAST);
 
+	/*
+	 * This policy never writes circuit->metric or circuit->te_metric: the
+	 * IPv6 reachability metric is derived from it when lsp_build() encodes
+	 * TLV 236/237 (see isis_circuit_ipv6_metric()). That keeps the pin on
+	 * the IPv6 family alone, so the IPv4 extended reach of a dual-stack
+	 * circuit keeps its configured value. Only the bit and the timer live
+	 * here, and an LSP regeneration is enough to publish or withdraw them.
+	 */
 	if (!setting->enabled) {
-		/*
-		 * The helper skips circuits any high-metric policy still owns,
-		 * so the global advertise-high-metrics and its overload-bit
-		 * form keep their pin without a separate guard here.
-		 */
-		isis_area_circuit_config_metric_restore(area);
 		if (setting->t_overload_on_startup_timer) {
 			EVENT_OFF(setting->t_overload_on_startup_timer);
 			setting->t_overload_on_startup_timer = NULL;
 		}
+		/*
+		 * The topology is gone, so its overload configuration is too.
+		 * Reset the mirrors rather than leaving them for the next
+		 * topology instance to inherit: a northbound client that
+		 * deletes the topology container and re-creates it would
+		 * otherwise resurrect the pin from flags nobody configured.
+		 */
+		setting->overload = 0;
+		setting->overload_advertise_high_metrics = false;
+		setting->overload_on_startup_time = 0;
 		lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);
 		return;
 	}
@@ -3493,21 +3500,18 @@ void isis_area_ipv6_topology_overload_set(struct isis_area *area, bool overload_
 	if (device_startup == false && setting->overload_on_startup_time > 0) {
 		setting->overload = 0;
 		/*
-		 * Still inside the startup window: the helper leaves the mt6
-		 * high-metric pin alone because the predicate sees the running
-		 * timer, and only re-derives the circuits that belong to
-		 * configuration.
+		 * A cleanup that arrives while a startup window is still open
+		 * must end the window; otherwise the timer would put the bit
+		 * back after the caller asked for it to be gone.
 		 */
-		isis_area_circuit_config_metric_restore(area);
+		if (!overload_bit && setting->t_overload_on_startup_timer) {
+			EVENT_OFF(setting->t_overload_on_startup_timer);
+			setting->t_overload_on_startup_timer = NULL;
+		}
 		lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);
 		return;
 	}
 	if (overload_bit) {
-		if (setting->overload_advertise_high_metrics)
-			/* Set maximum metric value for all circuits */
-			isis_area_circuit_max_metric_set(area);
-		else
-			isis_area_circuit_config_metric_restore(area);
 		if (setting->overload_on_startup_time == 0) {
 			if (setting->t_overload_on_startup_timer) {
 				EVENT_OFF(setting->t_overload_on_startup_timer);
@@ -3519,7 +3523,6 @@ void isis_area_ipv6_topology_overload_set(struct isis_area *area, bool overload_
 			EVENT_OFF(setting->t_overload_on_startup_timer);
 			setting->t_overload_on_startup_timer = NULL;
 		}
-		isis_area_circuit_config_metric_restore(area);
 	}
 
 	lsp_regenerate_schedule(area, IS_LEVEL_1 | IS_LEVEL_2, 1);

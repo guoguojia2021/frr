@@ -82,19 +82,103 @@ writing, *isisd* does not support multiple ISIS processes.
    - wide
      Use new style of TLVs to carry wider metric. FRR uses this as a default value
 
+   62 is the narrow scale's infinity. The narrow SPF pass uses it as an ordinary
+   cost, so a transit link advertised with 62 stays reachable at cost 62. On the
+   narrow scale only the LFA backup computation keeps treating such a link as
+   unusable: a 62 adjacency never becomes an LFA backup. 63 is still a usable
+   value - the most expensive narrow link. On the wide scale 62 is an ordinary
+   cheap value, not an infinity, so neither the wide SPF pass nor the wide LFA
+   computation excludes it.
+
 .. clicmd:: advertise-high-metrics
 
    Advertise high metric value on all interfaces to gracefully shift traffic off the router. Reference: :rfc:`3277`
    
-   For narrow metrics, the high metric value is 63; for wide metrics, 16777215; for transition metrics, 62.
+   Under narrow style the high metric is 63, written to both the narrow TLV
+   and the wide-format RFC 5308 IPv6 reachability TLV (TLV 236); a wide-scale
+   reader prices that 63 as an ordinary cheap link. Under wide style the high
+   metric is 16777214. 16777214 is 0xFFFFFE, one below the 0xFFFFFF that stock
+   FRR and other implementations treat as the wide infinity. A peer that
+   compares against 0xFFFFFF rather than 0xFFFFFE still accepts and routes over
+   the link; it only prices it one unit cheaper than this router expects.
+
+   Under transition style the narrow and the wide TLV both carry 62, matching
+   upstream FRR's dual write. 62 is the narrow scale's infinity, so on the
+   narrow scale the pin stays usable at a cost of 62 and only the LFA backup
+   computation treats the 62 adjacency as unusable. On the wide scale 62 is
+   not the infinity constant, so neither the wide SPF pass nor the wide LFA
+   computation excludes the link: a wide-scale reader prices it as an ordinary
+   cheap cost, and under transition the "most expensive" effect of the pin
+   holds only on the narrow scale.
+
+   LDP-IGP synchronization outranks this pin. While an interface's LDP
+   adjacency is held down, ``mpls ldp-sync`` writes 62 on the narrow scale and
+   16777214 on the wide scale whatever the metric-style, and this pin does not
+   overwrite those values until synchronization completes. LDP-sync hold-down
+   is not the high-metric pin: the hold-down values are fixed on both scales,
+   while the pin follows the metric-style: under narrow it writes 63 to both
+   TLV families, under transition 62 to both, and under wide 16777214 on the
+   wide scale.
+
+.. clicmd:: [no] default-metric-maximum
+
+   Replace the metric of an interface that carries no explicit ``isis metric``
+   with the high-metric value the area's metric-style selects: 63 on both TLVs
+   under narrow style, 62 on both TLVs under transition (the upstream dual
+   write; a wide-scale reader prices that 63 or 62 as a cheap cost), and
+   16777214 on the wide TLV under wide style. An explicit
+   ``isis metric`` on the interface keeps its own value and outranks this
+   switch; a high-metric policy (``advertise-high-metrics`` or an overload
+   form) outranks both. The value is expensive, not unreachable.
 
 .. clicmd:: set-overload-bit
 
-   Set overload bit to avoid any transit traffic.
+   Set overload bit to avoid any transit traffic. Every ``set-overload-bit``
+   form is override-style: it writes the overload bit,
+   ``advertise-high-metrics`` and ``on-startup`` together, so the last form
+   entered decides all three values and a later narrower form drops the leaves
+   a broader one set. The immediate form also
+   clears any on-startup window configured below, in both the set and the
+   no form: with a window still configured the bit could not be raised on
+   a running daemon, and the configuration would silently disagree with
+   the LSP.
+
+   ``set-overload-bit advertise-high-metrics`` has no ``no`` form of its own.
+   The next ``set-overload-bit`` form replaces it, and ``no set-overload-bit``
+   clears the whole overload triplet, including this leaf.
 
 .. clicmd:: set-overload-bit on-startup (0-86400)
 
    Set overload bit on startup for the specified duration, in seconds. Reference: :rfc:`3277`
+
+   This form records the overload bit as enabled and clears
+   ``advertise-high-metrics``, so it replaces a previously configured
+   advertisement policy rather than adding a window to it. A window typed after
+   startup is recorded in the configuration but does not raise the bit again.
+
+   When an ``on-startup`` window expires, isis clears the overload scope that
+   the window created: the overload bit and the advertisement policy the
+   overload form turned on. A separately configured instance-level
+   ``advertise-high-metrics`` is not part of that scope, so it keeps pinning
+   the circuits after the window closes.
+
+   Northbound configurations must set the overload container's ``enabled``
+   leaf to true when ``advertise-high-metrics`` is true or ``on-startup`` is
+   nonzero. Other combinations are rejected because they cannot be preserved
+   by the existing CLI configuration output. ``no set-overload-bit`` clears
+   all three leaves.
+
+.. clicmd:: topology ipv6-unicast overload advertise-high-metrics [on-startup (0-86400)]
+
+   Raise the ipv6-unicast topology's overload state and, while it is up, build
+   the IPv6 reachability TLV (RFC 5308 TLV 236) with the wide infinity
+   16777214 whatever the area's metric-style. Only that TLV is affected: the
+   IPv4 reachability metric, which the same ``circuit->te_metric`` array feeds
+   under wide and transition style, keeps the value the area-level policies
+   gave it. As with the router-wide form, the command writes the overload
+   state, the advertisement flag and the window together, and
+   ``topology ipv6-unicast overload on-startup`` turns the advertisement off
+   again.
 
 .. clicmd:: purge-originator
 

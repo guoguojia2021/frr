@@ -726,8 +726,10 @@ module frr-isisd {
     container metric {
       presence
         "Indicate that the interface metric was provisioned. The container is
-         never created implicitly, so its absence is what tells an unprovisioned
-         circuit apart from one deliberately set to the level defaults.";
+         never created implicitly; it comes into being with the first 'isis
+         metric' typed on the interface and outlives the last one, so the
+         per-level leaves - not the container - are what tell a provisioned
+         level apart from an unprovisioned one.";
       description
         "Default metric for this IS-IS circuit.";
       leaf level-1 {
@@ -735,9 +737,14 @@ module frr-isisd {
           range "0..16777214";
         }
         must ". < 64 or not(/frr-isisd:isis/instance[area-tag = current()/../../area-tag]/metric-style) or /frr-isisd:isis/instance[area-tag = current()/../../area-tag]/metric-style != 'narrow'";
-        default "10";
         description
-          "Default level-1 metric for this IS-IS circuit.";
+          "Level-1 metric for this IS-IS circuit. Absent means the level was
+           never provisioned, in which case isisd falls back to
+           default-metric-maximum when the area has it enabled and to 10
+           (DEFAULT_CIRCUIT_METRIC) otherwise. That fallback is deliberately
+           not expressed as a YANG default: a default would make validation
+           materialize the leaf, and 'never provisioned' would then be
+           indistinguishable from 'provisioned as 10'.";
       }
 
       leaf level-2 {
@@ -745,9 +752,14 @@ module frr-isisd {
           range "0..16777214";
         }
         must ". < 64 or not(/frr-isisd:isis/instance[area-tag = current()/../../area-tag]/metric-style) or /frr-isisd:isis/instance[area-tag = current()/../../area-tag]/metric-style != 'narrow'";
-        default "10";
         description
-          "Default level-2 metric for this IS-IS circuit.";
+          "Level-2 metric for this IS-IS circuit. Absent means the level was
+           never provisioned, in which case isisd falls back to
+           default-metric-maximum when the area has it enabled and to 10
+           (DEFAULT_CIRCUIT_METRIC) otherwise. That fallback is deliberately
+           not expressed as a YANG default: a default would make validation
+           materialize the leaf, and 'never provisioned' would then be
+           indistinguishable from 'provisioned as 10'.";
       }
     }
 
@@ -1210,6 +1222,10 @@ module frr-isisd {
       }
 
       container overload {
+        must "enabled = 'true' or (on-startup = 0 and advertise-high-metrics = 'false')" {
+          error-message
+            "Overload startup duration and high metrics require enabled=true.";
+        }
         description
           "Overload bit configuration.";
         leaf enabled {
@@ -1232,11 +1248,17 @@ module frr-isisd {
           type boolean;
           default "false";
           description
-            "Advertise high metric value on all interfaces. Both this and the
-             instance-level leaf pin the same circuits to the same maximum;
-             when they are configured together the instance-level one owns the
-             circuits and this one only adds the startup window, so the pin
-             survives the window expiring.";
+            "Advertise a high metric value on all interfaces while the router
+             advertises overload (the overload bit is set, or the startup
+             window that will clear it is still running). Both this and the
+             instance-level leaf pin the same circuits, using the value the
+             area's metric-style selects: 63 on both TLVs under narrow, 62 on
+             both TLVs under transition (the upstream dual write; a wide-scale
+             reader prices that 63 or 62 as a cheap cost), and 16777214 on the
+             wide TLV under wide. When they are configured together the
+             instance-level one owns the circuits
+             and this one only adds the startup window, so the pin survives
+             the window expiring.";
         }
       }
 
@@ -1252,28 +1274,42 @@ module frr-isisd {
         type boolean;
         default "false";
         description
-          "Advertise high metric value on all interfaces. While enabled it
+          "Advertise a high metric value on all interfaces. While enabled it
            outranks both the per-interface 'isis metric' and
            'default-metric-maximum', and it outranks the overload-bit form's
            startup window: the window expiring hands the circuits back to
-           configuration, and this leaf is still configuration's override.";
+           configuration, and this leaf is still configuration's override.
+           The value follows the area's metric-style: 63 on both TLVs under
+           narrow, 62 on both TLVs under transition (the upstream dual write;
+           a wide-scale reader prices that 63 or 62 as a cheap cost), and
+           16777214 on the wide TLV under wide.
+           Both metric arrays are pinned together, so RFC 5308 IPv6
+           reachability carries the same scale. Switching metric-style does
+           not re-pin circuits that are already held; toggle this leaf to
+           apply the new value. An LDP-sync hold-down outranks this leaf.";
       }
 
       leaf default-metric-maximum {
         type boolean;
         default "false";
         description
-          "Replace the metric an interface falls back to when it carries no
-           explicit 'isis metric'. That fallback is the metric leaf's default
-           of 10; with this enabled it becomes the infinity of each advertised
-           family instead, so the router attracts no traffic until every link
-           has been provisioned. This is what a device being brought online
-           wants. The narrow array is pinned to 62 and the wide array to
-           16777214, which are the two values isisd's own SPF treats as
-           infinity, so under transition metric-style both families exclude
-           the link rather than one of them still advertising it as merely
-           expensive. An explicit 'isis metric' always wins over this leaf;
-           removing it falls back here again.";
+          "Fallback metric for an interface that carries no explicit
+           'isis metric'. The fallback is otherwise 10, the runtime value
+           isisd uses when nothing is provisioned. With this enabled an
+           unprovisioned interface falls back to the value the area's
+           metric-style selects: 63 on both TLVs under narrow, 62 on both
+           TLVs under transition (the upstream dual write), and 16777214 on
+           the wide TLV under wide. That value is pinned in both metric
+           arrays and is a high cost, not a guarantee
+           that no traffic is attracted: a narrow SPF pass still treats 63 as
+           merely expensive; LFA excludes 62 on the narrow scale and 0xFFFFFE
+           on the wide scale, and a wide-scale reader prices the narrow or
+           transition pin's 63 or 62 as an ordinary cheap cost, so under
+           narrow and transition the wide scale excludes nothing. An explicit
+           'isis metric' always
+           wins over this leaf; removing it falls back here again. Changing
+           metric-style does not re-pin existing circuits; toggle this leaf to
+           re-derive the new value.";
       }
 
       leaf purge-originator {

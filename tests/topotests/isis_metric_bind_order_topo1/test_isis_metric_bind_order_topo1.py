@@ -13,24 +13,25 @@ test_isis_metric_bind_order_topo1.py
 Coverage for the order in which default-metric-maximum and "ip router isis"
 reach a device.
 
-r2's isisd.conf carries the knob and no interface block, so every circuit here
-is bound at runtime rather than at config load - the ordering a device gets when
-its area is provisioned first and its links are enabled afterwards. What makes
-the knob apply on that path is isis_circuit_configure()'s bind-order guard, and
-only it: nb_candidate_commit_apply() replaces running_config after every
-NB_EV_APPLY callback has run, so the guard reads the pre-transaction tree, finds
-no metric anybody typed, and substitutes the area maximum. The metric leaf's own
-modify callback does not fire for leaves libyang default-fills, so nothing else
-catches this path. Take the guard out and the circuit comes up at the yang
-default of 10 while metric-source still names the knob - the value/label
-contradiction is what makes the regression silent in every other view, and what
-this suite fails on.
+r2's isisd.conf carries default-metric-maximum and no interface block, so every
+circuit here is bound at runtime rather than at config load - the ordering a
+device gets when its area is provisioned first and its links are enabled
+afterwards. What makes default-metric-maximum apply on that path is
+isis_circuit_configure()'s bind-order guard, and only it:
+nb_candidate_commit_apply() replaces running_config after every NB_EV_APPLY
+callback has run, so the guard reads the pre-transaction tree, finds no metric
+anybody typed, and substitutes the area maximum. The metric leaves carry no yang
+default, so an unprovisioned level reaches no leaf callback at all and nothing
+else catches this path. Take the guard out and the circuit comes up at
+DEFAULT_CIRCUIT_METRIC while metric-source still names default-metric-maximum -
+the value/label contradiction is what makes the regression silent in every other
+view, and what this suite fails on.
 
 Only one bind shape exists, and it is worth recording why. The guard reads
 running_config, so binding an interface that already carries an isis subtree
 would take a different branch of isis_circuit_metric_config_get_and_set() - one
-where the metric leaves are present and default-filled rather than absent. That
-shape cannot be constructed:
+where the metric leaves are present because somebody typed them, rather than
+absent. That shape cannot be constructed:
 
 * "no ip router isis" tears the whole container down, so unbind-then-bind is a
   second bind into a bare interface, not a bind into an existing subtree;
@@ -42,8 +43,8 @@ shape cannot be constructed:
 
 Container creation and circuit binding are therefore always one transaction, and
 the guard always reads a tree with no isis subtree on the interface. The
-present-but-default branch is still covered, just not from here: it is what the
-restore paths walk when the knob or a policy is lifted on an already-bound
+present-leaf branch is still covered, just not from here: it is what the restore
+paths walk when default-metric-maximum or a policy is lifted on an already-bound
 circuit, which is what isis_metric_topo1 exercises.
 
 Every test unbinds before it binds, so none of them depends on the one before
@@ -67,7 +68,7 @@ from lib.topogen import Topogen, TopoRouter, get_topogen
 
 pytestmark = [pytest.mark.isisd]
 
-DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the yang default of isis metric
+DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the unprovisioned fallback
 MAX_WIDE = 16777214  # MAX_WIDE_LINK_METRIC == ISIS_WIDE_METRIC_INFINITY
 KNOB_LABEL = "default-metric-maximum"
 
@@ -162,7 +163,7 @@ def unbound():
 
 
 def test_the_fixture_really_starts_unbound():
-    """Anti-vacuity: the knob is live and no circuit exists yet."""
+    """Anti-vacuity: default-metric-maximum is live and no circuit exists yet."""
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
@@ -186,7 +187,7 @@ def test_binding_after_the_knob_picks_up_the_maximum():
 
 
 def test_bind_without_the_knob_falls_back_to_the_yang_default():
-    """Control: same bind, knob off, so 10 and 'default'."""
+    """Control: same bind, default-metric-maximum off, so 10 and 'default'."""
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
@@ -201,7 +202,8 @@ def test_bind_without_the_knob_falls_back_to_the_yang_default():
 
 
 def test_knob_toggled_at_runtime_then_bound():
-    """The knob switched on after startup, then a bind into a bare interface."""
+    """default-metric-maximum set after startup, then a bind into a bare
+    interface."""
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
@@ -216,7 +218,7 @@ def test_knob_toggled_at_runtime_then_bound():
 
 
 def test_a_typed_metric_still_wins_over_the_knob():
-    """The knob is a fallback, not an override."""
+    """default-metric-maximum is a fallback, not an override."""
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)

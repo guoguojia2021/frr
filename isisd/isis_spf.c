@@ -910,6 +910,24 @@ lspfragloop:
 				    && !memcmp(r->id, null_sysid,
 					       ISIS_SYS_ID_LEN))
 					continue;
+				/*
+				 * 62 is the narrow scale's infinity
+				 * (ISIS_NARROW_METRIC_INFINITY) and the value a
+				 * high-metric pin writes under transition, but
+				 * the narrow SPF pass now uses it as an
+				 * ordinary cost instead of dropping the link:
+				 * the peer router is still reachable at that
+				 * price, which is the accepted trade-off of
+				 * keeping a 62 transit link usable. On the
+				 * narrow scale only the LFA computation still
+				 * treats such an adjacency as unusable:
+				 * isis_spf_add_adj() sets
+				 * F_ISIS_SPF_ADJ_METRIC_INFINITY for it and
+				 * isis_lfa.c excludes it there. Under
+				 * transition the wide TLV carries the same 62,
+				 * so on the wide scale neither SPF nor LFA
+				 * excludes that link.
+				 */
 				dist = cost + r->metric;
 				process_N(spftree,
 					  LSP_PSEUDO_ID(r->id)

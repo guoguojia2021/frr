@@ -510,6 +510,14 @@ DEFPY_YANG(set_overload_bit, set_overload_bit_cmd, "[no] set-overload-bit",
 {
 	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY,
 			      no ? "false" : "true");
+	/*
+	 * Override semantics: this form never carries advertise-high-metrics,
+	 * so always clear the overload-scoped leaf. The instance-level
+	 * /advertise-high-metrics is a different node and stays untouched.
+	 */
+	nb_cli_enqueue_change(vty, "./overload/advertise-high-metrics",
+			      NB_OP_MODIFY, "false");
+	nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY, "0");
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -520,25 +528,14 @@ DEFPY_YANG(set_overload_bit, set_overload_bit_cmd, "[no] set-overload-bit",
  * XPath: /frr-isisd:isis/instance/overload/on-startup
  */
 DEFPY_YANG(set_overload_bit_advertise_high_metrics, set_overload_bit_advertise_high_metrics_cmd,
-	   "[no] set-overload-bit advertise-high-metrics",
-	   "Reset overload bit to accept transit traffic\n"
+	   "set-overload-bit advertise-high-metrics",
 	   "Set overload bit to avoid any transit traffic\n"
 	   "Set overload high metric value on all interfaces\n")
 {
-	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY,
-			      no ? "false" : "true");
-	nb_cli_enqueue_change(vty, "./overload/advertise-high-metrics", NB_OP_MODIFY,
-			      no ? "false" : "true");
-	/*
-	 * Pinning only happens on the overload_bit branch of
-	 * isis_area_overload_bit_set(), and a startup window left behind by the
-	 * on-startup form makes that function take its post-startup early
-	 * return, so the immediate form has to clear the window to be
-	 * immediate.
-	 */
-	if (!no)
-		nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY,
-				      "0");
+	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY, "true");
+	nb_cli_enqueue_change(vty, "./overload/advertise-high-metrics",
+			      NB_OP_MODIFY, "true");
+	nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY, "0");
 
 	return nb_cli_apply_changes(vty, NULL);
 }
@@ -546,9 +543,19 @@ DEFPY_YANG(set_overload_bit_advertise_high_metrics, set_overload_bit_advertise_h
 void cli_show_isis_overload(struct vty *vty, const struct lyd_node *dnode,
 			    bool show_defaults)
 {
-	if (!yang_dnode_get_bool(dnode, NULL))
-		vty_out(vty, " no");
-	vty_out(vty, " set-overload-bit\n");
+	/* Non-default subleaves require enabled in the schema. */
+	if (!yang_dnode_get_bool(dnode, "enabled"))
+		return;
+
+	vty_out(vty, " set-overload-bit");
+	if (yang_dnode_exists(dnode, "advertise-high-metrics")
+	    && yang_dnode_get_bool(dnode, "advertise-high-metrics"))
+		vty_out(vty, " advertise-high-metrics");
+	if (yang_dnode_exists(dnode, "on-startup")
+	    && yang_dnode_get_uint32(dnode, "on-startup") > 0)
+		vty_out(vty, " on-startup %s",
+			yang_dnode_get_string(dnode, "on-startup"));
+	vty_out(vty, "\n");
 }
 
 /*
@@ -580,38 +587,13 @@ DEFPY_YANG(set_overload_bit_on_startup, set_overload_bit_on_startup_cmd,
 	   "Set overload bit on startup\n"
 	   "Set overload time in seconds\n")
 {
+	nb_cli_enqueue_change(vty, "./overload/enabled", NB_OP_MODIFY, "true");
+	nb_cli_enqueue_change(vty, "./overload/advertise-high-metrics",
+			      NB_OP_MODIFY, "false");
 	nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY,
 			      val_str);
 
 	return nb_cli_apply_changes(vty, NULL);
-}
-
-DEFPY_YANG(no_set_overload_bit_on_startup, no_set_overload_bit_on_startup_cmd,
-	   "no set-overload-bit on-startup [(0-86400)$val]",
-	   NO_STR
-	   "Reset overload bit to accept transit traffic\n"
-	   "Set overload bit on startup\n"
-	   "Set overload time in seconds\n")
-{
-	nb_cli_enqueue_change(vty, "./overload/on-startup", NB_OP_MODIFY,
-			      NULL);
-
-	return nb_cli_apply_changes(vty, NULL);
-}
-
-void cli_show_isis_overload_on_startup(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults)
-{
-	vty_out(vty, " set-overload-bit on-startup %s\n",
-		yang_dnode_get_string(dnode, NULL));
-}
-
-void cli_show_isis_overload_advertise_high_metrics(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults)
-{
-	vty_out(vty, " set-overload-bit advertise-high-metrics\n");
 }
 
 /*
@@ -2930,19 +2912,19 @@ DEFPY_YANG(no_isis_metric, no_isis_metric_cmd,
 {
 	if (level) {
 		/*
-		 * A per-level "no" cannot remove the leaf - validation refills it
-		 * from the schema default - so it resets that level to 10 and leaves
-		 * the metric container in place. The interface stays provisioned.
+		 * Removing one leaf marks that level - and only that level - as
+		 * unprovisioned, which is what lets "isis metric level-1 20" leave
+		 * level-2 to the area's fallback. The other level keeps its value.
 		 */
 		nb_cli_enqueue_change(vty,
 				      strmatch(level, "level-1")
 					      ? "./frr-isisd:isis/metric/level-1"
 					      : "./frr-isisd:isis/metric/level-2",
-				      NB_OP_MODIFY, NULL);
+				      NB_OP_DESTROY, NULL);
 	} else {
 		/*
-		 * Removing the whole container is what marks the interface as
-		 * unprovisioned, which is the state default-metric-maximum keys on.
+		 * Removing the container marks both levels unprovisioned at once,
+		 * which is the state default-metric-maximum keys on.
 		 */
 		nb_cli_enqueue_change(vty, "./frr-isisd:isis/metric", NB_OP_DESTROY,
 				      NULL);
@@ -2954,14 +2936,23 @@ DEFPY_YANG(no_isis_metric, no_isis_metric_cmd,
 void cli_show_ip_isis_metric(struct vty *vty, const struct lyd_node *dnode,
 			     bool show_defaults)
 {
-	const char *l1 = yang_dnode_get_string(dnode, "level-1");
-	const char *l2 = yang_dnode_get_string(dnode, "level-2");
+	bool have_l1 = yang_dnode_exists(dnode, "level-1");
+	bool have_l2 = yang_dnode_exists(dnode, "level-2");
+	const char *l1 = have_l1 ? yang_dnode_get_string(dnode, "level-1") : NULL;
+	const char *l2 = have_l2 ? yang_dnode_get_string(dnode, "level-2") : NULL;
 
-	if (strmatch(l1, l2))
+	/*
+	 * A level the configuration does not carry is not written out: the
+	 * absence is what marks that level unprovisioned, and echoing a value
+	 * for it would claim a configuration nobody typed.
+	 */
+	if (have_l1 && have_l2 && strmatch(l1, l2))
 		vty_out(vty, " isis metric %s\n", l1);
 	else {
-		vty_out(vty, " isis metric level-1 %s\n", l1);
-		vty_out(vty, " isis metric level-2 %s\n", l2);
+		if (have_l1)
+			vty_out(vty, " isis metric level-1 %s\n", l1);
+		if (have_l2)
+			vty_out(vty, " isis metric level-2 %s\n", l2);
 	}
 }
 
@@ -4319,7 +4310,6 @@ void isis_cli_init(void)
 	install_element(ISIS_NODE, &set_overload_bit_cmd);
 	install_element(ISIS_NODE, &set_overload_bit_advertise_high_metrics_cmd);
 	install_element(ISIS_NODE, &set_overload_bit_on_startup_cmd);
-	install_element(ISIS_NODE, &no_set_overload_bit_on_startup_cmd);
 	install_element(ISIS_NODE,
 			&set_overload_bit_advertise_high_metrics_onstartup_cmd);
 

@@ -154,4 +154,17 @@ void _lsp_flood(struct isis_lsp *lsp, struct isis_circuit *circuit,
 		const char *func, const char *file, int line);
 void lsp_init(void);
 
+/*
+ * True while the initial configuration is still being read. The startup
+ * overload windows are armed, and this guard is closed, at one point only:
+ * isis_config_finish() for a vtysh-bracketed configuration, and the
+ * frr_config_post hook for a plain file the daemon reads itself - the hook
+ * only when that read succeeded, otherwise a bounded pre-config timer closes
+ * the phase. Arming from an LSP build would close the phase after the first
+ * area that generates and drop the windows of the areas behind it in the same
+ * configuration.
+ */
+extern bool device_startup;
+void isis_area_startup_windows_arm(struct isis_area *area);
+
 #endif /* ISIS_LSP */

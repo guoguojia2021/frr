@@ -636,8 +636,11 @@ static int frr_sr_finish(void)
 	return 0;
 }
 
-static int frr_sr_module_config_loaded(struct event_loop *tm)
+static int frr_sr_module_config_loaded(struct event_loop *tm, bool read_ok)
 {
+	/* The read's outcome only matters to daemons with a startup phase. */
+	(void)read_ok;
+
 	master = tm;
 
 	if (frr_sr_init() < 0) {

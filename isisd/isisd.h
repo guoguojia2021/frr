@@ -103,6 +103,7 @@ struct isis {
 extern struct isis_master *im;
 
 extern struct event *t_isis_cfg;
+void isis_config_runtime_start(void);
 
 enum spf_tree_id {
 	SPFTREE_IPV4 = 0,
@@ -177,7 +178,6 @@ struct isis_area {
 	char is_type; /* level-1 level-1-2 or level-2-only */
 	/* are we overloaded? */
 	char overload_bit;
-	bool overload_configured;
 	uint32_t overload_counter;
 	uint32_t overload_on_startup_time;
 	bool overload_advertise_high_metrics;

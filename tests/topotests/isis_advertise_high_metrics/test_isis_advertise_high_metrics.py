@@ -121,14 +121,15 @@ def _check_interface_metrics(router, expected_metrics):
     isis_interface_output = router.vtysh_cmd("show isis interface detail json")
 
     intf_json = json.loads(isis_interface_output)
-    for i in range(len(expected_metrics)):
-        metric = intf_json["areas"][0]["circuits"][i]["interface"]["levels"][0][
-            "metric"
-        ]
-        if metric != expected_metrics[i]:
-            intf_name = intf_json["areas"][0]["circuits"][i]["interface"]["name"]
+    actual = {}
+    for circuit in intf_json["areas"][0]["circuits"]:
+        iface = circuit["interface"]
+        actual[iface["name"]] = iface["levels"][0]["metric"]
+
+    for ifname, metric in expected_metrics.items():
+        if actual.get(ifname) != metric:
             return "{} with expected metric {} on {} got {}".format(
-                router.name, expected_metrics[i], intf_name, metric
+                router.name, metric, ifname, actual.get(ifname)
             )
     return True
 
@@ -151,11 +152,13 @@ def _check_lsp_metrics(router, lsp, expected_metrics):
     metrics_list = [int(i) for i in re.findall(r"Metric: (\d+)", isis_lsp_output)]
     if len(metrics_list) == 0:
         return False
-    for metric in metrics_list:
-        if metric not in expected_metrics:
-            return "{} with expected metrics {} got {}".format(
-                router.name, expected_metrics, metrics_list
-            )
+    # Strict match: every advertised metric must be expected, and every
+    # expected metric must appear. A subset check would pass an LSP that is
+    # missing the high-metric value entirely.
+    if set(metrics_list) != set(expected_metrics):
+        return "{} with expected metrics {} got {}".format(
+            router.name, expected_metrics, metrics_list
+        )
 
     return True
 
@@ -227,7 +230,7 @@ def test_isis_advertise_high_metrics():
 
     # Confirm low metrics values on each isis interface on r1
     r1 = tgen.gears["r1"]
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -242,7 +245,7 @@ def test_isis_advertise_high_metrics():
     )
 
     # Confirm high wide metrics values on each isis interface on r1
-    check_interface_metrics("r1", [16777214])
+    check_interface_metrics("r1", {"eth-r2": 16777214, "eth-r3": 16777214})
 
     # Confirm high wide metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [16777214])
@@ -257,7 +260,7 @@ def test_isis_advertise_high_metrics():
     )
 
     # Confirm low metrics values on each isis interface on r1
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -287,7 +290,7 @@ def test_isis_advertise_high_metrics_narrow():
     )
 
     # Confirm low metrics values on each isis interface on r1
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -302,13 +305,14 @@ def test_isis_advertise_high_metrics_narrow():
     )
 
     # Confirm high narrow metrics values on each isis interface on r1.
-    # The pin writes both metric scales at once, so a narrow area advertises the
-    # narrow infinity (62) and not 63, which is only the ceiling for a typed
-    # metric; 63 would leave the link usable in the narrow SPF.
-    check_interface_metrics("r1", [62])
+    # 63 is the largest legal narrow metric. The pin writes both arrays to 63,
+    # so the narrow TLV and RFC 5308 IPv6 reachability (TLV 236, wide format)
+    # both carry it. Unlike 62 it is not an infinity: a narrow SPF pass still
+    # treats the link as an expensive but usable path.
+    check_interface_metrics("r1", {"eth-r2": 63, "eth-r3": 63})
 
     # Confirm high narrow metrics values within isis database on r1
-    check_lsp_metrics("r1", "r1.00-00", [62])
+    check_lsp_metrics("r1", "r1.00-00", [63])
 
     # Remove advertise high metrics
     r1.vtysh_cmd(
@@ -320,7 +324,7 @@ def test_isis_advertise_high_metrics_narrow():
     )
 
     # Confirm low metrics values on each isis interface on r1
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -358,7 +362,7 @@ def test_isis_advertise_high_metrics_transition():
     )
 
     # Confirm low metrics values on each isis interface on r1
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -373,14 +377,13 @@ def test_isis_advertise_high_metrics_transition():
     )
 
     # Confirm high transition metrics values on each isis interface on r1.
-    # "show isis interface" reports the wide scale whenever newmetric is set, so
-    # a transition area shows the wide infinity.
-    check_interface_metrics("r1", [16777214])
+    # Transition is the upstream dual write: both arrays get the narrow
+    # infinity 62, so "show isis interface" reports 62 as well.
+    check_interface_metrics("r1", {"eth-r2": 62, "eth-r3": 62})
 
     # Confirm high transition metrics values within isis database on r1.
-    # Transition emits both TLV families, so the LSP carries the narrow and the
-    # wide infinity side by side.
-    check_lsp_metrics("r1", "r1.00-00", [62, 16777214])
+    # Transition emits both TLV families and both carry 62.
+    check_lsp_metrics("r1", "r1.00-00", [62])
 
     # Remove advertise high metrics
     r1.vtysh_cmd(
@@ -392,7 +395,7 @@ def test_isis_advertise_high_metrics_transition():
     )
 
     # Confirm low metrics values on each isis interface on r1
-    check_interface_metrics("r1", [10, 20])
+    check_interface_metrics("r1", {"eth-r2": 10, "eth-r3": 20})
 
     # Confirm low metrics values within isis database on r1
     check_lsp_metrics("r1", "r1.00-00", [10, 20])
@@ -435,6 +438,24 @@ def test_isis_advertise_high_metrics_route():
 
     r1 = tgen.gears["r1"]
     r2 = tgen.gears["r2"]
+    r3 = tgen.gears["r3"]
+
+    def set_style(style):
+        for rname in ["r1", "r2", "r3", "r4"]:
+            tgen.gears[rname].vtysh_cmd(
+                "configure terminal\nrouter isis 1\n metric-style {}\n".format(
+                    style
+                )
+            )
+
+    def set_r3_link(up):
+        # Interface shutdown keeps r3's daemons (and their metric-style)
+        # running; restarting the router would reload wide from its config file.
+        r3.vtysh_cmd(
+            "configure terminal\ninterface eth-r1\n {}\n".format(
+                "no shutdown" if up else "shutdown"
+            )
+        )
 
     # Verify the preferred path from r1 to r4 (192.168.1.6) is currently via 192.168.1.1, eth-r2
     check_ip_route("r1", "192.168.1.6/31", "eth-r2")
@@ -455,12 +476,54 @@ def test_isis_advertise_high_metrics_route():
     logger.info("Stop router r3")
     stop_router(tgen, "r3")
 
-    # Verify the preferred path from r1 to r4 (192.168.1.6) is now via 192.168.1.1, eth-r2
+    # Verify the preferred path from r1 to r4 (192.168.1.6) is now via 192.168.1.1, eth-r2.
+    # The pinned 16777214 is expensive, not unreachable.
     check_ip_route("r1", "192.168.1.6/31", "eth-r2")
 
     # Start r3
     logger.info("Start router r3")
     start_router(tgen, "r3")
+    check_ip_route("r1", "192.168.1.6/31", "eth-r3")
+
+    # Drop the pin on r2; the direct path is preferred again.
+    r2.vtysh_cmd(
+        f"""
+          configure
+            router isis 1
+              no advertise-high-metrics
+        """
+    )
+    check_ip_route("r1", "192.168.1.6/31", "eth-r2")
+
+    # Narrow metric-style: 63 is expensive, not an infinity, so the link must
+    # still be avoided while an alternative exists and used once it does not.
+    set_style("narrow")
+    check_ip_route("r1", "192.168.1.6/31", "eth-r2")
+
+    r2.vtysh_cmd(
+        f"""
+          configure
+            router isis 1
+              advertise-high-metrics
+        """
+    )
+    check_ip_route("r1", "192.168.1.6/31", "eth-r3")
+
+    set_r3_link(False)
+    check_ip_route("r1", "192.168.1.6/31", "eth-r2")
+
+    set_r3_link(True)
+    check_ip_route("r1", "192.168.1.6/31", "eth-r3")
+
+    r2.vtysh_cmd(
+        f"""
+          configure
+            router isis 1
+              no advertise-high-metrics
+        """
+    )
+    set_style("wide")
+    check_ip_route("r1", "192.168.1.6/31", "eth-r2")
 
 
 def test_memory_leak():

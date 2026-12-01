@@ -551,21 +551,24 @@ def test_isis_overload_on_startup_cancel_timer():
         """
     )
 
-    # The community test expects no set-overload-bit to cancel the startup timer.
-    # check_overload_timer("r3", False)
-
-    # AliNOS clears OL immediately and keeps the startup timer running.
+    # "no set-overload-bit" is override-style: it writes the whole triplet
+    # back (enabled and advertise-high-metrics false, on-startup 0), so this
+    # single clear drops the bit and ends the startup window. The separate
+    # "no set-overload-bit on-startup" step it used to take was removed with
+    # the old CLI, and its outcome is the one checked here.
     check_lsp_overload_bit("r3", "r3.00-00", "0/0/0")
-    check_overload_timer("r3", True)
+    check_overload_timer("r3", False)
 
-    # Remove the startup setting to cancel the remaining timer.
+    # Re-issuing the clear must stay a no-op: nothing to clear, no timer to
+    # arm, and the bit must not come back.
     r3.vtysh_cmd(
         """
           configure
             router isis 1
-              no set-overload-bit on-startup
+              no set-overload-bit
         """
     )
+    check_lsp_overload_bit("r3", "r3.00-00", "0/0/0")
     check_overload_timer("r3", False)
 
 
@@ -614,11 +617,13 @@ def test_isis_overload_on_startup_override_timer():
     # Check overload bit is unset
     check_lsp_overload_bit("r3", "r3.00-00", "0/0/0")
 
+    # The old cleanup also issued "no set-overload-bit on-startup"; the T2
+    # override-style form clears the startup leaves as well, so one command
+    # leaves the area in the same clean state.
     r3.vtysh_cmd(
         """
           configure
             router isis 1
-              no set-overload-bit on-startup
               no set-overload-bit
         """
     )

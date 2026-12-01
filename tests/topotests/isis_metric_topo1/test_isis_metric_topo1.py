@@ -16,21 +16,23 @@ test_isis_metric_topo1.py
 Coverage for the IS-IS metric plumbing that had none:
 
 * the "default-metric-maximum" switch, which replaces the fallback metric of an
-  interface carrying no explicit "isis metric" with the maximum for the area's
-  metric-style. This is what a device being brought online wants: it attracts no
-  traffic until every link has been provisioned.
-* the yang-default probe in isis_circuit_metric_config_get_and_set(). The metric
-  leaves are optional and running_config does not materialize yang defaults, so a
-  bare yang_dnode_get_uint32() on an unconfigured interface aborts isisd via
-  YANG_DNODE_GET_ASSERT. No isisd.conf here configures a metric, so every
+  interface carrying no explicit "isis metric" with the high-metric value the
+  area's metric-style selects (63 on both TLVs under narrow, 62 on both TLVs
+  under transition, 16777214 under wide). That value is expensive, not
+  unreachable: a narrow SPF pass still routes over it when it is the only way,
+  and 63 is not even excluded from LFA.
+* the absent-leaf probe in isis_circuit_metric_config_get_and_set(). The metric
+  leaves are optional and carry no yang default, so an unprovisioned interface
+  has no metric node at all and a bare yang_dnode_get_uint32() on it aborts isisd
+  via YANG_DNODE_GET_ASSERT. No isisd.conf here configures a metric, so every
   metric-style and switch transition below walks through that absent-leaf path.
 * the "Metric source" field of "show isis interface detail", which says why a
   link costs what it costs - every override path lands on the same number, so
   the number alone cannot tell an operator what pinned it.
-* the two advertise-high-metrics forms, which pin each metric array to that
-  array's own infinity (62 narrow, 16777214 wide) whatever the metric-style, so
-  a style switch during a pin needs no re-derivation, and which coexist: the
-  overload-bit form adds a startup window on top of the global form's pin.
+* the two advertise-high-metrics forms, which pin both metric arrays to the
+  values the area's metric-style selects, so a style switch during a pin needs
+  no re-derivation - and which coexist: the overload-bit form adds a startup
+  window on top of the global form's pin.
 * the per-style link metric ceilings, including that MAX_WIDE_LINK_METRIC and
   ISIS_WIDE_METRIC_INFINITY are the same number on purpose, and that yang
   refuses an out-of-range metric or a metric-style switch that would put one
@@ -53,15 +55,16 @@ from lib.topolog import logger
 pytestmark = [pytest.mark.isisd]
 
 # isisd/isis_constants.h
-DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the yang default of isis metric
+DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the unprovisioned fallback
 MAX_NARROW = 63  # MAX_NARROW_LINK_METRIC, the ceiling for a typed metric
 MAX_WIDE = 16777214  # MAX_WIDE_LINK_METRIC == ISIS_WIDE_METRIC_INFINITY
 
-# isisd/isis_tlvs.h. What a high-metric pin writes into the narrow array, and
-# what isis_spf.c:1405 excludes on the narrow pass. Distinct from MAX_NARROW:
-# 63 is merely the largest encodable value, so pinning to it would leave the
-# link in the narrow SPF as an expensive but usable path while the wide family
-# excludes it outright.
+# isisd/isis_tlvs.h. What a high-metric policy writes under "metric-style
+# transition" - to both metric arrays, the upstream dual write. Distinct from
+# MAX_NARROW (63): 63 is a legal narrow metric and under "metric-style narrow"
+# it is what the policy pins. Under transition 62 is used for the narrow and
+# the wide TLV alike, so the plain SPF pass still treats the link as merely
+# expensive while LFA excludes it, and a wide-scale reader prices it cheap.
 NARROW_INFINITY = 62  # ISIS_NARROW_METRIC_INFINITY
 
 R1_LSP = "0000.0000.0011.00-00"
@@ -144,25 +147,31 @@ def interface_config(*commands):
         )
 
 
-def baseline(style="wide", metric_maximum=False, metric=None):
+def baseline(
+    style="wide", metric_maximum=False, metric=None, advertise_high_metrics=False
+):
     """
     Put both routers into a known metric state.
 
     Every test calls this rather than inheriting the previous test's leftovers,
     so the file can be run one test at a time.
+
+    The order matters: the policy leaves are cleared first, then the style is
+    switched, and only then is a switch re-enabled. Enabling one before the
+    switch would pin the old style's value and, because a style change does not
+    re-pin, the test would silently assert yesterday's numbers.
     """
     area_config(
         "no advertise-high-metrics",
         "no set-overload-bit",
-        # Here the two overload leaves are independent commands, so clearing the
-        # bit alone leaves the pin configured and the metric stuck.
-        "no set-overload-bit advertise-high-metrics",
-        "no default-metric-maximum"
-        if not metric_maximum
-        else "default-metric-maximum",
-        "metric-style {}".format(style),
+        "no default-metric-maximum",
     )
     interface_config("no isis metric")
+    area_config("metric-style {}".format(style))
+    if metric_maximum:
+        area_config("default-metric-maximum")
+    if advertise_high_metrics:
+        area_config("advertise-high-metrics")
     if metric is not None:
         interface_config("isis metric {}".format(metric))
 
@@ -172,7 +181,8 @@ def parse_reachability_metrics(output):
     Turn 'show isis database detail' into {family: {target: metric}}.
 
     Only the Level-1 section is parsed. 'show isis database' has no level
-    filter (isisd.c:2895), so the reply carries both level databases under the
+    filter (show_database() in isisd/isisd.c), so the reply carries both level
+    databases under the
     same LSP ID; these circuits are level-1 only, and letting the Level-2
     section through would overwrite the values under test with ones built from
     the untouched level-2 metric array.
@@ -282,6 +292,24 @@ def expect_interface_metric(metric, source):
     return topotest.run_and_expect(check, None, wait=0.5, count=120)
 
 
+def expect_overload_bit(expected):
+    def check():
+        problems = []
+        for rname, lsp_id in (("r1", R1_LSP), ("r2", R2_LSP)):
+            output = get_topogen().gears[rname].vtysh_cmd(
+                "show isis database {}".format(lsp_id)
+            )
+            output = output.split("IS-IS Level-2 link-state database:")[0]
+            flags = re.search(r"\.00-00\s+.*\d/\d/([01])\s*$", output, re.MULTILINE)
+            if flags is None or int(flags.group(1)) != expected:
+                problems.append(
+                    "{}: expected OL {}:\n{}".format(rname, expected, output)
+                )
+        return problems or None
+
+    return topotest.run_and_expect(check, None, count=30, wait=0.5)
+
+
 def assert_converged(result, problems, what):
     assert result, "{}: {}".format(what, problems)
 
@@ -304,7 +332,7 @@ def test_adjacency_up():
     )
 
 
-def test_unconfigured_metric_falls_back_to_the_yang_default():
+def test_unconfigured_metric_falls_back_to_the_runtime_default():
     logger.info("Test: switch off, no interface metric -> 10, source 'default'")
     tgen = get_topogen()
     if tgen.routers_have_failure():
@@ -353,17 +381,18 @@ def test_explicit_metric_wins_over_the_switch():
 
 def test_explicit_metric_equal_to_the_default_wins_over_default_metric_maximum():
     """
-    A typed metric that happens to equal the yang default still wins.
+    A typed metric that happens to equal the unprovisioned fallback still wins.
 
-    The metric container is a presence container, so it exists exactly when an
-    operator typed "isis metric" and its absence is what marks an interface
-    unprovisioned. Before that, both states were two leaves holding 10, and
-    lyd_is_default() - which compares values rather than reading the LYD_DEFAULT
-    flag - could not tell them apart. Gating default-metric-maximum on that test
-    silently dropped the typed 10 and advertised the area maximum, with
-    metric-source reporting "default-metric-maximum", so the show output stayed
-    self-consistent and left nothing to debug from. The same ambiguity also hid
-    the line from "show running-config", so "write memory" lost it.
+    Each metric leaf is optional and carries no schema default, so a level is in
+    running_config exactly when an operator typed "isis metric" for it, and its
+    absence is what marks that level unprovisioned. Before that, both states were
+    two leaves holding 10, and lyd_is_default() - which compares values rather
+    than reading the LYD_DEFAULT flag - could not tell them apart. Gating
+    default-metric-maximum on that test silently dropped the typed 10 and
+    advertised the area maximum, with metric-source reporting
+    "default-metric-maximum", so the show output stayed self-consistent and left
+    nothing to debug from. The same ambiguity also hid the line from "show
+    running-config", so "write memory" lost it.
 
     The second half is what makes this a provenance test rather than a value
     test: dropping the check altogether would pass the first half and fail here,
@@ -387,7 +416,7 @@ def test_explicit_metric_equal_to_the_default_wins_over_default_metric_maximum()
 
     running = tgen.gears["r1"].vtysh_cmd("show running-config")
     assert "isis metric 10" in running, (
-        "a hand-typed metric equal to the yang default must survive "
+        "a hand-typed metric equal to the fallback must survive "
         "'write memory': {}".format(running)
     )
 
@@ -425,53 +454,47 @@ def test_removing_the_explicit_metric_falls_back_to_the_maximum():
 
 
 def test_default_metric_maximum_transition():
-    logger.info("Test: switch on under transition -> each family at its infinity")
+    logger.info("Test: switch on under transition -> 62 on both scales")
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
 
-    # Transition sends both TLV families, so each one carries the infinity of
-    # its own scale: 62 in the narrow TLV, 16777214 in the wide one and in the
-    # IPv6 reachability TLV. Both are the values isisd's own SPF excludes, so
-    # the link is out of the narrow SPF as well as the wide one instead of
-    # staying in as a merely expensive path. Reaching this state also walks the
-    # metric-style change through isis_circuit_metric_config_get_and_set() with
-    # the metric leaf absent.
+    # Transition is the upstream dual write: both metric arrays get the narrow
+    # infinity 62, so TLV 2, TLV 22 and TLV 236 all carry 62. On the narrow
+    # scale 62 is the infinity, but a narrow SPF pass still treats it as an
+    # ordinary cost; a wide-scale reader prices 62 as a cheap link.
     baseline(metric_maximum=True, style="transition")
-    result, problems = expect_metrics(
-        {"narrow-is": NARROW_INFINITY, "wide-is": MAX_WIDE, "ipv6": MAX_WIDE}
-    )
-    assert_converged(result, problems, "transition infinity")
+    result, problems = expect_metrics({"narrow-is": 62, "wide-is": 62, "ipv6": 62})
+    assert_converged(result, problems, "transition high metric")
 
-    # Under transition the Metric line follows circuit->te_metric.
-    result, problems = expect_interface_metric(MAX_WIDE, "default-metric-maximum")
+    # Under transition the Metric line follows circuit->te_metric, now 62 too.
+    result, problems = expect_interface_metric(62, "default-metric-maximum")
     assert_converged(result, problems, "metric-source")
 
 
 def test_default_metric_maximum_narrow():
-    logger.info("Test: switch on under narrow -> ISIS_NARROW_METRIC_INFINITY")
+    logger.info("Test: switch on under narrow -> 63 on both scales")
     tgen = get_topogen()
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
 
     baseline(metric_maximum=True, style="narrow")
-    # RFC 5308 TLV 236 carries a 3-octet wide-scale metric and has no narrow
-    # counterpart, so isisd emits it under narrow metric-style too - and it has
-    # to carry the wide infinity, not the 62 sitting in circuit->metric. A peer
-    # parsing that field on the wide scale reads 62 as a cheap link.
+    # Under narrow the link is expensive but not excluded: 63 is the largest
+    # legal narrow metric. The pin writes both arrays to 63, matching the
+    # upstream FRR dual write, so TLV 236 (wide format, no narrow counterpart)
+    # carries 63 too; a wide-scale reader prices that as a cheap link. A
+    # narrow SPF pass still routes over the link when it is the only path.
     result, problems = expect_metrics(
-        {"narrow-is": NARROW_INFINITY, "ipv6": MAX_WIDE}
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
     )
-    assert_converged(result, problems, "narrow infinity")
+    assert_converged(result, problems, "narrow high metric")
 
     # Under narrow the Metric line follows circuit->metric, not te_metric.
-    result, problems = expect_interface_metric(
-        NARROW_INFINITY, "default-metric-maximum"
-    )
+    result, problems = expect_interface_metric(MAX_NARROW, "default-metric-maximum")
     assert_converged(result, problems, "metric-source")
 
 
-def test_switching_off_default_metric_maximum_restores_the_yang_default():
+def test_switching_off_default_metric_maximum_restores_the_runtime_default():
     logger.info("Test: 'no default-metric-maximum' -> 10 again")
     tgen = get_topogen()
     if tgen.routers_have_failure():
@@ -495,8 +518,8 @@ def test_switching_off_default_metric_maximum_keeps_an_explicit_metric():
 
     isis_area_circuit_config_metric_restore() re-derives every bound circuit
     from configuration when the switch goes off. For an unprovisioned interface
-    that has to land on the yang default, which the previous test covers; for a
-    provisioned one it has to land on the typed value. This is the same
+    that has to land on DEFAULT_CIRCUIT_METRIC, which the previous test covers;
+    for a provisioned one it has to land on the typed value. This is the same
     ambiguity from the other direction - a restore that wrongly fell back to
     the default would move 25 to 10, and would be invisible for an interface
     typed as 10 except through metric-source.
@@ -555,14 +578,68 @@ def test_advertise_high_metrics_overrides_configuration():
     assert_converged(result, problems, "metric-source after restore")
 
 
-def test_metric_style_switch_keeps_each_family_at_its_infinity():
+def test_advertise_high_metrics_narrow_families():
+    logger.info("Test: advertise-high-metrics under narrow -> 63 on both scales")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="narrow")
+    result, problems = expect_metrics({"narrow-is": DEFAULT_METRIC})
+    assert_converged(result, problems, "narrow baseline")
+
+    area_config("advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "narrow high metric")
+
+    result, problems = expect_interface_metric(MAX_NARROW, "advertise-high-metrics")
+    assert_converged(result, problems, "metric-source under narrow")
+
+    area_config("no advertise-high-metrics")
+    result, problems = expect_metrics({"narrow-is": DEFAULT_METRIC})
+    assert_converged(result, problems, "restore under narrow")
+    result, problems = expect_interface_metric(DEFAULT_METRIC, "default")
+    assert_converged(result, problems, "metric-source after lifting on narrow")
+
+    baseline()
+
+
+def test_advertise_high_metrics_transition_families():
+    logger.info("Test: advertise-high-metrics under transition -> 62 on both scales")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="transition")
+    area_config("advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": NARROW_INFINITY, "wide-is": NARROW_INFINITY, "ipv6": NARROW_INFINITY}
+    )
+    assert_converged(result, problems, "transition high metric")
+
+    result, problems = expect_interface_metric(NARROW_INFINITY, "advertise-high-metrics")
+    assert_converged(result, problems, "metric-source under transition")
+
+    area_config("no advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": DEFAULT_METRIC, "wide-is": DEFAULT_METRIC}
+    )
+    assert_converged(result, problems, "restore under transition")
+
+    baseline()
+
+
+def test_metric_style_switch_does_not_repin_advertise_high_metrics():
     """
     A metric-style switch under a pin must not leave one family stale.
 
-    The pin writes each array to that array's own infinity, so switching style
-    only changes which array the outgoing TLVs read. Nothing is re-derived,
-    which is what lets the switch work even though the narrow ceiling is far
-    below the pinned wide value.
+    The values pinned under wide are 62 / 16777214. Switching style only
+    changes which array the outgoing TLVs read; nothing is re-derived, which is
+    what lets the switch work even though the narrow ceiling is far below the
+    pinned wide value. Toggling the policy is what re-derives the new style's
+    values.
     """
     logger.info("Test: metric-style changes under advertise-high-metrics")
     tgen = get_topogen()
@@ -574,19 +651,19 @@ def test_metric_style_switch_keeps_each_family_at_its_infinity():
     result, problems = expect_metrics({"wide-is": MAX_WIDE})
     assert_converged(result, problems, "wide pin")
 
+    # Narrow style: the pinned narrow array (62) goes out in TLV 2, and TLV 236
+    # still carries the pinned wide array (16777214).
     area_config("metric-style narrow")
-    result, problems = expect_metrics({"narrow-is": NARROW_INFINITY})
-    assert_converged(result, problems, "narrow pin")
-    result, problems = expect_interface_metric(
-        NARROW_INFINITY, "advertise-high-metrics"
-    )
+    result, problems = expect_metrics({"narrow-is": 62, "ipv6": MAX_WIDE})
+    assert_converged(result, problems, "narrow view of the wide pin")
+    result, problems = expect_interface_metric(62, "advertise-high-metrics")
     assert_converged(result, problems, "metric-source under narrow")
 
     area_config("metric-style transition")
     result, problems = expect_metrics(
-        {"narrow-is": NARROW_INFINITY, "wide-is": MAX_WIDE, "ipv6": MAX_WIDE}
+        {"narrow-is": 62, "wide-is": MAX_WIDE, "ipv6": MAX_WIDE}
     )
-    assert_converged(result, problems, "transition pin, both families")
+    assert_converged(result, problems, "transition view of the wide pin")
     result, problems = expect_interface_metric(MAX_WIDE, "advertise-high-metrics")
     assert_converged(result, problems, "metric-source under transition")
 
@@ -598,8 +675,8 @@ def test_metric_style_switch_keeps_each_family_at_its_infinity():
 
     # Lifting the pin on a narrow area has to restore the narrow-scale default.
     area_config("metric-style narrow")
-    result, problems = expect_metrics({"narrow-is": NARROW_INFINITY})
-    assert_converged(result, problems, "narrow pin before lifting")
+    result, problems = expect_metrics({"narrow-is": 62})
+    assert_converged(result, problems, "narrow view before lifting")
 
     area_config("no advertise-high-metrics")
     result, problems = expect_metrics({"narrow-is": DEFAULT_METRIC})
@@ -610,7 +687,189 @@ def test_metric_style_switch_keeps_each_family_at_its_infinity():
     baseline()
 
 
-def test_overload_holds_the_metric_after_no_advertise_high_metrics():
+def test_metric_style_switch_does_not_repin_default_metric_maximum():
+    """
+    The same characterization for default-metric-maximum, starting from narrow.
+
+    Narrow pins 63 / 63 (the upstream dual write), so transition and wide keep
+    advertising 63 on both scales until the switch is toggled - and then the
+    re-derived wide value is 16777214, not 63.
+    """
+    logger.info("Test: metric-style changes under default-metric-maximum")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="narrow", metric_maximum=True)
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "narrow pin")
+
+    area_config("metric-style transition")
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "wide-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "transition view of the narrow pin")
+
+    area_config("metric-style wide")
+    result, problems = expect_metrics(
+        {"wide-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "wide view of the narrow pin")
+
+    # Toggling re-derives under the current style.
+    area_config("no default-metric-maximum")
+    result, problems = expect_metrics({"wide-is": DEFAULT_METRIC})
+    assert_converged(result, problems, "switch off")
+    area_config("default-metric-maximum")
+    result, problems = expect_metrics({"wide-is": MAX_WIDE, "ipv6": MAX_WIDE})
+    assert_converged(result, problems, "switch back on under wide")
+    result, problems = expect_interface_metric(MAX_WIDE, "default-metric-maximum")
+    assert_converged(result, problems, "metric-source after re-deriving")
+
+    baseline()
+
+
+def test_narrow_policy_stack_with_typed_metric():
+    """
+    Both switches, a typed metric, and step-by-step removal, under narrow.
+
+    The precedence is policy > typed metric > default-metric-maximum > 10, and
+    a typed metric under a live policy is recorded in configuration without
+    reaching the wire.
+    """
+    logger.info("Test: narrow policy stack with a typed metric")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="narrow", metric_maximum=True)
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "switch alone")
+
+    area_config("advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "policy on top of the switch")
+    result, problems = expect_interface_metric(MAX_NARROW, "advertise-high-metrics")
+    assert_converged(result, problems, "the policy is in charge")
+
+    interface_config("isis metric 30")
+    result, problems = expect_metrics({"narrow-is": MAX_NARROW})
+    assert_converged(result, problems, "a typed metric must not lift the pin")
+    running = tgen.gears["r1"].vtysh_cmd("show running-config")
+    assert "isis metric 30" in running, running
+
+    area_config("no default-metric-maximum")
+    result, problems = expect_metrics({"narrow-is": MAX_NARROW})
+    assert_converged(result, problems, "the policy still holds")
+
+    area_config("no advertise-high-metrics")
+    result, problems = expect_metrics({"narrow-is": 30, "ipv6": 30})
+    assert_converged(result, problems, "the typed metric applies once unpinned")
+    result, problems = expect_interface_metric(30, "configured")
+    assert_converged(result, problems, "metric-source after the pin is lifted")
+
+    area_config("default-metric-maximum")
+    result, problems = expect_metrics({"narrow-is": 30})
+    assert_converged(result, problems, "an explicit metric outranks the switch")
+
+    interface_config("no isis metric")
+    result, problems = expect_metrics(
+        {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert_converged(result, problems, "removal falls back to the switch")
+    result, problems = expect_interface_metric(MAX_NARROW, "default-metric-maximum")
+    assert_converged(result, problems, "metric-source after removal")
+
+    baseline()
+
+
+def test_transition_policy_stack_with_typed_metric():
+    logger.info("Test: transition policy stack with a typed metric")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="transition", metric_maximum=True)
+    result, problems = expect_metrics(
+        {"narrow-is": NARROW_INFINITY, "wide-is": NARROW_INFINITY, "ipv6": NARROW_INFINITY}
+    )
+    assert_converged(result, problems, "switch alone")
+
+    area_config("advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": NARROW_INFINITY, "wide-is": NARROW_INFINITY, "ipv6": NARROW_INFINITY}
+    )
+    assert_converged(result, problems, "policy on top of the switch")
+    result, problems = expect_interface_metric(NARROW_INFINITY, "advertise-high-metrics")
+    assert_converged(result, problems, "the policy is in charge")
+
+    interface_config("isis metric 30")
+    result, problems = expect_metrics({"wide-is": NARROW_INFINITY})
+    assert_converged(result, problems, "a typed metric must not lift the pin")
+
+    area_config("no default-metric-maximum")
+    area_config("no advertise-high-metrics")
+    result, problems = expect_metrics({"wide-is": 30, "narrow-is": 30})
+    assert_converged(result, problems, "the typed metric applies once unpinned")
+
+    interface_config("no isis metric")
+    result, problems = expect_metrics({"wide-is": DEFAULT_METRIC})
+    assert_converged(result, problems, "removal falls back to the default")
+
+    baseline()
+
+
+def test_transition_to_narrow_stack_after_style_change():
+    """
+    Enabling order reversed, then a style change while both switches are on.
+
+    The style change does not re-pin: the transition pin (62 on both scales)
+    keeps advertising 62 in the narrow view until the policy is lifted, at
+    which point the typed metric applies.
+    """
+    logger.info("Test: switch first, policy second, then transition -> narrow")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    baseline(style="transition", metric_maximum=True)
+    area_config("advertise-high-metrics")
+    result, problems = expect_metrics(
+        {"narrow-is": NARROW_INFINITY, "wide-is": NARROW_INFINITY}
+    )
+    assert_converged(result, problems, "both switches in the other order")
+
+    interface_config("isis metric 30")
+    result, problems = expect_metrics({"narrow-is": NARROW_INFINITY})
+    assert_converged(result, problems, "typed metric stays off the wire")
+
+    area_config("metric-style narrow")
+    # No re-pin: both pinned arrays already hold 62, so the narrow TLV and
+    # TLV 236 both carry it after the switch.
+    result, problems = expect_metrics(
+        {"narrow-is": NARROW_INFINITY, "ipv6": NARROW_INFINITY}
+    )
+    assert_converged(result, problems, "no re-pin on the way to narrow")
+
+    area_config("no advertise-high-metrics")
+    result, problems = expect_metrics({"narrow-is": 30, "ipv6": 30})
+    assert_converged(result, problems, "typed metric applies after lifting")
+
+    area_config("no default-metric-maximum")
+    result, problems = expect_metrics({"narrow-is": 30})
+    assert_converged(result, problems, "typed metric survives the switch going off")
+
+    baseline()
+
+
+@pytest.mark.parametrize("metric", [None, 30], ids=["default", "configured"])
+def test_overload_holds_the_metric_after_no_advertise_high_metrics(metric):
     """
     The state-desync regression, and the precedence of the two forms.
 
@@ -633,7 +892,9 @@ def test_overload_holds_the_metric_after_no_advertise_high_metrics():
     if tgen.routers_have_failure():
         pytest.skip(tgen.errors)
 
-    baseline()
+    expected_metric = DEFAULT_METRIC if metric is None else metric
+    expected_source = "default" if metric is None else "configured"
+    baseline(metric=metric)
     area_config("advertise-high-metrics")
     result, problems = expect_metrics({"wide-is": MAX_WIDE})
     assert_converged(result, problems, "advertise-high-metrics on")
@@ -649,13 +910,37 @@ def test_overload_holds_the_metric_after_no_advertise_high_metrics():
     result, problems = expect_interface_metric(MAX_WIDE, "overload")
     assert_converged(result, problems, "source handed over to overload")
 
-    # This is the step a stale area->advertise_high_metrics breaks.
-    area_config("no set-overload-bit advertise-high-metrics")
-    result, problems = expect_metrics({"wide-is": DEFAULT_METRIC})
+    result, problems = expect_overload_bit(1)
+    assert_converged(result, problems, "overload bit before clearing")
+
+    area_config("no set-overload-bit")
+    result, problems = expect_metrics(
+        {"wide-is": expected_metric, "wide-ip": expected_metric, "ipv6": expected_metric}
+    )
     assert_converged(result, problems, "clearing the overload pin must restore")
 
-    result, problems = expect_interface_metric(DEFAULT_METRIC, "default")
+    result, problems = expect_interface_metric(expected_metric, expected_source)
     assert_converged(result, problems, "metric-source after clearing overload")
+    result, problems = expect_overload_bit(0)
+    assert_converged(result, problems, "overload bit after clearing")
+    for rname in ROUTERS:
+        running = tgen.gears[rname].vtysh_cmd("show running-config")
+        assert not re.search(r"^\s*set-overload-bit\b", running, re.MULTILINE), running
+
+    # Behavioural check of the same clearing: a plain "set-overload-bit" carries
+    # no high-metric policy. If the short clear had left the overload
+    # advertise-high-metrics leaf behind, isis_circuit_area_high_metric_active()
+    # would pin again on this line; the metric has to stay at its own value.
+    area_config("set-overload-bit")
+    result, problems = expect_metrics({"wide-is": expected_metric})
+    assert_converged(
+        result, problems, "a plain overload must not resurrect the high metric"
+    )
+    result, problems = expect_overload_bit(1)
+    assert_converged(result, problems, "the plain overload raises its bit")
+    area_config("no set-overload-bit")
+    result, problems = expect_overload_bit(0)
+    assert_converged(result, problems, "and taking it down again")
 
     # And re-enabling must work again, which a stale flag also prevents via the
     # early return in isis_area_advertise_high_metrics_set().
@@ -722,7 +1007,7 @@ def test_advertise_high_metrics_outranks_default_metric_maximum():
     The policy and the switch resolve to the same number, so the value alone
     cannot show which tier won - metric-source is what distinguishes them, and
     lifting only the policy has to leave the switch in charge rather than dropping
-    the link back to the yang default.
+    the link back to DEFAULT_CIRCUIT_METRIC.
     """
     logger.info("Test: advertise-high-metrics over default-metric-maximum")
     tgen = get_topogen()
@@ -780,7 +1065,7 @@ def test_overload_pin_holds_against_a_typed_interface_metric():
     result, problems = expect_interface_metric(MAX_WIDE, "overload")
     assert_converged(result, problems, "metric-source under the overload pin")
 
-    area_config("no set-overload-bit advertise-high-metrics")
+    area_config("no set-overload-bit")
     result, problems = expect_metrics({"wide-is": 30})
     assert_converged(result, problems, "the typed metric applies once overload ends")
 
@@ -861,20 +1146,17 @@ def test_out_of_range_metric_is_reported_to_the_operator():
 
 def test_wide_metric_accepts_the_infinity_value():
     """
-    The largest configurable wide metric is the value SPF excludes.
+    The largest configurable wide metric is still a legal configuration.
 
     This fork sets MAX_WIDE_LINK_METRIC to 0xFFFFFE, the same number as
     ISIS_WIDE_METRIC_INFINITY, and yang caps both metric leaves at
-    range "0..16777214" to match. isis_spf.c:1406 drops an adjacency whose
-    metric equals that infinity, so configuring the ceiling and making SPF
-    ignore the link are the same operation - which is what both
-    advertise-high-metrics and LDP-sync hold-down depend on.
-
-    isis_circuit_metric_set() rejects metric > MAX_WIDE_LINK_METRIC rather than
-    >=, so the ceiling value itself stays legal.
-
-    Upstream keeps MAX_WIDE_LINK_METRIC at 0xFFFFFF, one above its own infinity,
-    which is why a link configured at the upstream ceiling is still used by SPF.
+    range "0..16777214" to match. isis_circuit_metric_set() rejects metric >
+    MAX_WIDE_LINK_METRIC rather than >=, so the ceiling value itself stays
+    legal. In the plain SPF pass the link is still usable as an expensive
+    last-resort path; only LFA reads the infinity flag and skips it as a
+    candidate. Upstream keeps MAX_WIDE_LINK_METRIC at 0xFFFFFF and drops such
+    an adjacency from its plain SPF pass - a known difference, not replicated
+    here.
     """
     logger.info("Test: 'isis metric 16777214' is a legal configuration")
     tgen = get_topogen()
@@ -955,9 +1237,9 @@ def test_isisd_survived_every_absent_leaf_path():
 
     baseline(metric_maximum=True, style="transition")
     result, problems = expect_metrics(
-        {"narrow-is": NARROW_INFINITY, "wide-is": MAX_WIDE}
+        {"narrow-is": NARROW_INFINITY, "wide-is": NARROW_INFINITY}
     )
-    assert_converged(result, problems, "transition infinities with no metric leaf")
+    assert_converged(result, problems, "transition high metric with no metric leaf")
     for rname in ROUTERS:
         router = get_topogen().gears[rname]
 

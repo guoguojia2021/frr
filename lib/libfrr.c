@@ -42,7 +42,8 @@
 DEFINE_HOOK(frr_early_init, (struct event_loop * tm), (tm));
 DEFINE_HOOK(frr_late_init, (struct event_loop * tm), (tm));
 DEFINE_HOOK(frr_config_pre, (struct event_loop * tm), (tm));
-DEFINE_HOOK(frr_config_post, (struct event_loop * tm), (tm));
+DEFINE_HOOK(frr_config_post, (struct event_loop * tm, bool read_ok),
+	    (tm, read_ok));
 DEFINE_KOOH(frr_early_fini, (), ());
 DEFINE_KOOH(frr_fini, (), ());
 
@@ -1006,17 +1007,20 @@ static void frr_daemonize(void)
  */
 static void frr_config_read_in(struct event *t)
 {
+	bool read_ok;
+
 	hook_call(frr_config_pre, master);
 
-	if (!vty_read_config(vty_shared_candidate_config, di->config_file,
-			     config_default)
-	    && di->backup_config_file) {
+	read_ok = vty_read_config(vty_shared_candidate_config, di->config_file,
+				  config_default);
+	if (!read_ok && di->backup_config_file) {
 		char *orig = XSTRDUP(MTYPE_TMP, host_config_get());
 
 		zlog_info("Attempting to read backup config file: %s specified",
 			  di->backup_config_file);
-		vty_read_config(vty_shared_candidate_config,
-				di->backup_config_file, config_default);
+		read_ok = vty_read_config(vty_shared_candidate_config,
+					  di->backup_config_file,
+					  config_default);
 
 		host_config_set(orig);
 		XFREE(MTYPE_TMP, orig);
@@ -1041,7 +1045,7 @@ static void frr_config_read_in(struct event *t)
 				__func__, nb_err_name(ret), errmsg);
 	}
 
-	hook_call(frr_config_post, master);
+	hook_call(frr_config_post, master, read_ok);
 }
 
 void frr_config_fork(void)
@@ -1555,8 +1559,11 @@ uint32_t frr_mem_release_rate_get(void)
 	return mem_release_mb;
 }
 
-static int frr_tcmalloc_lib_init(struct event_loop *loop)
+static int frr_tcmalloc_lib_init(struct event_loop *loop, bool read_ok)
 {
+	/* The configuration's contents do not concern this hook. */
+	(void)read_ok;
+
 	/* Using tcmalloc memory-release functions: configure periodic
 	 * task to release free memory back to the OS.
 	 */

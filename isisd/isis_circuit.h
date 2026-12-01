@@ -138,6 +138,16 @@ struct isis_circuit {
 	uint16_t psnp_interval[ISIS_LEVELS];    /* psnp-interval in seconds */
 	uint32_t metric[ISIS_LEVELS];
 	uint32_t te_metric[ISIS_LEVELS];
+	/*
+	 * What configuration last said each level's metric is. Kept in step by
+	 * the writers that own it (the northbound metric leaves, the OpenFabric
+	 * CLI) so that restore paths never have to read a configuration tree a
+	 * transaction is midway through replacing. An invalid level is one
+	 * nobody provisioned: it falls back to the area's
+	 * default-metric-maximum, or to DEFAULT_CIRCUIT_METRIC.
+	 */
+	uint32_t metric_config[ISIS_LEVELS];
+	bool metric_config_valid[ISIS_LEVELS];
 	struct isis_ext_subtlvs *ext; /* Extended parameters (TE + Adj SID */
 	int ip_router;  /* Route IP ? */
 	int is_passive; /* Is Passive ? */
@@ -236,11 +246,22 @@ void isis_circuit_circ_type_set(struct isis_circuit *circuit, int circ_type);
 
 ferr_r isis_circuit_metric_set(struct isis_circuit *circuit, int level,
 			       int metric);
-void isis_circuit_metric_set_max(struct isis_circuit *circuit, int level);
-bool isis_circuit_high_metric_active(struct isis_circuit *circuit,
-				     struct isis_area *area);
+void isis_circuit_metric_set_max(struct isis_circuit *circuit, int level,
+				 struct isis_area *area);
+bool isis_circuit_area_high_metric_active(struct isis_circuit *circuit,
+					  struct isis_area *area);
+bool isis_circuit_mt6_high_metric_active(struct isis_circuit *circuit,
+					 struct isis_area *area);
+uint32_t isis_circuit_ipv6_metric(struct isis_circuit *circuit, int level,
+				  struct isis_area *area);
 void isis_circuit_metric_config_get_and_set(struct isis_circuit *circuit,
 					    struct isis_area *area);
+ferr_r isis_circuit_metric_config_set(struct isis_circuit *circuit, int level,
+				      uint32_t metric);
+ferr_r isis_circuit_metric_config_unset(struct isis_circuit *circuit,
+					int level);
+void isis_circuit_metric_config_restore(struct isis_circuit *circuit,
+					struct isis_area *area);
 
 ferr_r isis_circuit_passwd_unset(struct isis_circuit *circuit);
 ferr_r isis_circuit_passwd_set(struct isis_circuit *circuit,

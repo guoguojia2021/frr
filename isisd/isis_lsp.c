@@ -1320,22 +1320,33 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 
 		/*
 		 * Narrow and wide TLVs are built from their own metric array.
-		 * Configuration keeps the two equal, but the pinning mechanisms
-		 * - LDP-sync hold-down and the high-metric policies - write each
-		 * array the infinity of its own scale, and collapsing them into
-		 * one value here would hand the narrow infinity to wide peers,
-		 * who read 62 as a cheap link and route into a label blackhole.
+		 * Configuration keeps the two equal, but the override paths do
+		 * not: LDP-sync hold-down pins 62 / 0xFFFFFE, and the high-metric
+		 * policies under wide style pin the wide side to the wide-scale
+		 * infinity while the narrow side keeps a placeholder 62 the
+		 * wide-style builder never reads. Under narrow (63 / 63) and
+		 * transition (62 / 62) the two happen to agree, matching upstream
+		 * FRR's dual write. Collapsing them into one value here would
+		 * hand the wide-style placeholder to wide peers, who read 62 as a
+		 * cheap link and route into a label blackhole.
 		 *
 		 * IPv6 reachability is the exception to "the style picks the
 		 * array": RFC 5308 TLV 236 carries a 3-octet wide-scale metric
 		 * and has no narrow counterpart, so it is emitted under every
-		 * metric-style and always reads the wide array. A narrow-scale
-		 * number there reaches the peer as a cheap link. Both pinning
-		 * mechanisms pin both arrays, which is what makes the wide array
-		 * meaningful under narrow metric-style.
+		 * metric-style and always reads the wide scale. It comes from
+		 * isis_circuit_ipv6_metric() rather than te_metric directly
+		 * because the ipv6-unicast topology's overload is allowed to
+		 * raise the IPv6 family alone - writing the shared arrays for it
+		 * would also raise the IPv4 extended reach TLV 22 of every
+		 * dual-stack circuit. The same value goes to the ipv6-unicast
+		 * topology's MT IS reachability entry (tlvs_add_mt_*), so the
+		 * MT SPF sees the high cost as well without the standard
+		 * topology's entry moving.
 		 */
 		uint32_t narrow_metric = circuit->metric[level - 1];
 		uint32_t wide_metric = circuit->te_metric[level - 1];
+		uint32_t ipv6_metric =
+			isis_circuit_ipv6_metric(circuit, level, area);
 
 		if (area->advertise_passive_only && !circuit->is_passive) {
 			lsp_debug(
@@ -1362,7 +1373,7 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 				for (ALL_LIST_ELEMENTS_RO(circuit->ipv6_non_link,
 							  ipnode, ipv6))
 					lsp_build_internal_reach_ipv6(
-						lsp, area, ipv6, wide_metric);
+						lsp, area, ipv6, ipv6_metric);
 			}
 		}
 
@@ -1386,7 +1397,8 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 					if (area->newmetric)
 						tlvs_add_mt_bcast(
 							lsp->tlvs, circuit,
-							level, ne_id, wide_metric);
+							level, ne_id, wide_metric,
+							ipv6_metric);
 				}
 			} else {
 				lsp_debug(
@@ -1411,14 +1423,37 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 				}
 				if (area->newmetric) {
 					uint32_t neighbor_metric;
+					uint32_t neighbor_ipv6_metric;
+
 					if (fabricd_tier(area) == 0) {
 						neighbor_metric = 0xffe;
+						/*
+						 * The tier rewrite flattens the
+						 * advertised cost, but not a
+						 * metric the ipv6-unicast
+						 * overload raised: that pin is
+						 * the observable. Ask the policy
+						 * rather than comparing values -
+						 * equality cannot tell the MT6
+						 * infinity from a wide metric
+						 * that happens to be infinity
+						 * too (LDP sync, area policy).
+						 */
+						neighbor_ipv6_metric =
+							isis_circuit_mt6_high_metric_active(
+								circuit, area)
+								? ipv6_metric
+								: neighbor_metric;
 					} else {
 						neighbor_metric = wide_metric;
+						neighbor_ipv6_metric =
+							ipv6_metric;
 					}
 
-					tlvs_add_mt_p2p(lsp->tlvs, circuit,
-							ne_id, neighbor_metric);
+					tlvs_add_mt_p2p(
+						lsp->tlvs, circuit, ne_id,
+						neighbor_metric,
+						neighbor_ipv6_metric);
 				}
 			} else {
 				lsp_debug(
@@ -1482,6 +1517,54 @@ static void lsp_build(struct isis_lsp *lsp, struct isis_area *area)
 }
 
 /*
+ * Arm the area's startup overload windows.
+ *
+ * Called once per area from the point where the configuration read ends:
+ * isis_config_finish() for a bracketed file, the frr_config_post hook for a
+ * plain one. Nothing else may call it - an LSP build is the wrong place,
+ * because it runs per area and would close the phase after the first area.
+ *
+ * Each window is guarded by its timer, so repeated calls are no-ops. The
+ * window belongs to the area, not to a level: the second level's
+ * lsp_generate() must not re-arm it, and neither must the per-area walk that
+ * precedes the first LSP build.
+ */
+void isis_area_startup_windows_arm(struct isis_area *area)
+{
+	struct isis_area_mt_setting *mt6;
+
+	/*
+	 * A configuration that arrives after the startup phase was closed - a
+	 * runtime "-f" reload, or the post-config hook of a daemon reconfigured
+	 * in place - must not arm anything. isis_area_overload_bit_set() would
+	 * decline the bit for a window it no longer honours, and all that would
+	 * be left behind is a timer whose expiry clears
+	 * overload_advertise_high_metrics even though the operator asked for
+	 * it.
+	 */
+	if (!device_startup)
+		return;
+
+	if (area->overload_on_startup_time > 0
+	    && !area->t_overload_on_startup_timer) {
+		isis_area_overload_bit_set(area, true);
+		event_add_timer(master, set_overload_on_start_timer, area,
+				area->overload_on_startup_time,
+				&area->t_overload_on_startup_timer);
+	}
+
+	mt6 = area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
+	if (mt6 && mt6->overload_on_startup_time > 0 && mt6->enabled
+	    && !mt6->t_overload_on_startup_timer) {
+		isis_area_ipv6_topology_overload_set(area, true);
+		event_add_timer(master,
+				isis_area_ipv6_topology_overload_on_start_timer,
+				area, mt6->overload_on_startup_time,
+				&mt6->t_overload_on_startup_timer);
+	}
+}
+
+/*
  * 7.3.7 and 7.3.9 Generation on non-pseudonode LSPs
  */
 int lsp_generate(struct isis_area *area, int level)
@@ -1501,27 +1584,6 @@ int lsp_generate(struct isis_area *area, int level)
 	memset(&lspid, 0, ISIS_SYS_ID_LEN + 2);
 
 	memcpy(&lspid, area->isis->sysid, ISIS_SYS_ID_LEN);
-
-	/* Check if device should be overloaded on startup */
-	if (device_startup) {
-		if (area->overload_on_startup_time > 0) {
-			isis_area_overload_bit_set(area, true);
-			event_add_timer(master, set_overload_on_start_timer,
-					area, area->overload_on_startup_time,
-					&area->t_overload_on_startup_timer);
-		}
-		struct isis_area_mt_setting *mt6 =
-			area_lookup_mt_setting(area, ISIS_MT_IPV6_UNICAST);
-		if (mt6 && mt6->overload_on_startup_time > 0 && mt6->enabled) {
-			isis_area_ipv6_topology_overload_set(area, true);
-			event_add_timer(master,
-					isis_area_ipv6_topology_overload_on_start_timer,
-					area,
-					mt6->overload_on_startup_time,
-					&mt6->t_overload_on_startup_timer);
-		}
-		device_startup = false;
-	}
 
 	/* only builds the lsp if the area shares the level */
 	oldlsp = lsp_search(&area->lspdb[level - 1], lspid);

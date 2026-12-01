@@ -860,9 +860,9 @@ DEFUN (isis_metric,
 		return CMD_WARNING_CONFIG_FAILED;
 	}
 
-	CMD_FERR_RETURN(isis_circuit_metric_set(circuit, IS_LEVEL_1, met),
+	CMD_FERR_RETURN(isis_circuit_metric_config_set(circuit, IS_LEVEL_1, met),
 			"Failed to set L1 metric: $ERR");
-	CMD_FERR_RETURN(isis_circuit_metric_set(circuit, IS_LEVEL_2, met),
+	CMD_FERR_RETURN(isis_circuit_metric_config_set(circuit, IS_LEVEL_2, met),
 			"Failed to set L2 metric: $ERR");
 	return CMD_SUCCESS;
 }
@@ -879,12 +879,12 @@ DEFUN (no_isis_metric,
 	if (!circuit)
 		return CMD_ERR_NO_MATCH;
 
-	CMD_FERR_RETURN(isis_circuit_metric_set(circuit, IS_LEVEL_1,
-						DEFAULT_CIRCUIT_METRIC),
-			"Failed to set L1 metric: $ERR");
-	CMD_FERR_RETURN(isis_circuit_metric_set(circuit, IS_LEVEL_2,
-						DEFAULT_CIRCUIT_METRIC),
-			"Failed to set L2 metric: $ERR");
+	CMD_FERR_RETURN(
+		isis_circuit_metric_config_unset(circuit, IS_LEVEL_1),
+		"Failed to set L1 metric: $ERR");
+	CMD_FERR_RETURN(
+		isis_circuit_metric_config_unset(circuit, IS_LEVEL_2),
+		"Failed to set L2 metric: $ERR");
 	return CMD_SUCCESS;
 }
 

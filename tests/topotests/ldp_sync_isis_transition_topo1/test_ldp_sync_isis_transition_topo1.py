@@ -57,8 +57,9 @@ pytestmark = [pytest.mark.isisd]
 
 # isisd/isis_constants.h
 NARROW_INFINITY = 62  # ISIS_NARROW_METRIC_INFINITY
+MAX_NARROW = 63  # MAX_NARROW_LINK_METRIC, what a narrow policy pins
 WIDE_INFINITY = 16777214  # ISIS_WIDE_METRIC_INFINITY
-DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the yang default of isis metric
+DEFAULT_METRIC = 10  # DEFAULT_CIRCUIT_METRIC, the unprovisioned fallback
 
 R1_LSP = "0000.0000.0001.00-00"
 R2_LSP = "0000.0000.0002.00-00"
@@ -424,6 +425,172 @@ def test_metric_style_change_during_holddown():
         "r1", R1_LSP, {"wide-is": WIDE_INFINITY, "ipv6": WIDE_INFINITY}
     )
     assert converged, "after narrow -> wide: {}".format(problems)
+
+
+def start_hold(rname, style):
+    """Clear everything, switch style, then re-trigger the hold-down."""
+    isis_conf(
+        rname,
+        "no advertise-high-metrics",
+        "no mpls ldp-sync",
+        "metric-style {}".format(style),
+    )
+    isis_conf(rname, "mpls ldp-sync")
+    flap_link(rname, "{}-eth0".format(rname))
+
+
+def clear_policies(rname):
+    isis_conf(rname, "no advertise-high-metrics", "no mpls ldp-sync", "metric-style wide")
+
+
+def test_policy_during_holddown_does_not_break_the_hold():
+    """
+    A high-metric policy enabled during hold-down must leave the pin alone.
+
+    set_max is a separate writer from isis_circuit_metric_set(), so it does not
+    pass through isis_ldp_sync_if_metric_config(); without an explicit guard a
+    wide advertise-high-metrics would rewrite 16777214 over the hold-down and a
+    narrow one would rewrite 63 over 62. The hold-down value has to survive
+    until sync completes, and only then may the policy take over.
+    """
+    logger.info("Test: advertise-high-metrics enabled while hold-down is active")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    for rname in ["r1", "r2"]:
+        start_hold(rname, "wide")
+
+    for rname, lsp_id in [("r1", R1_LSP), ("r2", R2_LSP)]:
+        converged, problems = expect_reachability_metrics(
+            rname,
+            lsp_id,
+            {"wide-is": WIDE_INFINITY, "ipv6": WIDE_INFINITY},
+        )
+        assert converged, "{} hold-down: {}".format(rname, problems)
+    converged, problems = expect_interface_metric("r1", WIDE_INFINITY, "ldp-sync")
+    assert converged, "r1 before the policy: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        isis_conf(rname, "advertise-high-metrics")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"wide-is": WIDE_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "hold must survive the policy: {}".format(problems)
+    converged, problems = expect_interface_metric("r1", WIDE_INFINITY, "ldp-sync")
+    assert converged, "source must stay ldp-sync: {}".format(problems)
+
+    # Sync completes: the policy, pinned under the current wide style, owns the
+    # circuits from here on.
+    for rname in ["r1", "r2"]:
+        isis_conf(rname, "no mpls ldp-sync")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"wide-is": WIDE_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "policy after sync: {}".format(problems)
+    converged, problems = expect_interface_metric(
+        "r1", WIDE_INFINITY, "advertise-high-metrics"
+    )
+    assert converged, "source must hand over to the policy: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        clear_policies(rname)
+
+
+def test_narrow_policy_during_holddown_keeps_the_hold_value():
+    """
+    The same guard under narrow, where the values actually differ.
+
+    Hold-down pins 62 / 16777214; a narrow advertise-high-metrics pins
+    63 / 63 (the upstream dual write). Without the guard the policy would turn
+    the 62 into 63 during hold-down and the sync procedure would remove a value
+    it never set.
+    """
+    logger.info("Test: narrow policy enabled while hold-down is active")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    for rname in ["r1", "r2"]:
+        start_hold(rname, "narrow")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"narrow-is": NARROW_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "narrow hold-down: {}".format(problems)
+    converged, problems = expect_interface_metric("r1", NARROW_INFINITY, "ldp-sync")
+    assert converged, "r1 before the policy: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        isis_conf(rname, "advertise-high-metrics")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"narrow-is": NARROW_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "hold must not become 63: {}".format(problems)
+    converged, problems = expect_interface_metric("r1", NARROW_INFINITY, "ldp-sync")
+    assert converged, "source must stay ldp-sync: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        isis_conf(rname, "no mpls ldp-sync")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert converged, "narrow policy after sync: {}".format(problems)
+    converged, problems = expect_interface_metric(
+        "r1", MAX_NARROW, "advertise-high-metrics"
+    )
+    assert converged, "source must hand over to the policy: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        clear_policies(rname)
+
+
+def test_restore_after_style_change_leaves_the_other_circuit_pinned():
+    """
+    One circuit restores while the other stays held, after a style switch.
+
+    Restoration is per circuit, so the two ends can legitimately diverge until
+    both sync procedures finish. r1 must come back at the narrow policy value
+    (63) while r2 is still pinned at the hold-down (62 / 16777214).
+    """
+    logger.info("Test: per-circuit restore under a narrow policy")
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    for rname in ["r1", "r2"]:
+        start_hold(rname, "narrow")
+        isis_conf(rname, "advertise-high-metrics")
+
+    converged, problems = expect_reachability_metrics(
+        "r2", R2_LSP, {"narrow-is": NARROW_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "r2 hold-down: {}".format(problems)
+
+    isis_conf("r1", "no mpls ldp-sync")
+
+    converged, problems = expect_reachability_metrics(
+        "r1", R1_LSP, {"narrow-is": MAX_NARROW, "ipv6": MAX_NARROW}
+    )
+    assert converged, "r1 restored at the policy value: {}".format(problems)
+    converged, problems = expect_interface_metric(
+        "r1", MAX_NARROW, "advertise-high-metrics"
+    )
+    assert converged, "r1 source: {}".format(problems)
+
+    converged, problems = expect_reachability_metrics(
+        "r2", R2_LSP, {"narrow-is": NARROW_INFINITY, "ipv6": WIDE_INFINITY}
+    )
+    assert converged, "r2 must still be held: {}".format(problems)
+    converged, problems = expect_interface_metric("r2", NARROW_INFINITY, "ldp-sync")
+    assert converged, "r2 source must stay ldp-sync: {}".format(problems)
+
+    for rname in ["r1", "r2"]:
+        clear_policies(rname)
 
 
 def test_memory_leak():

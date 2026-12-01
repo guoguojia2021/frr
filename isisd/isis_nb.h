@@ -394,7 +394,9 @@ int lib_interface_isis_hello_multiplier_level_1_modify(
 int lib_interface_isis_hello_multiplier_level_2_modify(
 	struct nb_cb_modify_args *args);
 int lib_interface_isis_metric_level_1_modify(struct nb_cb_modify_args *args);
+int lib_interface_isis_metric_level_1_destroy(struct nb_cb_destroy_args *args);
 int lib_interface_isis_metric_level_2_modify(struct nb_cb_modify_args *args);
+int lib_interface_isis_metric_level_2_destroy(struct nb_cb_destroy_args *args);
 int lib_interface_isis_metric_create(struct nb_cb_create_args *args);
 int lib_interface_isis_metric_destroy(struct nb_cb_destroy_args *args);
 int lib_interface_isis_priority_level_1_modify(struct nb_cb_modify_args *args);
@@ -589,12 +591,6 @@ void cli_show_isis_attached_receive(struct vty *vty,
 				    bool show_defaults);
 void cli_show_isis_overload(struct vty *vty, const struct lyd_node *dnode,
 			    bool show_defaults);
-void cli_show_isis_overload_on_startup(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults);
-void cli_show_isis_overload_advertise_high_metrics(struct vty *vty,
-				       const struct lyd_node *dnode,
-				       bool show_defaults);
 void cli_show_advertise_high_metrics(struct vty *vty,
 				     const struct lyd_node *dnode,
 				     bool show_defaults);

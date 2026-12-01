@@ -501,9 +501,17 @@ static uint16_t *circuit_bcast_mt_set(struct isis_circuit *circuit, int level,
 	return rv;
 }
 
+/*
+ * Every topology gets its own extended reach entry here, and the ipv6-unicast
+ * one may carry a different metric: the topology's overload policy raises the
+ * IPv6 family alone, and it does so at build time (isis_circuit_ipv6_metric())
+ * instead of writing the shared metric arrays. Passing the two values keeps
+ * the IPv4 topologies - including the standard one, which is mtid 0 here - on
+ * the configured metric.
+ */
 static void tlvs_add_mt_set(struct isis_area *area, struct isis_tlvs *tlvs,
 			    unsigned int mt_count, uint16_t *mt_set,
-			    uint8_t *id, uint32_t metric,
+			    uint8_t *id, uint32_t metric, uint32_t ipv6_metric,
 			    struct isis_ext_subtlvs *ext)
 {
 	/* Check if MT is enable for this area */
@@ -519,6 +527,10 @@ static void tlvs_add_mt_set(struct isis_area *area, struct isis_tlvs *tlvs,
 	/* Process Multi-Topology */
 	for (unsigned int i = 0; i < mt_count; i++) {
 		uint16_t mtid = mt_set[i];
+		uint32_t mt_metric = (mtid == ISIS_MT_IPV6_UNICAST)
+					     ? ipv6_metric
+					     : metric;
+
 		if (mt_set[i] == ISIS_MT_IPV4_UNICAST) {
 			lsp_debug("ISIS (%s): Adding %pPN as te-style neighbor",
 				  area->area_tag, id);
@@ -527,22 +539,23 @@ static void tlvs_add_mt_set(struct isis_area *area, struct isis_tlvs *tlvs,
 				"ISIS (%s): Adding %pPN as mt-style neighbor for %s",
 				area->area_tag, id, isis_mtid2str(mtid));
 		}
-		isis_tlvs_add_extended_reach(tlvs, mtid, id, metric, ext);
+		isis_tlvs_add_extended_reach(tlvs, mtid, id, mt_metric, ext);
 	}
 }
 
 void tlvs_add_mt_bcast(struct isis_tlvs *tlvs, struct isis_circuit *circuit,
-		       int level, uint8_t *id, uint32_t metric)
+		       int level, uint8_t *id, uint32_t metric,
+		       uint32_t ipv6_metric)
 {
 	unsigned int mt_count;
 	uint16_t *mt_set = circuit_bcast_mt_set(circuit, level, &mt_count);
 
 	tlvs_add_mt_set(circuit->area, tlvs, mt_count, mt_set, id, metric,
-			circuit->ext);
+			ipv6_metric, circuit->ext);
 }
 
 void tlvs_add_mt_p2p(struct isis_tlvs *tlvs, struct isis_circuit *circuit,
-		     uint8_t *id, uint32_t metric)
+		     uint8_t *id, uint32_t metric, uint32_t ipv6_metric)
 {
 	struct isis_adjacency *adj = circuit->u.p2p.neighbor;
 	struct isis_ext_subtlvs *ext = circuit->ext;
@@ -562,7 +575,7 @@ void tlvs_add_mt_p2p(struct isis_tlvs *tlvs, struct isis_circuit *circuit,
 #endif
 
 	tlvs_add_mt_set(circuit->area, tlvs, adj->mt_count, adj->mt_set, id,
-			metric, ext);
+			metric, ipv6_metric, ext);
 
 #ifndef FABRICD
 	if (init_admin_group)

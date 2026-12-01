@@ -283,19 +283,26 @@ void isis_ldp_sync_set_if_metric(struct isis_circuit *circuit, bool run_regen)
 
 		SET_FLAG(ldp_sync_info->flags, LDP_SYNC_FLAG_SET_METRIC);
 		/*
-		 * Pin both metric arrays, each to the infinity of its own scale -
-		 * what isis_circuit_metric_set_max() does for the high-metric
-		 * policies. Gating each write on the metric-style the area
-		 * happens to have right now leaves the other array at the
-		 * configured cost, and two readers notice: a metric-style switch
-		 * during hold-down starts advertising the family that was never
-		 * pinned, and RFC 5308 TLV 236 is wide-format but emitted under
-		 * every style, so under narrow it would carry 62 - which a
-		 * wide-scale reader takes for a cheap link with synced labels.
-		 * The saved value is only a fallback for a circuit that lost its
-		 * area before hold-down ended, and being one number it cannot
-		 * carry both scales; otherwise restore re-derives from
-		 * configuration.
+		 * Pin both metric arrays, each to the infinity of its own scale.
+		 * This is deliberately not isis_circuit_metric_set_max(): that
+		 * writer follows the area's metric-style (63/63 under narrow,
+		 * 62/62 under transition, 62/0xFFFFFE under wide), while
+		 * hold-down always pins 62 / 0xFFFFFE, the pair the sync procedure
+		 * removes again.
+		 * Gating each write on the metric-style the area happens to have
+		 * right now would leave the other array at the configured cost,
+		 * and two readers notice: a metric-style switch during hold-down
+		 * starts advertising the family that was never pinned, and
+		 * RFC 5308 TLV 236 is wide-format but emitted under every style,
+		 * so under narrow it would carry 62 - which a wide-scale reader
+		 * takes for a cheap link with synced labels. The saved value is
+		 * only a fallback for a circuit that lost its area before
+		 * hold-down ended, and being one number it cannot carry both
+		 * scales; otherwise restore re-derives from configuration.
+		 *
+		 * The ipv6-unicast overload needs no separate write: it derives
+		 * its value when the IPv6 TLV is built, and this wide pin is
+		 * exactly what that derivation reads while hold-down runs.
 		 */
 		if (circuit->is_type & IS_LEVEL_1) {
 			if (circuit->area->newmetric)
@@ -326,13 +333,13 @@ void isis_ldp_sync_set_if_metric(struct isis_circuit *circuit, bool run_regen)
 		 * the other one.
 		 *
 		 * The metric saved when hold-down started is not authoritative
-		 * any more. A high-metric policy outranks LDP-sync and may have
-		 * been enabled while the pin was held, in which case the pin
-		 * must stay in place; otherwise the value has to be re-derived
-		 * from the configuration (interface metric, then
-		 * default-metric-maximum, then the default 10) because the knob
-		 * pins each family to its own maximum, which one saved number
-		 * cannot reproduce.
+		 * any more. A high-metric policy may have been enabled while the
+		 * pin was held: it could not take over during hold-down, so now
+		 * the value has to come from that policy. Otherwise the value has
+		 * to be re-derived from the configuration (interface metric, then
+		 * default-metric-maximum, then DEFAULT_CIRCUIT_METRIC) because
+		 * default-metric-maximum pins the metric-style's values, which
+		 * one saved number cannot reproduce.
 		 */
 		if (!circuit->area) {
 			if (circuit->is_type & IS_LEVEL_1) {
@@ -343,11 +350,14 @@ void isis_ldp_sync_set_if_metric(struct isis_circuit *circuit, bool run_regen)
 				circuit->te_metric[1] = ldp_sync_info->metric[1];
 				circuit->metric[1] = ldp_sync_info->metric[1];
 			}
-		} else if (isis_circuit_high_metric_active(circuit, circuit->area)) {
+		} else if (isis_circuit_area_high_metric_active(
+				   circuit, circuit->area)) {
 			if (circuit->is_type & IS_LEVEL_1)
-				isis_circuit_metric_set_max(circuit, IS_LEVEL_1);
+				isis_circuit_metric_set_max(circuit, IS_LEVEL_1,
+							    circuit->area);
 			if (circuit->is_type & IS_LEVEL_2)
-				isis_circuit_metric_set_max(circuit, IS_LEVEL_2);
+				isis_circuit_metric_set_max(circuit, IS_LEVEL_2,
+							    circuit->area);
 		} else {
 			isis_circuit_metric_config_get_and_set(circuit,
 							       circuit->area);

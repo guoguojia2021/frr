@@ -185,14 +185,47 @@ static const struct frr_yang_module_info *const isisd_yang_modules[] = {
 /* clang-format on */
 
 
-/* Max wait time for config to load before generating LSPs */
+/* Max wait time for the first marked configuration batch. */
 #define ISIS_PRE_CONFIG_MAX_WAIT_SECONDS 600
 
-static void isis_config_finish(struct event *t)
+static struct event *t_isis_cfg_wait;
+static bool isis_config_reading_file;
+
+/* Arm every area's startup window before closing the startup phase. */
+static void isis_config_finish_areas(void)
 {
 	struct listnode *node, *inode;
 	struct isis *isis;
 	struct isis_area *area;
+
+	/*
+	 * Arming cannot ride on the config-end walk: config_end_lsp_generate()
+	 * skips areas without a NET, and an area that gets its NET later must
+	 * still start inside its window instead of advertising an overload bit
+	 * that no timer clears.
+	 */
+	for (ALL_LIST_ELEMENTS_RO(im->isis, inode, isis)) {
+		for (ALL_LIST_ELEMENTS_RO(isis->area_list, node, area))
+			isis_area_startup_windows_arm(area);
+	}
+
+	/*
+	 * Every area has had its window armed, so the guard can close. A
+	 * window written afterwards belongs to a running daemon and must not
+	 * raise an overload bit that nothing schedules an end for.
+	 */
+	device_startup = false;
+}
+
+static void isis_config_finish(void)
+{
+	struct listnode *node, *inode;
+	struct isis *isis;
+	struct isis_area *area;
+
+	EVENT_OFF(t_isis_cfg);
+	EVENT_OFF(t_isis_cfg_wait);
+	isis_config_finish_areas();
 
 	for (ALL_LIST_ELEMENTS_RO(im->isis, inode, isis)) {
 		for (ALL_LIST_ELEMENTS_RO(isis->area_list, node, area))
@@ -200,30 +233,72 @@ static void isis_config_finish(struct event *t)
 	}
 }
 
+static void isis_config_end_timeout(struct event *t);
+
+static int isis_config_post(struct event_loop *tm, bool read_ok)
+{
+	isis_config_reading_file = false;
+	if (!read_ok || listcount(im->isis) == 0) {
+		EVENT_OFF(t_isis_cfg);
+		if (!device_startup)
+			return 0;
+
+		/* Waiting for markers must not hold up ordinary VTY/NB writes. */
+		device_startup = false;
+		zlog_info("IS-IS read no configuration; waiting up to %d seconds for the first marked configuration batch.",
+			  ISIS_PRE_CONFIG_MAX_WAIT_SECONDS);
+		if (!event_is_scheduled(t_isis_cfg_wait))
+			event_add_timer(im->master, isis_config_end_timeout, NULL,
+					ISIS_PRE_CONFIG_MAX_WAIT_SECONDS,
+					&t_isis_cfg_wait);
+		return 0;
+	}
+
+	isis_config_finish();
+	return 0;
+}
+
 static void isis_config_end_timeout(struct event *t)
 {
-	zlog_err("IS-IS configuration end timer expired after %d seconds.",
-		 ISIS_PRE_CONFIG_MAX_WAIT_SECONDS);
-	isis_config_finish(t);
+	zlog_info("IS-IS configuration end timer expired after %d seconds; closing the startup phase.",
+		  ISIS_PRE_CONFIG_MAX_WAIT_SECONDS);
+	isis_config_finish();
+}
+
+void isis_config_runtime_start(void)
+{
+	if (isis_config_reading_file || event_is_scheduled(t_isis_cfg))
+		return;
+
+	EVENT_OFF(t_isis_cfg_wait);
+	device_startup = false;
 }
 
 static void isis_config_start(void)
 {
+	if (event_is_scheduled(t_isis_cfg_wait)) {
+		device_startup = true;
+		EVENT_OFF(t_isis_cfg_wait);
+	}
 	EVENT_OFF(t_isis_cfg);
 	event_add_timer(im->master, isis_config_end_timeout, NULL,
 			ISIS_PRE_CONFIG_MAX_WAIT_SECONDS, &t_isis_cfg);
 }
 
+static int isis_config_pre(struct event_loop *tm)
+{
+	isis_config_reading_file = true;
+	isis_config_start();
+	return 0;
+}
+
 static void isis_config_end(void)
 {
-	/* If ISIS config processing thread isn't running, then
-	 * we can return and rely it's properly handled.
-	 */
-	if (!event_is_scheduled(t_isis_cfg))
+	/* Local files finish only after the northbound candidate is committed. */
+	if (isis_config_reading_file || !event_is_scheduled(t_isis_cfg))
 		return;
 
-	EVENT_OFF(t_isis_cfg);
-	isis_config_finish(t_isis_cfg);
+	isis_config_finish();
 }
 
 /* actual paths filled in main() */
@@ -349,6 +424,9 @@ int main(int argc, char **argv, char **envp)
 	isis_bfd_init(master);
 	isis_ldp_sync_init();
 	fabricd_init();
+
+	hook_register(frr_config_pre, isis_config_pre);
+	hook_register(frr_config_post, isis_config_post);
 
 	frr_config_fork();
 	frr_run(master);

@@ -827,9 +827,12 @@ bool bgp_ls_register(struct bgp *bgp)
 	return true;
 }
 
-static int bgp_ls_post_config(struct event_loop *tm)
+static int bgp_ls_post_config(struct event_loop *tm, bool read_ok)
 {
 	struct bgp *bgp = bgp_get_default();
+
+	/* The read's outcome only matters to daemons with a startup phase. */
+	(void)read_ok;
 
 	if (!bgp || !bgp->ls_info)
 		return 0;
