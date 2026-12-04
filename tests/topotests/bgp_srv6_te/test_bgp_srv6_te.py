@@ -504,6 +504,7 @@ ROOT_SIDLIST = "b"
 # Segment list of the endpoint-specific policy (the color-only root policy for
 # this color uses segment-list "b" in pe3/pathd.conf).
 SPECIFIC_SIDLIST = "d"
+NEXTHOP_FLAG_COLOR_ONLY = 1 << 12
 TUNNEL = "srv6-tunnel:{}|{}(endpoint|color)".format(SWITCH_ENDPOINT, SWITCH_COLOR)
 BACKUP_TUNNEL = "srv6-tunnel:{}|1(endpoint|color)".format(SWITCH_ENDPOINT)
 
@@ -911,40 +912,127 @@ def _restart_peer1(peer1):
     peer1.start(os.path.join(CWD, "peer1"), os.path.join(CWD, "exabgp.env"))
 
 
-def _ecmp_state_error(router, expected_parents, color_only):
-    route = _switch_route_entry(router)
-    if route is None:
-        return "route {} not found in vrf1".format(SWITCH_PREFIX)
-    parents = _colored_parents(route, SWITCH_COLOR)
-    if len(parents) != expected_parents:
-        return "expected {} colored nexthops, got {}: {}".format(
-            expected_parents, len(parents), route.get("nexthops")
+def _ecmp_nexthops_error(output, expected, resolved=False):
+    nexthops = output.get("nexthops", [])
+    parents = [nh for nh in nexthops if not nh.get("resolver")]
+    if (
+        len(parents) != len(expected)
+        or {nh.get("ip") for nh in parents} != set(expected)
+    ):
+        return "expected branches {}, got {}".format(expected, nexthops)
+
+    resolvers = [nh for nh in nexthops if nh.get("resolver")]
+    if resolved and len(resolvers) != len(expected):
+        return "expected one resolved SIDLIST per branch {}, got {}".format(
+            expected, resolvers
         )
-    group = _switch_nexthop_group(router, route.get("nexthopGroupId"))
-    if group is None:
-        return "nexthop group {} not found".format(route.get("nexthopGroupId"))
-    if bool(group.get("colorOnly")) != color_only:
-        return "nexthop group {} colorOnly is {}, want {}".format(
-            group.get("id"), group.get("colorOnly"), color_only
-        )
+    for nh in parents:
+        endpoint = nh["ip"]
+        color_only, sidlist = expected[endpoint]
+        if nh.get("srteColor") != SWITCH_COLOR or not nh.get("active"):
+            return "{} is not active with color {}: {}".format(
+                endpoint, SWITCH_COLOR, nh
+            )
+        if (
+            "flags" not in nh
+            or bool(nh["flags"] & NEXTHOP_FLAG_COLOR_ONLY) != color_only
+        ):
+            return "{} COLOR_ONLY should be {}: {}".format(endpoint, color_only, nh)
+        if resolved:
+            branch = [child for child in resolvers if child.get("ip") == endpoint]
+            if (
+                not nh.get("recursive")
+                or len(branch) != 1
+                or not branch[0].get("active")
+                or branch[0].get("srteColor") != SWITCH_COLOR
+                or branch[0].get("segment-list") != sidlist
+            ):
+                return (
+                    "{} should resolve only over SIDLIST {}: parent {}, children {}"
+                ).format(endpoint, sidlist, nh, branch)
     return None
 
 
-def _wait_ecmp_state(router, expected_parents, color_only, count=60):
-    func = functools.partial(
-        _ecmp_state_error, router, expected_parents, color_only
-    )
+def _ecmp_state_error(router, expected):
+    route = _switch_route_entry(router)
+    if route is None:
+        return "route {} not found in vrf1".format(SWITCH_PREFIX)
+    result = _ecmp_nexthops_error(route, expected)
+    if result is not None:
+        return "route {}: {}".format(SWITCH_PREFIX, result)
+
+    groups = {}
+
+    def _group(group_id):
+        key = str(group_id)
+        if key not in groups:
+            groups[key] = _switch_nexthop_group(router, group_id)
+        return groups[key]
+
+    def _group_error(group_id, branches, resolved=False):
+        group = _group(group_id)
+        if group is None:
+            return "nexthop group {} not found".format(group_id)
+        color_only = all(state[0] for state in branches.values())
+        if bool(group.get("colorOnly")) != color_only:
+            return "nexthop group {} colorOnly is {}, want {}".format(
+                group_id, group.get("colorOnly"), color_only
+            )
+        error = _ecmp_nexthops_error(group, branches, resolved)
+        if error is not None:
+            return "nexthop group {}: {}".format(group_id, error)
+        return None
+
+    group_id = route.get("nexthopGroupId")
+    result = _group_error(group_id, expected)
+    if result is not None:
+        return result
+    pic_id = _group(group_id).get("picNheId")
+    result = _group_error(pic_id, expected, resolved=True)
+    if result is not None:
+        return "PIC: {}".format(result)
+    if not _group(pic_id).get("picNht"):
+        return "nexthop group {} is not a PIC NHT".format(pic_id)
+
+    for owner_id, resolved in ((group_id, False), (pic_id, True)):
+        depends = _group(owner_id).get("srv6Depends", [])
+        if len(depends) != len(expected):
+            return "nexthop group {} needs one SRv6 dependency per branch: {}".format(
+                owner_id, depends
+            )
+        endpoints = set()
+        for dep_id in depends:
+            dependency = _group(dep_id)
+            if dependency is None:
+                return "nexthop group {} dependency {} not found".format(
+                    owner_id, dep_id
+                )
+            parents = [
+                nh for nh in dependency.get("nexthops", []) if not nh.get("resolver")
+            ]
+            if len(parents) != 1 or parents[0].get("ip") not in expected:
+                return "nexthop group {} has unexpected dependency {}: {}".format(
+                    owner_id, dep_id, dependency
+                )
+            endpoint = parents[0]["ip"]
+            if endpoint in endpoints:
+                return "nexthop group {} has duplicate dependencies for {}".format(
+                    owner_id, endpoint
+                )
+            endpoints.add(endpoint)
+            result = _group_error(dep_id, {endpoint: expected[endpoint]}, resolved)
+            if result is not None:
+                return "nexthop group {} dependency: {}".format(owner_id, result)
+    return None
+
+
+def _wait_ecmp_state(router, expected, count=60):
+    func = functools.partial(_ecmp_state_error, router, expected)
     _, result = topotest.run_and_expect(func, None, count=count, wait=1)
     return result
 
 
-# Both PE paths resolve SR-TE nexthops for the same VPN prefix.  As long as an
-# endpoint-specific policy exists for one of them, the nexthop group as a whole
-# is not color-only; once both endpoints fall back to their color-only root
-# policies the group must carry NEXTHOP_GROUP_COLOR_ONLY again.  The paths
-# arrive over IPv6 extended-nexthop sessions, so their VPN nexthop attribute is
-# encoded as global+link-local (length 48,
-# BGP_ATTR_NHLEN_VPNV6_GLOBAL_AND_LL).
+# Check individual branches and PIC dependencies while group COLOR_ONLY stays clear.
 def test_srte_ecmp_mixed_color_only():
     tgen = get_topogen()
 
@@ -971,23 +1059,52 @@ def test_srte_ecmp_mixed_color_only():
         tmpdir = _start_peer1_with_extra_route(peer1)
         _set_color_attr(pe2, True)
 
-        step("Color-only and endpoint-specific paths: the group is not color-only")
-        _set_specific_policy(pe3, True)
-        result = _wait_ecmp_state(pe3, 2, False)
-        assert result is None, (
-            "Two colored paths did not form a mixed SR-TE ECMP: {}".format(result)
-        )
-
-        step("Remove the endpoint-specific policies: both paths become color-only")
+        step("Wait for mixed ECMP: SWITCH uses root b, OTHER uses exact d")
         _set_specific_policy(pe3, False)
         _set_endpoint_policy(pe3, OTHER_ENDPOINT, ROOT_SIDLIST, False)
-        result = _wait_ecmp_state(pe3, 2, True)
-        assert result is None, (
-            "The ECMP group is not color-only after removing the "
-            "endpoint-specific policies: {}".format(result)
+        _set_endpoint_policy(pe3, OTHER_ENDPOINT, SPECIFIC_SIDLIST, True)
+        expected = {
+            SWITCH_ENDPOINT: (True, ROOT_SIDLIST),
+            OTHER_ENDPOINT: (False, SPECIFIC_SIDLIST),
+        }
+        result = _wait_ecmp_state(pe3, expected)
+        assert result is None, "Mixed ECMP baseline did not converge: {}".format(
+            result
         )
+
+        def _switch_and_check(endpoint, enable):
+            ctx = "{} -> {}; the other branch stays unchanged".format(
+                endpoint, "exact d" if enable else "root b"
+            )
+            step(ctx)
+            _set_endpoint_policy(pe3, endpoint, SPECIFIC_SIDLIST, enable)
+            expected[endpoint] = (
+                not enable,
+                SPECIFIC_SIDLIST if enable else ROOT_SIDLIST,
+            )
+            result = _wait_ecmp_state(pe3, expected)
+            assert result is None, "{}: {}".format(ctx, result)
+
+        _switch_and_check(SWITCH_ENDPOINT, True)
+        _switch_and_check(SWITCH_ENDPOINT, False)
+        _switch_and_check(OTHER_ENDPOINT, False)
+
+        for first, second in (
+            (SWITCH_ENDPOINT, OTHER_ENDPOINT),
+            (OTHER_ENDPOINT, SWITCH_ENDPOINT),
+        ):
+            step(
+                "From both fallback, switch {} then {} to exact and back".format(
+                    first, second
+                )
+            )
+            _switch_and_check(first, True)
+            _switch_and_check(second, True)
+            _switch_and_check(second, False)
+            _switch_and_check(first, False)
     finally:
         _set_specific_policy(pe3, False)
+        _set_endpoint_policy(pe3, OTHER_ENDPOINT, SPECIFIC_SIDLIST, False)
         _set_endpoint_policy(pe3, OTHER_ENDPOINT, ROOT_SIDLIST, True)
         if tmpdir:
             _restart_peer1(peer1)

@@ -151,6 +151,8 @@ zebra_find_pic_nhe(struct zebra_sr_policy *policy, struct rnh *rnh, bool backup)
 		nh->srte_color = rnh->srte_color;
 	}
 	SET_FLAG(nh->flags, NEXTHOP_FLAG_ACTIVE);
+	if (CHECK_FLAG(policy->flags, ZEBRA_SR_POLICY_FLAG_COLOR_ONLY))
+		SET_FLAG(nh->flags, NEXTHOP_FLAG_COLOR_ONLY);
 
 	ret = nexthop_group_add_sorted_nodup(&lookup.nhg, nh);
 	if (!ret) {

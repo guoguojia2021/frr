@@ -958,6 +958,19 @@ static void *zebra_nhg_srv6_hash_alloc(void *arg)
 	return nhe;
 }
 
+static uint32_t zebra_nhg_srv6_hash(const struct nexthop_group *nhg)
+{
+	const struct nexthop *nh;
+	uint32_t key = 0;
+
+	for (nh = nhg->nexthop; nh; nh = nh->next)
+		key = jhash_2words(nexthop_hash(nh),
+				   CHECK_FLAG(nh->flags, NEXTHOP_FLAG_COLOR_ONLY),
+				   key);
+
+	return key;
+}
+
 uint32_t zebra_nhg_hash_key(const void *arg)
 {
 	const struct nhg_hash_entry *nhe = arg;
@@ -966,10 +979,9 @@ uint32_t zebra_nhg_hash_key(const void *arg)
 	uint32_t backup = 0;
 
 	if (CHECK_FLAG(nhe->flags, NEXTHOP_GROUP_SEGMENTLIST)) {
-		primary = nexthop_group_hash_no_recurse(&(nhe->nhg));
+		primary = zebra_nhg_srv6_hash(&nhe->nhg);
 		if (nhe->backup_info)
-			backup = nexthop_group_hash_no_recurse(
-				&(nhe->backup_info->nhe->nhg));
+			backup = zebra_nhg_srv6_hash(&nhe->backup_info->nhe->nhg);
 	} else {
 		primary = nexthop_group_hash(&(nhe->nhg));
 		if (nhe->backup_info)
@@ -1028,6 +1040,10 @@ static bool nhg_compare_nexthops(const struct nexthop *nh1,
 	 */
 	if (CHECK_FLAG(nh1->flags, NEXTHOP_FLAG_ACTIVE)
 	    != CHECK_FLAG(nh2->flags, NEXTHOP_FLAG_ACTIVE))
+		return false;
+
+	if (CHECK_FLAG(nh1->flags, NEXTHOP_FLAG_COLOR_ONLY) !=
+	    CHECK_FLAG(nh2->flags, NEXTHOP_FLAG_COLOR_ONLY))
 		return false;
 
 	if (!nexthop_same(nh1, nh2))
