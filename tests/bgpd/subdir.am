@@ -79,3 +79,12 @@ tests_bgpd_test_peer_attr_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_bgpd_test_peer_attr_LDADD = $(BGP_TEST_LDADD)
 tests_bgpd_test_peer_attr_SOURCES = tests/bgpd/test_peer_attr.c
 EXTRA_DIST += tests/bgpd/test_peer_attr.py
+
+if BGPD
+check_PROGRAMS += tests/bgpd/test_bgp_route_changes
+endif
+tests_bgpd_test_bgp_route_changes_CFLAGS = $(TESTS_CFLAGS)
+tests_bgpd_test_bgp_route_changes_CPPFLAGS = $(TESTS_CPPFLAGS)
+tests_bgpd_test_bgp_route_changes_LDADD = $(BGP_TEST_LDADD)
+tests_bgpd_test_bgp_route_changes_SOURCES = tests/bgpd/test_bgp_route_changes.c
+EXTRA_DIST += tests/bgpd/test_bgp_route_changes.py

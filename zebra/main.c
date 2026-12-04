@@ -262,6 +262,7 @@ void zebra_finalize(struct event *dummy)
 	 * in those functions
 	 */
 	zebra_dplane_shutdown();
+	route_changes_fini(&zrouter.route_changes);
 
 	ns_walk_func(zebra_ns_early_shutdown, NULL, NULL);
 	zebra_ns_notify_close();
@@ -510,6 +511,7 @@ int main(int argc, char **argv)
 		zebra_config_fib_max, v6_fib_single_weight ? "true" : "false");
 
 	zrouter.master = frr_init();
+	route_changes_vty_init(&zrouter.route_changes, zebra_di.name);
 
     zebra_db_init();
 	/* Zebra related initialize. */

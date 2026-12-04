@@ -1716,11 +1716,31 @@ static void bgp_debug_zebra_nh(struct zapi_route *api)
 	}
 }
 
+static void bgp_record_route_submission(struct bgp *bgp, uint8_t cmd,
+					struct zapi_route *api,
+					enum zclient_send_status status)
+{
+	enum route_change_event event;
+
+	if (route_changes_enabled(&bm->route_changes)
+		 && (api->safi == SAFI_UNICAST || api->safi == SAFI_MPLS_VPN || api->safi == SAFI_EVPN || api->safi == SAFI_LABELED_UNICAST)
+		 && bgp->inst_type != BGP_INSTANCE_TYPE_VIEW) {
+#ifdef DEV_BUILD
+		assert(pthread_equal(bm->master->owner, pthread_self()));
+#endif
+		event = cmd == ZEBRA_ROUTE_ADD ? RC_ZAPI_ADD : RC_ZAPI_DELETE;
+		if (status == ZCLIENT_SEND_FAILURE)
+			event = RC_ZAPI_FAILED;
+		route_changes_record(&bm->route_changes, bgp->vrf_id, api->prefix.family, event);
+	}
+}
+
 static enum zclient_send_status
 bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 			  struct bgp *bgp)
 {
 	struct bgp_path_info *bpi_ultimate;
+	enum zclient_send_status status;
 	struct zapi_route api;
 	unsigned int valid_nh_count = 0;
 	bool allow_recursion = false;
@@ -1867,7 +1887,9 @@ bgp_zebra_announce_actual(struct bgp_dest *dest, struct bgp_path_info *info,
 				bgp->vrf_id, pfx_buf, api.nexthop_num,
 				api.distance, api.metric, is_add);
 	}
-	return zclient_route_send(ZEBRA_ROUTE_ADD, zclient, &api);
+	status = zclient_route_send(ZEBRA_ROUTE_ADD, zclient, &api);
+	bgp_record_route_submission(bgp, ZEBRA_ROUTE_ADD, &api, status);
+	return status;
 }
 
 
@@ -1937,6 +1959,7 @@ enum zclient_send_status bgp_zebra_withdraw_actual(struct bgp_dest *dest,
 						   struct bgp_path_info *info,
 						   struct bgp *bgp)
 {
+	enum zclient_send_status status;
 	struct zapi_route api;
 	struct peer *peer;
 	struct bgp_table *table = bgp_dest_table(dest);
@@ -1971,7 +1994,9 @@ enum zclient_send_status bgp_zebra_withdraw_actual(struct bgp_dest *dest,
 		zlog_debug("Tx route delete %s (table id %u) %pFX",
 			   bgp->name_pretty, api.tableid, &api.prefix);
 
-	return zclient_route_send(ZEBRA_ROUTE_DELETE, zclient, &api);
+	status = zclient_route_send(ZEBRA_ROUTE_DELETE, zclient, &api);
+	bgp_record_route_submission(bgp, ZEBRA_ROUTE_DELETE, &api, status);
+	return status;
 }
 
 /*
@@ -5074,9 +5099,11 @@ void bgp_send_pbr_iptable(struct bgp_pbr_action *pba,
 void bgp_zebra_announce_default(struct bgp *bgp, struct nexthop *nh,
 				afi_t afi, uint32_t table_id, bool announce)
 {
+	enum zclient_send_status status;
 	struct zapi_nexthop *api_nh;
 	struct zapi_route api;
 	struct prefix p;
+	uint8_t command;
 
 	if (!nh || (nh->type != NEXTHOP_TYPE_IPV4
 		    && nh->type != NEXTHOP_TYPE_IPV6)
@@ -5152,8 +5179,9 @@ void bgp_zebra_announce_default(struct bgp *bgp, struct nexthop *nh,
 				api.distance, api.metric, is_add);
 	}
 	
-	zclient_route_send(announce ? ZEBRA_ROUTE_ADD : ZEBRA_ROUTE_DELETE,
-			   zclient, &api);
+	command = announce ? ZEBRA_ROUTE_ADD : ZEBRA_ROUTE_DELETE;
+	status = zclient_route_send(command, zclient, &api);
+	bgp_record_route_submission(bgp, command, &api, status);
 }
 
 /* Send capabilities to RIB */

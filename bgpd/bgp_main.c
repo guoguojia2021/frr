@@ -272,6 +272,7 @@ static __attribute__((__noreturn__)) void bgp_exit(int status)
 
 	bitmap_free(bm->bitmap_leakvrf);
 
+	route_changes_fini(&bm->route_changes);
 	memset(bm, 0, sizeof(*bm));
 
 	frr_fini();
@@ -299,6 +300,7 @@ static int bgp_vrf_enable(struct vrf *vrf)
 	struct bgp *bgp;
 	vrf_id_t old_vrf_id;
 
+	route_changes_register_vrf(&bm->route_changes, vrf->vrf_id);
 	if (BGP_DEBUG(zebra, ZEBRA))
 		zlog_debug("VRF enable add %s id %u", vrf->name, vrf->vrf_id);
 
@@ -350,7 +352,7 @@ static int bgp_vrf_disable(struct vrf *vrf)
 	struct bgp *bgp;
 
 	if (vrf->vrf_id == VRF_DEFAULT)
-		return 0;
+		goto done;
 
 	if (BGP_DEBUG(zebra, ZEBRA))
 		zlog_debug("VRF disable %s id %d", vrf->name, vrf->vrf_id);
@@ -380,6 +382,8 @@ static int bgp_vrf_disable(struct vrf *vrf)
 	}
 
 	/* Note: This is a callback, the VRF will be deleted by the caller. */
+done:
+	route_changes_forget_vrf(&bm->route_changes, vrf->vrf_id);
 	return 0;
 }
 
@@ -543,6 +547,7 @@ int main(int argc, char **argv)
 
 	/* BGP master init. */
 	bgp_master_init(frr_init(), buffer_size, addresses);
+	route_changes_vty_init(&bm->route_changes, bgpd_di.name);
 	bm->startup_time = monotime(NULL);
 	bm->port = bgp_port;
 	bm->v6_with_v4_nexthops = v6_with_v4_nexthops;

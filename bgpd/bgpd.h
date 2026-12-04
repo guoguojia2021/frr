@@ -12,6 +12,7 @@
 #include "hook.h"
 #include "frr_pthread.h"
 #include "lib/json.h"
+#include "lib/route_changes.h"
 #include "vrf.h"
 #include "vty.h"
 #include "srv6.h"
@@ -276,6 +277,8 @@ struct bgp_master {
 	uint32_t peer_clearing_batch_max_dests;
 
 	QOBJ_FIELDS;
+
+	struct route_changes_state route_changes;
 };
 DECLARE_QOBJ_TYPE(bgp_master);
 

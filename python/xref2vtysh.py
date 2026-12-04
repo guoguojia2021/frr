@@ -45,6 +45,7 @@ daemon_flags = {
     "lib/log_vty.c": "VTYSH_ALL",
     "lib/nexthop_group.c": "VTYSH_NH_GROUP",
     "lib/resolver.c": "VTYSH_NHRPD|VTYSH_BGPD",
+    "lib/route_changes_vty.c": "VTYSH_BGPD|VTYSH_ZEBRA",
     "lib/routemap.c": "VTYSH_RMAP_SHOW",
     "lib/routemap_cli.c": "VTYSH_RMAP_CONFIG",
     "lib/spf_backoff.c": "VTYSH_ISISD",

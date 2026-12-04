@@ -97,6 +97,8 @@ lib_libfrr_la_SOURCES = \
 	lib/pullwr.c \
 	lib/qobj.c \
 	lib/ringbuf.c \
+	lib/route_changes.c \
+	lib/route_changes_vty.c \
 	lib/routemap.c \
 	lib/routemap_cli.c \
 	lib/routemap_northbound.c \
@@ -357,6 +359,7 @@ noinst_HEADERS += \
 	lib/plist_int.h \
 	lib/printf/printfcommon.h \
 	lib/printf/printflocal.h \
+	lib/route_changes.h \
 	#end
 
 # General note about module and module helper library (libfrrsnmp, libfrrzmq)

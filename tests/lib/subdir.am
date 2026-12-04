@@ -404,3 +404,10 @@ tests_lib_test_zlog_CPPFLAGS = $(TESTS_CPPFLAGS)
 tests_lib_test_zlog_LDADD = $(ALL_TESTS_LDADD)
 tests_lib_test_zlog_SOURCES = tests/lib/test_zlog.c
 EXTRA_DIST += tests/lib/test_zlog.py
+
+check_PROGRAMS += tests/lib/test_route_changes
+tests_lib_test_route_changes_CFLAGS = $(TESTS_CFLAGS)
+tests_lib_test_route_changes_CPPFLAGS = $(TESTS_CPPFLAGS)
+tests_lib_test_route_changes_LDADD = $(ALL_TESTS_LDADD)
+tests_lib_test_route_changes_SOURCES = tests/lib/test_route_changes.c
+EXTRA_DIST += tests/lib/test_route_changes.py

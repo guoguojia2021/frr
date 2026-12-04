@@ -7,6 +7,7 @@
 #define __ZEBRA_ROUTER_H__
 
 #include "lib/mlag.h"
+#include "lib/route_changes.h"
 
 #include "zebra/zebra_ns.h"
 
@@ -244,6 +245,8 @@ struct zebra_router {
 	uint64_t nexthop_weight_scale_value;
 
 	struct nhg_update_entry_list_head nhg_update_list;
+
+	struct route_changes_state route_changes;
 };
 
 struct pend_list{

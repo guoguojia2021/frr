@@ -128,6 +128,7 @@ static int zebra_vrf_enable(struct vrf *vrf)
 	safi_t safi;
 
 	assert(zvrf);
+	route_changes_register_vrf(&zrouter.route_changes, vrf->vrf_id);
 	if (IS_ZEBRA_DEBUG_EVENT)
 		zlog_debug("VRF %s id %u is now active", zvrf_alias_name(zvrf),
 			   zvrf_id(zvrf));
@@ -232,7 +233,7 @@ static int zebra_vrf_disable(struct vrf *vrf)
 
 	/* If asked to retain routes, there's nothing more to do. */
 	if (CHECK_FLAG(zvrf->flags, ZEBRA_VRF_RETAIN))
-		return 0;
+		goto done;
 
 	/* Remove all routes. */
 	for (afi = AFI_IP; afi <= AFI_IP6; afi++) {
@@ -280,6 +281,8 @@ static int zebra_vrf_disable(struct vrf *vrf)
 	}
 	if (vrf->vrf_id == VRF_DEFAULT)
 		EVENT_OFF(t_rib_evaluate_nexthop_delay);
+done:
+	route_changes_forget_vrf(&zrouter.route_changes, vrf->vrf_id);
 	return 0;
 }
 

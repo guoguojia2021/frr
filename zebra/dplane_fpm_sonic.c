@@ -2812,10 +2812,13 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	size_t nl_buf_len;
 	ssize_t rv;
 	uint64_t obytes, obytes_peak;
-	enum dplane_op_e op = dplane_ctx_get_op(ctx);
+	const enum dplane_op_e original_op = dplane_ctx_get_op(ctx);
+	enum dplane_op_e op = original_op;
+	enum route_change_event route_change;
 	uint32_t flag;
 	struct nexthop *nexthop;
 	bool is_localsid = false;
+	uint16_t message_type;
 
 	/*
 	 * If we were configured to not use next hop groups, then quit as soon
@@ -3205,6 +3208,26 @@ static int fpm_nl_enqueue(struct fpm_nl_ctx *fnc, struct zebra_dplane_ctx *ctx)
 	/* Tell the thread to start writing. */
 	event_add_write(fnc->fthread->master, fpm_write, fnc, fnc->socket,
 			 &fnc->t_write);
+
+	/* Replay and live updates must record the same order as the FPM output. */
+	if (route_changes_enabled(&zrouter.route_changes) &&
+	    (original_op == DPLANE_OP_ROUTE_INSTALL || original_op == DPLANE_OP_ROUTE_UPDATE ||
+	     original_op == DPLANE_OP_ROUTE_DELETE) &&
+	    dplane_ctx_get_safi(ctx) == SAFI_UNICAST &&
+	    !dplane_ctx_get_src(ctx)) {
+		memcpy(&message_type, nl_buf + offsetof(struct nlmsghdr, nlmsg_type),
+		       sizeof(message_type));
+		if (message_type != RTM_NEWSRV6LOCALSID &&
+		    message_type != RTM_DELSRV6LOCALSID) {
+			route_change = RC_FPM_ADD;
+			if (original_op == DPLANE_OP_ROUTE_UPDATE)
+				route_change = RC_FPM_UPDATE;
+			else if (original_op == DPLANE_OP_ROUTE_DELETE)
+				route_change = RC_FPM_DELETE;
+			route_changes_record(&zrouter.route_changes, dplane_ctx_get_vrf(ctx),
+					     dplane_ctx_get_dest(ctx)->family, route_change);
+		}
+	}
 
 	return 0;
 }
@@ -3833,6 +3856,7 @@ static int fpm_nl_finish_early(struct fpm_nl_ctx *fnc)
 		    memory_order_seq_cst))
 		return 0;
 
+	route_changes_set_fpm_available(&zrouter.route_changes, false);
 	/* Disable all events and close socket. */
 	EVENT_OFF(fnc->t_lspreset);
 	EVENT_OFF(fnc->t_lspwalk);
@@ -3976,6 +4000,7 @@ static int fpm_nl_new(struct event_loop *tm)
 	if (IS_ZEBRA_DEBUG_DPLANE)
 		zlog_debug("%s register status: %d", prov_name, rv);
 
+	route_changes_set_fpm_available(&zrouter.route_changes, rv == 0);
 	install_node(&fpm_node);
 	install_element(ENABLE_NODE, &fpm_show_counters_cmd);
 	install_element(ENABLE_NODE, &fpm_show_counters_json_cmd);
