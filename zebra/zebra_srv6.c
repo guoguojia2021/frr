@@ -2705,6 +2705,10 @@ void zebra_srv6_terminate(void)
 		list_delete(&srv6.sid_formats);
 	}
 
+	/* Free SRv6 SID lists */
+	if (srv6.sidlists)
+		list_delete(&srv6.sidlists);
+
 	/* alibgp opcode CLI subsystem */
 	zebra_srv6_opcode_finish();
 }
