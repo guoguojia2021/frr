@@ -88,6 +88,7 @@ int zebra_srv6_sidlist_install(struct zapi_srv6_sidlist *sidlist);
 void zebra_srv6_sidlist_uninstall(struct zapi_srv6_sidlist *sidlist);
 void zebra_srv6_sidlist_free(struct zebra_srv6_sidlist *sid_list);
 void zebra_srte_init(void);
+void zebra_srte_terminate(void);
 int zebra_sr_policy_label_update(mpls_label_t label,
 				 enum zebra_sr_policy_update_label_mode mode);
 

@@ -70,10 +70,31 @@ struct zebra_sr_policy *zebra_sr_policy_add(uint32_t color,
 	return policy;
 }
 
+static void zebra_sr_policy_detach_rnh(struct zebra_sr_policy *policy)
+{
+	struct rnh *rnh;
+
+	frr_each (rnh_srte_list, &policy->nht, rnh) {
+		if (rnh->policy == policy)
+			rnh->policy = NULL;
+	}
+	frr_each (rnh_backup_srte_list, &policy->backup_nht, rnh) {
+		if (rnh->backup_policy == policy)
+			rnh->backup_policy = NULL;
+	}
+}
+
 void zebra_sr_policy_del(struct zebra_sr_policy *policy)
 {
 	if (policy->status == ZEBRA_SR_POLICY_UP)
 		zebra_sr_policy_deactivate(policy);
+
+	/* Detach RNHs before the policy disappears, otherwise they keep a
+	 * dangling pointer and zebra_free_rnh() dereferences freed memory. */
+	zebra_sr_policy_detach_rnh(policy);
+	rnh_srte_list_fini(&policy->nht);
+	rnh_backup_srte_list_fini(&policy->backup_nht);
+
 	RB_REMOVE(zebra_sr_policy_instance_head, &zebra_sr_policy_instances,
 		  policy);
 	XFREE(MTYPE_ZEBRA_SR_POLICY, policy);
@@ -1262,7 +1283,9 @@ static void zebra_sr_policy_update(struct zebra_sr_policy *policy,
 
 static void zebra_sr_policy_deactivate(struct zebra_sr_policy *policy)
 {
-	if (is_default_prefix(&policy->node->p))
+	/* Legacy instance policies have no route node; use the endpoint,
+	 * which is identical to node->p for prefix policies. */
+	if (is_default_prefix(&policy->endpoint))
 		policy->status = ZEBRA_SR_POLICY_INIT;
 	else
 		policy->status = ZEBRA_SR_POLICY_DOWN;
@@ -2193,6 +2216,7 @@ void zebra_free_sr_table(struct route_table *table)
 	    && rnh_srte_list_count(&policyRoot->nht) == 0
 	    && rnh_backup_srte_list_count(&policyRoot->backup_nht) == 0
 	    && policyRoot->status == ZEBRA_SR_POLICY_INIT) {
+		zebra_sr_policy_detach_rnh(policyRoot);
 		rnh_srte_list_fini(&policyRoot->nht);
 		rnh_backup_srte_list_fini(&policyRoot->backup_nht);
 		rn->info = NULL;
@@ -2224,6 +2248,7 @@ void zebra_sr_policy_delete_by_prefix(struct zebra_sr_policy *policy)
 
 	if (!is_default_prefix(&policy->node->p)) {
 		rn = policy->node;
+		zebra_sr_policy_detach_rnh(policy);
 		rnh_srte_list_fini(&policy->nht);
 		rnh_backup_srte_list_fini(&policy->backup_nht);
 		rn->info = NULL;
@@ -2370,4 +2395,40 @@ void zebra_srte_init(void)
 	srte_table_hash->max_size = 1000;
 
 	hook_register(zserv_client_close, zebra_srte_client_close_cleanup);
+}
+
+static void srte_table_key_free(void *arg)
+{
+	struct srte_table_key *key = arg;
+	struct zebra_sr_policy *policy;
+	struct route_node *rn;
+
+	if (key->table) {
+		for (rn = route_top(key->table); rn; rn = route_next(rn)) {
+			policy = rn->info;
+			if (!policy)
+				continue;
+			rn->info = NULL;
+			if (policy->status == ZEBRA_SR_POLICY_UP)
+				zebra_sr_policy_deactivate(policy);
+			zebra_sr_policy_detach_rnh(policy);
+			rnh_srte_list_fini(&policy->nht);
+			rnh_backup_srte_list_fini(&policy->backup_nht);
+			XFREE(MTYPE_ZEBRA_SR_POLICY, policy);
+		}
+		route_table_finish(key->table);
+	}
+	XFREE(MTYPE_ZEBRA_SR_POLICY, key);
+}
+
+void zebra_srte_terminate(void)
+{
+	struct zebra_sr_policy *policy, *tmp;
+
+	RB_FOREACH_SAFE (policy, zebra_sr_policy_instance_head,
+			 &zebra_sr_policy_instances, tmp)
+		zebra_sr_policy_del(policy);
+
+	if (srte_table_hash)
+		hash_clean_and_free(&srte_table_hash, srte_table_key_free);
 }

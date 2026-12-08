@@ -271,6 +271,7 @@ void zebra_finalize(struct event *dummy)
 	ns_walk_func(zebra_ns_kernel_shutdown, NULL, NULL);
 
 	zebra_rib_terminate();
+	zebra_srte_terminate();
 	zebra_router_terminate();
 
 	zebra_mpls_terminate();

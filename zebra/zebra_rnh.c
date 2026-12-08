@@ -208,10 +208,14 @@ static void zebra_rnh_store_in_srte_table(struct rnh *rnh,
 
 static void zebra_rnh_remove_from_srte_table(struct rnh *rnh)
 {
-	if (rnh->policy)
+	if (rnh->policy) {
 		rnh_srte_list_del(&rnh->policy->nht, rnh);
-	if (rnh->backup_policy)
+		rnh->policy = NULL;
+	}
+	if (rnh->backup_policy) {
 		rnh_backup_srte_list_del(&rnh->backup_policy->backup_nht, rnh);
+		rnh->backup_policy = NULL;
+	}
 }
 
 void zebra_rnh_info_add(struct route_node *dest, struct rnh *pi)
