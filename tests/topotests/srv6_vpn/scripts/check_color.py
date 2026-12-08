@@ -124,10 +124,10 @@ luCommand(
     "Op: set policy on pe3",
 )
 time.sleep(10)
-# install route from ce1
+# install route from ce1 (connected /32s: bgpd rejects `redistribute sharp`)
 luCommand(
     "ce1",
-    'vtysh -c "sharp install routes 33.0.0.0 nexthop 192.168.1.2 2"',
+    "ip -batch - <<'EOF'\naddr add 33.0.0.0/32 dev lo\naddr add 33.0.0.1/32 dev lo\nEOF",
     ".",
     "fail",
     "Op: install route from ce1",

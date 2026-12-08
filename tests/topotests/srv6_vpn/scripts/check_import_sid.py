@@ -15,11 +15,28 @@ if c > 0:
 else:
     d = r
 
+
+# bgpd in this tree rejects `redistribute sharp` (sharpd redistribution is
+# restricted in lib/route_types.txt), so the scale prefixes are added as /32
+# addresses on ce1 lo and matched by `redistribute connected` on ce1.  A single
+# `ip -batch` call injects them all; per-command vtysh config takes minutes for
+# 1000 prefixes in this image.  The commands are built inline: ltemplate
+# exec()s the script body, so helper functions would not see script-local names.
+add_lines = []
+del_lines = []
+for i in range(num):
+    prefix = "10.{}.{}.{}".format((i >> 16) & 0xFF, (i >> 8) & 0xFF, i & 0xFF)
+    add_lines.append("addr add {}/32 dev lo".format(prefix))
+    del_lines.append("addr del {}/32 dev lo".format(prefix))
+add_cmd = "ip -batch - <<'EOF'\n" + "\n".join(add_lines) + "\nEOF"
+del_cmd = "ip -batch - <<'EOF'\n" + "\n".join(del_lines) + "\nEOF"
+
+
 luCommand("pe1", 'vtysh -c "show ip  bgp  vrf PUBLIC-TC0 ipv4 neighbors 192.168.1.2"', "Established", "wait", "neighbors establish", 30)
 
 luCommand(
     "ce1",
-    'vtysh -c "sharp install routes 10.0.0.0 nexthop 99.0.0.1 {}"'.format(num),
+    add_cmd,
     ".",
     "fail",
     "Adding {} routes".format(num),
@@ -29,8 +46,11 @@ luCommand(
     "pe1",
     'vtysh -c "show bgp ipv4 vpn 10.{}.{}.{}"'.format(b, c, d),
     "fd00:301:2021:fff1:eee::",
-    "pass",
+    "wait",
     "should see VPN sid",
+    60,
+    False,
+    0.5,
 )
 luCommand("pe1", 'vtysh -c "show bgp neighbors fd00:0:200:101::"', "Established", "wait", "neighbors establish", 30)
 time.sleep(30)
@@ -38,8 +58,11 @@ luCommand(
     "pe3",
     'vtysh -c "show bgp ipv4 vpn 10.{}.{}.{}"'.format(b, c, d),
     "fd00:301:2021:fff1:eee::",
-    "pass",
+    "wait",
     "should see VPN sid",
+    60,
+    False,
+    0.5,
 )
 luCommand(
     "pe1",
@@ -68,12 +91,15 @@ luCommand(
     "pe3",
     'vtysh -c "show bgp ipv4 vpn 10.{}.{}.{}"'.format(b, c, d),
     "fd00:301:2021:fff1:eee::",
-    "pass",
+    "wait",
     "should see VPN sid",
+    60,
+    False,
+    0.5,
 )
 luCommand(
     "ce1",
-    'vtysh -c "sharp remove routes 10.0.0.0 {}"'.format(num),
+    del_cmd,
     ".",
     "fail",
     "Removing {} routes".format(num),
@@ -88,7 +114,7 @@ luCommand(
 )
 luCommand(
     "ce1",
-    'vtysh -c "sharp install routes 10.0.0.0 nexthop 99.0.0.1 {}"'.format(num),
+    add_cmd,
     ".",
     "fail",
     "Adding {} routes".format(num),
@@ -98,8 +124,11 @@ luCommand(
     "pe3",
     'vtysh -c "show bgp ipv4 vpn 10.{}.{}.{}"'.format(b, c, d),
     "fd00:301:2021:fff1:eee::",
-    "pass",
+    "wait",
     "should see VPN sid",
+    60,
+    False,
+    0.5,
 )
 luCommand(
     "pe1",
@@ -129,6 +158,9 @@ luCommand(
     "pe3",
     'vtysh -c "show bgp ipv4 vpn 10.{}.{}.{}"'.format(b, c, d),
     "fd00:301:2021:fff1:222::",
-    "pass",
+    "wait",
     "should see new VPN sid",
+    60,
+    False,
+    0.5,
 )

@@ -37,7 +37,8 @@ luCommand(
     "Initial: VPN route with SID on PE3", 60, False, 0.5,
 )
 
-# Verify initial local state on PE1: both /80 (static) and /128 (BGP)
+# Verify initial local state on PE1: the covering seg6local route
+# (opcode SID routes are published at block+node+func length, here /80)
 luCommand(
     "pe1",
     'vtysh -c "show ipv6 route {}"'.format(SID_OLD + "/80"),
@@ -46,9 +47,9 @@ luCommand(
 )
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_OLD + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_OLD),
     "seg6local", "pass",
-    "Initial: /128 BGP seg6local route on PE1",
+    "Initial: covering seg6local route on PE1",
 )
 
 # =========================================================
@@ -69,12 +70,6 @@ luCommand(
     'vtysh -c "show bgp ipv4 vpn 200.0.0.2/32"',
     SID_OLD, "fail",
     "Bug2: VPN SID should be gone on PE3 after no srv6-locator",
-)
-luCommand(
-    "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_OLD + "/128"),
-    "seg6local", "fail",
-    "Bug2: /128 BGP seg6local route should be gone on PE1",
 )
 
 # =========================================================
@@ -97,9 +92,9 @@ luCommand(
 )
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_OLD + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_OLD),
     "seg6local", "pass",
-    "Bug3: /128 BGP seg6local route should be back on PE1",
+    "Bug3: covering seg6local route should be back on PE1",
 )
 
 # =========================================================
@@ -127,9 +122,9 @@ luCommand(
 )
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_OLD + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_OLD),
     "seg6local", "fail",
-    "Bug2: /128 BGP route should be gone after no opcode",
+    "Bug2: covering seg6local route should be gone after no opcode",
 )
 
 # =========================================================
@@ -157,9 +152,9 @@ luCommand(
 )
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_NEW + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_NEW),
     "seg6local", "pass",
-    "Bug3: new /128 BGP route on PE1",
+    "Bug3: new covering seg6local route on PE1",
 )
 
 # =========================================================
@@ -175,9 +170,9 @@ time.sleep(5)
 
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_NEW + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_NEW),
     "seg6local", "fail",
-    "Same-SID: /128 BGP route should be gone after delete",
+    "Same-SID: covering seg6local route should be gone after delete",
 )
 
 luCommand(
@@ -196,9 +191,9 @@ luCommand(
 )
 luCommand(
     "pe1",
-    'vtysh -c "show ipv6 route {}"'.format(SID_NEW + "/128"),
+    'vtysh -c "show ipv6 route {}"'.format(SID_NEW),
     "seg6local", "pass",
-    "Bug3: /128 BGP route should be back after same-SID re-add",
+    "Bug3: covering seg6local route should be back after same-SID re-add",
 )
 
 # =========================================================

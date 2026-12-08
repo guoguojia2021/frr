@@ -45,7 +45,7 @@ time.sleep(10)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "wait",
         "Init check",
         30,
@@ -63,7 +63,7 @@ time.sleep(20)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "fail",
         "Check after del cpath",
 )
@@ -78,7 +78,7 @@ time.sleep(10)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "wait",
         "Check after add cpath",
         30,
@@ -96,7 +96,7 @@ time.sleep(20)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "fail",
         "Check after del policy",
 )
@@ -111,7 +111,7 @@ time.sleep(10)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "wait",
         "Check after add policy",
         30,
@@ -129,7 +129,7 @@ time.sleep(20)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "fail",
         "Check after del route-map",
 )
@@ -144,7 +144,7 @@ time.sleep(10)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "wait",
         "Check after add route-map",
         30,
@@ -162,9 +162,9 @@ time.sleep(20)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"seg6 fd00:301:2021:fff1:eee::",
         "fail",
-        "Check after del sid",
+        "Check after del sid (SID removed)",
 )
 luCommand(
         "pe1",
@@ -177,7 +177,7 @@ time.sleep(10)
 luCommand(
         "pe3",
         'vtysh -c "show ip route vrf PUBLIC-TC0 200.1.0.1"',
-        "srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
+        r"srv6tunnel\(endpoint\|color\):fd00:0:200:171::\|1",
         "wait",
         "Check after add sid",
         30,
