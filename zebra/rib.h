@@ -414,6 +414,7 @@ struct zebra_trackroute_node {
 	struct prefix p;
 	char *eventname;
 };
+void zebra_track_routes_terminate(void);
 void rib_update_finish(void);
 
 int route_entry_update_nhe(struct route_entry *re,

@@ -4806,6 +4806,24 @@ static bool zebra_track_list_remove_entry(struct list *list, struct prefix *p, v
 	return false;
 }
 
+/* Release the tracked-route list and every entry it owns. */
+void zebra_track_routes_terminate(void)
+{
+	struct zebra_trackroute_node *trackp;
+	struct listnode *node, *nnode;
+
+	if (!zebra_track_routes)
+		return;
+
+	for (ALL_LIST_ELEMENTS(zebra_track_routes, node, nnode, trackp)) {
+		listnode_delete(zebra_track_routes, trackp);
+		XFREE(MTYPE_TRACKLIST, trackp->eventname);
+		XFREE(MTYPE_TRACKLIST, trackp);
+	}
+
+	list_delete(&zebra_track_routes);
+}
+
 /* debug bgp bestpath */
 DEFUN (zebra_track_route,
        zebra_track_route_cmd,

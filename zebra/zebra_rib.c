@@ -6081,6 +6081,8 @@ void zebra_rib_terminate(void)
 
 		ctx = dplane_ctx_dequeue(&rib_dplane_q);
 	}
+
+	zebra_track_routes_terminate();
 }
 
 /*
