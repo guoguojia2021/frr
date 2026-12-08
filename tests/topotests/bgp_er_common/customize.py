@@ -21,7 +21,7 @@
 # OF THIS SOFTWARE.
 #
 
-"""
+r"""
 customize.py: Simple FRR SRV6 TE-POLICY test topology
 
     +-----+-----+         +-----+-----+                                      +-----+-----+                        

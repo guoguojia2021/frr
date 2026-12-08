@@ -26,7 +26,7 @@ def ifname_to_ifindex(ifname):
         "ip link show %s" % ifname, shell=True, universal_newlines=True
     )
     first_line = output.split("\n")[0]
-    re_index = re.search("^(\d+):", first_line)
+    re_index = re.search(r"^(\d+):", first_line)
 
     if re_index:
         return int(re_index.group(1))

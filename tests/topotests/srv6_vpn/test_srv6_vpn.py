@@ -35,7 +35,7 @@ from lib.ltemplate import *
 # name so the local redefinition at the end of this file collects last.
 del test_memory_leak
 
-pytestmark = [pytest.mark.bgpd, pytest.mark.ospfd, pytest.mark.esr, pytest.mark.srv6]
+pytestmark = [pytest.mark.bgpd, pytest.mark.esr, pytest.mark.srv6]
 
 
 def test_check_vpn_sid():

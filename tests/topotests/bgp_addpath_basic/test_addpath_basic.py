@@ -23,7 +23,7 @@ Test if AddPath RX direction is not negotiated via AddPath capability.
 """
 
 
-"""
+r"""
 topology:
       +----------------------+   
       |         r2           |   
