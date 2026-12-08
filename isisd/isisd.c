@@ -20,6 +20,7 @@
 #include "hash.h"
 #include "filter.h"
 #include "plist.h"
+#include "affinitymap.h"
 #include "stream.h"
 #include "prefix.h"
 #include "table.h"
@@ -772,6 +773,7 @@ void isis_terminate(void)
 	struct listnode *node, *nnode;
 
 	bfd_protocol_integration_set_shutdown(true);
+	affinity_map_finish();
 
 	if (listcount(im->isis) == 0)
 		return;

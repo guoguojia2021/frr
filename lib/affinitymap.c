@@ -90,6 +90,21 @@ void affinity_map_unset(const char *name)
 	}
 }
 
+void affinity_map_finish(void)
+{
+	struct listnode *node, *nnode;
+	struct affinity_map *map;
+
+	if (!affinity_map_master.maps)
+		return;
+
+	for (ALL_LIST_ELEMENTS(affinity_map_master.maps, node, nnode, map)) {
+		listnode_delete(affinity_map_master.maps, map);
+		affinity_map_free(map);
+	}
+	list_delete(&affinity_map_master.maps);
+}
+
 struct affinity_map *affinity_map_get(const char *name)
 {
 	struct listnode *node;

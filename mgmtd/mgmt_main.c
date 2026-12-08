@@ -112,6 +112,8 @@ static __attribute__((__noreturn__)) void mgmt_exit(int status)
 	/* it only makes sense for this to be called on a clean exit */
 	assert(status == 0);
 
+	affinity_map_finish();
+
 	frr_early_fini();
 
 	/* stop pthreads (if any) */

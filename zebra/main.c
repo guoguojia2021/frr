@@ -278,6 +278,7 @@ void zebra_finalize(struct event *dummy)
 	zebra_pw_terminate();
 
 	zebra_srv6_terminate();
+	affinity_map_finish();
 
 	label_manager_terminate();
 
