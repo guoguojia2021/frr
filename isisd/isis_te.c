@@ -1328,8 +1328,14 @@ static int lsp_to_edge_cb(const uint8_t *id, uint32_t metric, bool old_metric,
 	attr->metric = metric;
 	SET_FLAG(attr->flags, LS_ATTR_METRIC);
 
-	attr->mt_id = args->mt_id;
-	SET_FLAG(attr->flags, LS_ATTR_MT_ID);
+	/*
+	 * Only flag non-default topologies: MT-ID 0 is omitted on the wire
+	 * (RFC 9552 §5.2.2.1), and originators only advertise a non-zero MT-ID.
+	 */
+	if (args->mt_id != 0) {
+		attr->mt_id = args->mt_id;
+		SET_FLAG(attr->flags, LS_ATTR_MT_ID);
+	}
 
 	/* Get corresponding Edge from Link State Data Base */
 	edge = get_edge(args->ted, attr);
