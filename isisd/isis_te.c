@@ -130,17 +130,20 @@ void isis_mpls_te_disable(struct isis_area *area)
 	if (!area->mta)
 		return;
 
-	/* If export is enabled, flush TED to remove BGP-LS routes first */
-	if (IS_EXPORT_TE(area->mta)) {
+	/* Notify BGP-LS about all TED entries before dropping them */
+	if (area->mta->ted && zclient)
 		isis_te_flush_ted(area);
+
+	if (IS_EXPORT_TE(area->mta)) {
 		isis_zebra_ls_register(false);
 		area->mta->export = false;
 	}
 
 	area->mta->status = disable;
 
-	/* Remove Link State Database */
-	ls_ted_clean(area->mta->ted);
+	/* Remove Link State Database contents */
+	if (area->mta->ted)
+		ls_ted_clear(area->mta->ted);
 
 	/* Disable Extended SubTLVs on all circuit */
 	for (ALL_LIST_ELEMENTS_RO(area->circuit_list, node, circuit)) {

@@ -919,6 +919,12 @@ extern void ls_ted_del_all(struct ls_ted **ted);
  */
 extern void ls_ted_clean(struct ls_ted *ted);
 
+/*
+ * Remove all Vertices, Edges and Subnets from the TED, but keep the TED
+ * object itself so it can be repopulated later.
+ */
+extern void ls_ted_clear(struct ls_ted *ted);
+
 /**
  * Connect Source and Destination Vertices by given Edge. Only non NULL source
  * and destination vertices are connected.
