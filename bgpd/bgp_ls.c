@@ -912,8 +912,10 @@ void bgp_ls_zebra_connected(struct bgp *bgp)
 		return;
 
 	if (bgp_ls_is_registered(bgp)) {
-		if (ls_register(zclient, false) != 0)
+		if (ls_register(zclient, false) != 0) {
 			zlog_warn("BGP-LS: Failed to re-register with link-state database on zebra reconnect");
+			return;
+		}
 		if (zclient_opaque_request_notify(zclient, LINK_STATE_SYNC) ==
 		    ZCLIENT_SEND_FAILURE)
 			zlog_warn("BGP-LS: Failed to re-request link-state producer notifications");
