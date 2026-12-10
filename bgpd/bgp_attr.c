@@ -4367,10 +4367,26 @@ size_t bgp_packet_mpattr_start(struct stream *s, struct peer *peer, afi_t afi,
 			stream_putc(s, 0); /* no nexthop for flowspec */
 			break;
 		case SAFI_BGP_LS:
-			stream_putc(s, attr->mp_nexthop_len);
-			stream_put(s, &attr->mp_nexthop_global, IPV6_MAX_BYTELEN);
-			if (attr->mp_nexthop_len == BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL)
-				stream_put(s, &attr->mp_nexthop_local, IPV6_MAX_BYTELEN);
+			switch (attr->mp_nexthop_len) {
+			case IPV4_MAX_BYTELEN:
+				stream_putc(s, IPV4_MAX_BYTELEN);
+				stream_put(s, &attr->mp_nexthop_global_in,
+					   IPV4_MAX_BYTELEN);
+				break;
+			case BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL:
+				stream_putc(s, BGP_ATTR_NHLEN_IPV6_GLOBAL_AND_LL);
+				stream_put(s, &attr->mp_nexthop_global,
+					   IPV6_MAX_BYTELEN);
+				stream_put(s, &attr->mp_nexthop_local,
+					   IPV6_MAX_BYTELEN);
+				break;
+			case IPV6_MAX_BYTELEN:
+			default:
+				stream_putc(s, IPV6_MAX_BYTELEN);
+				stream_put(s, &attr->mp_nexthop_global,
+					   IPV6_MAX_BYTELEN);
+				break;
+			}
 			break;
 		case SAFI_UNSPEC:
 		case SAFI_MAX:

@@ -96,8 +96,7 @@ inline struct bgp_dest *bgp_dest_unlock_node(struct bgp_dest *dest)
 		}
 		if (dest->ls_nlri) {
 			if (rt->bgp && rt->bgp->ls_info)
-				bgp_ls_nlri_hash_del(&rt->bgp->ls_info->nlri_hash, dest->ls_nlri);
-			bgp_ls_nlri_free(dest->ls_nlri);
+				bgp_ls_nlri_unintern(&dest->ls_nlri);
 		}
 		if (dest->mpath)
 			bgp_path_info_mpath_free(&dest->mpath);

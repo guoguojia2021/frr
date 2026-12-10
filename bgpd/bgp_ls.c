@@ -756,8 +756,15 @@ int bgp_nlri_parse_ls(struct peer *peer, struct attr *attr, struct bgp_nlri *pac
 	struct bgp_dest *dest;
 	int ret = BGP_NLRI_PARSE_OK;
 
-	if (!peer || !peer->bgp || !peer->bgp->ls_info || !packet)
+	if (!peer || !peer->bgp || !packet)
 		return BGP_NLRI_PARSE_ERROR;
+
+	if (!peer->bgp->ls_info) {
+		if (BGP_DEBUG(linkstate, LINKSTATE))
+			zlog_debug("%s: BGP-LS not enabled for this instance, ignoring",
+				   peer->host);
+		return BGP_NLRI_PARSE_OK;
+	}
 
 	s = stream_new(packet->length);
 	stream_put(s, packet->nlri, packet->length);
@@ -780,24 +787,39 @@ int bgp_nlri_parse_ls(struct peer *peer, struct attr *attr, struct bgp_nlri *pac
 			goto done;
 		}
 
-		ls_entry = bgp_ls_nlri_get(&peer->bgp->ls_info->nlri_hash, peer->bgp, nlri);
-
 		memset(&p, 0, sizeof(p));
 		p.family = AF_UNSPEC;
 		p.prefixlen = 32;
-		p.u.val32[0] = ls_entry->id;
 
 		if (attr) {
+			ls_entry = bgp_ls_nlri_get(&peer->bgp->ls_info->nlri_hash, peer->bgp,
+						   nlri);
+			p.u.val32[0] = ls_entry->id;
+
 			dest = bgp_afi_node_get(bgp_get_default()->rib[AFI_BGP_LS][SAFI_BGP_LS],
 						AFI_BGP_LS, SAFI_BGP_LS, &p, NULL);
+			if (dest->ls_nlri)
+				bgp_ls_nlri_unintern(&dest->ls_nlri);
 			dest->ls_nlri = ls_entry;
 
 			bgp_update(peer, &p, 0, attr, packet->afi, packet->safi, ZEBRA_ROUTE_BGP,
 				   BGP_ROUTE_NORMAL, NULL, NULL, 0, 0, NULL);
 			bgp_dest_unlock_node(dest);
-		} else
+		} else {
+			ls_entry = bgp_ls_nlri_lookup(&peer->bgp->ls_info->nlri_hash,
+						      nlri);
+			if (!ls_entry) {
+				if (BGP_DEBUG(linkstate, LINKSTATE))
+					zlog_debug("%s: BGP-LS WITHDRAW for unknown NLRI type=%u",
+						   peer->host, nlri->nlri_type);
+				bgp_ls_nlri_free(nlri);
+				continue;
+			}
+
+			p.u.val32[0] = ls_entry->id;
 			bgp_withdraw(peer, &p, 0, packet->afi, packet->safi, ZEBRA_ROUTE_BGP,
 				     BGP_ROUTE_NORMAL, NULL, NULL, 0);
+		}
 
 		if (BGP_DEBUG(linkstate, LINKSTATE))
 			zlog_debug("%s processed BGP-LS %s NLRI type=%u", peer->host,

@@ -2477,6 +2477,13 @@ static int peer_activate_af(struct peer *peer, afi_t afi, safi_t safi)
 		return 1;
 	}
 
+	if (afi == AFI_BGP_LS && safi == SAFI_BGP_LS &&
+	    peer->bgp->inst_type != BGP_INSTANCE_TYPE_DEFAULT) {
+		flog_err(EC_BGP_LS_PACKET,
+			 "BGP-LS is only supported in the default VRF");
+		return 1;
+	}
+
 	/* Do not activate a peer for both SAFI_UNICAST and SAFI_LABELED_UNICAST
 	 */
 	if ((safi == SAFI_UNICAST && peer->afc[afi][SAFI_LABELED_UNICAST])
@@ -2558,11 +2565,19 @@ int peer_activate(struct peer *peer, afi_t afi, safi_t safi)
 	struct bgp *bgp;
 	safi_t safi_check;
 
+	bgp = peer->bgp;
+
+	/* Reject the whole activation before touching any peer-group state. */
+	if (afi == AFI_BGP_LS && safi == SAFI_BGP_LS &&
+	    bgp->inst_type != BGP_INSTANCE_TYPE_DEFAULT) {
+		flog_err(EC_BGP_LS_PACKET,
+			 "BGP-LS is only supported in the default VRF");
+		return 1;
+	}
+
 	/* Nothing to do if we've already activated this peer */
 	if (peer->afc[afi][safi])
 		return ret;
-
-	bgp = peer->bgp;
 
 	/* This is a peer-group so activate all of the members of the
 	 * peer-group as well */

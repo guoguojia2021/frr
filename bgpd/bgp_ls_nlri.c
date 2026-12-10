@@ -10,6 +10,7 @@
 #include "bgpd/bgp_ls_nlri.h"
 #include "bgpd/bgp_errors.h"
 #include "bgpd/bgp_debug.h"
+#include "lib/id_alloc.h"
 #include "lib/iso.h"
 
 DEFINE_MTYPE(BGPD, BGP_LS_NLRI, "BGP-LS NLRI");
@@ -1554,6 +1555,7 @@ void bgp_ls_nlri_unintern(struct bgp_ls_nlri **pls_nlri)
 	ls_nlri->refcnt--;
 
 	if (ls_nlri->refcnt == 0) {
+		idalloc_free(bgp->ls_info->allocator, ls_nlri->id);
 		bgp_ls_nlri_hash_del(&bgp->ls_info->nlri_hash, ls_nlri);
 		bgp_ls_nlri_free(ls_nlri);
 		*pls_nlri = NULL;

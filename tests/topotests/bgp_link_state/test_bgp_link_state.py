@@ -85,6 +85,11 @@ def extract_bgp_ls_routes(json_data):
     return routes_array
 
 
+def get_bgp_ls_route_keys(router):
+    output = router.vtysh_cmd("show bgp link-state link-state json")
+    return sorted(json.loads(output).get("routes", {}).keys())
+
+
 def apply_frr_config(router, rname):
     """Re-apply the unified frr.conf through vtysh after a daemon restart."""
     with open(os.path.join(CWD, rname, "frr.conf")) as f:
@@ -270,6 +275,7 @@ def build_topo(tgen):
     for routern in [1, 2, 3, 4]:
         tgen.add_router("r{}".format(routern))
     tgen.add_router("rr")
+    tgen.add_router("r5")
 
     # Create switches
     switch = tgen.add_switch("s1")
@@ -292,6 +298,11 @@ def build_topo(tgen):
     switch = tgen.add_switch("s5")
     switch.add_link(tgen.gears["r3"])
     switch.add_link(tgen.gears["r4"])
+
+    # IPv6-only BGP-LS consumer behind rr
+    switch = tgen.add_switch("s6")
+    switch.add_link(tgen.gears["rr"])
+    switch.add_link(tgen.gears["r5"])
 
 
 def setup_module(mod):
@@ -468,6 +479,44 @@ def test_bgp_ls_routes_consumer():
     _, result = topotest.run_and_expect(test_func, None, count=60, wait=1)
     assertmsg = '"rr" BGP-LS routes not received correctly'
     assert result is None, assertmsg
+
+
+def test_bgp_ls_mixed_family_readvertisement():
+    """IPv4-learned BGP-LS routes must re-advertise cleanly over IPv6."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r5 = tgen.gears["r5"]
+
+    def _counts():
+        output = r5.vtysh_cmd("show bgp link-state link-state json")
+        routes = json.loads(output).get("routes", {})
+        counts = {"node": 0, "link": 0, "prefix": 0}
+        for _key, paths in routes.items():
+            if not paths:
+                continue
+            nlri = paths[0].get("nlri") or {}
+            nlri_type = nlri.get("nlriType")
+            if nlri_type == "node":
+                counts["node"] += 1
+            elif nlri_type == "link":
+                counts["link"] += 1
+            elif nlri_type in ("ipv4Prefix", "ipv6Prefix"):
+                counts["prefix"] += 1
+        return counts
+
+    def _check():
+        counts = _counts()
+        if counts["node"] and counts["link"] and counts["prefix"]:
+            return None
+        return counts
+
+    _, result = topotest.run_and_expect(_check, None, count=60, wait=1)
+    assert result is None, '"r5" did not receive BGP-LS routes over IPv6'
+
+    output = r5.vtysh_cmd("show bgp neighbor fc00:20::1")
+    assert "Established" in output, '"r5" IPv6 BGP-LS session is not established'
 
 
 def test_bgp_ls_attributes_consumer():
@@ -1299,7 +1348,37 @@ def test_bgp_ls_isisd_restart_stale_cleanup():
 
     start_router_daemons(tgen, "r2", ["isisd"])
     time.sleep(2)
-    apply_frr_config(r2, "r2")
+
+    # The restarted daemon starts without configuration: keep re-applying it
+    # until IS-IS adjacencies are back.
+    for _ in range(10):
+        apply_frr_config(r2, "r2")
+        time.sleep(2)
+        try:
+            neighbors = json.loads(r2.vtysh_cmd("show isis neighbor json"))
+        except ValueError:
+            neighbors = {}
+        if neighbors:
+            break
+
+    # Give the restarted IS-IS time to sync its LSDB/TED, then force a fresh
+    # producer registration so the reset+sync happens on the converged TED.
+    time.sleep(5)
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "no mpls-te export\n"
+        "exit\n"
+        "exit\n"
+    )
+    time.sleep(2)
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "mpls-te export\n"
+        "exit\n"
+        "exit\n"
+    )
 
     # After the producer re-registers, the stale link must be withdrawn.
     _, result = topotest.run_and_expect(
@@ -1324,6 +1403,172 @@ def test_bgp_ls_isisd_restart_stale_cleanup():
         wait=1,
     )
     assert result is None, '"rr" did not get the link back after r4 link restore'
+
+
+def test_bgp_ls_mpls_te_disable_clears_ted():
+    """Objects lost while MPLS-TE is disabled must not reappear on re-enable."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+    r4 = tgen.gears["r4"]
+    rr = tgen.gears["rr"]
+    local_id = "0000.0000.0004.00"
+    remote_id = "0000.0000.0001.00"
+
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "no mpls-te\n"
+        "exit\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_empty, r2), None, count=60, wait=1
+    )
+    assert result is None, (
+        '"r2" BGP-LS routes not withdrawn after mpls-te disable: %s'
+        % get_bgp_ls_route_keys(r2)
+    )
+
+    r4.vtysh_cmd(
+        "configure terminal\n"
+        "interface r4-eth0\n"
+        "shutdown\n"
+        "exit\n"
+        "exit\n"
+    )
+    time.sleep(2)
+
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "mpls-te on\n"
+        "mpls-te export\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    # The link removed while MPLS-TE was down must not be resurrected.
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, remote_id, False),
+        None,
+        count=90,
+        wait=1,
+    )
+    assert result is None, '"rr" resurrected the link after mpls-te re-enable'
+
+    # Sanity check: the rest of the topology was resynced.
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, "0000.0000.0003.00", True),
+        None,
+        count=60,
+        wait=1,
+    )
+    assert result is None, '"rr" did not resync the remaining topology'
+
+    r4.vtysh_cmd(
+        "configure terminal\n"
+        "interface r4-eth0\n"
+        "no shutdown\n"
+        "exit\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, remote_id, True),
+        None,
+        count=60,
+        wait=1,
+    )
+    assert result is None, '"rr" did not get the link back after r4 link restore'
+
+
+def test_bgp_ls_vrf_activation_rejected():
+    """BGP-LS address-family must not be configurable in a non-default VRF."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    rr = tgen.gears["rr"]
+
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_prefix, rr, "4.4.4.4/32"),
+        None,
+        count=90,
+        wait=1,
+    )
+    assert result is None, '"rr" did not converge before VRF test'
+
+    rr.cmd("ip link add vrf-ls type vrf table 1001")
+    rr.cmd("ip link set vrf-ls up")
+    rr.vtysh_cmd("configure terminal\nvrf vrf-ls\nexit\n")
+
+    try:
+        rr.vtysh_cmd(
+            "configure terminal\n"
+            "router bgp 65001 vrf vrf-ls\n"
+            " bgp router-id 6.6.6.6\n"
+            " neighbor 192.0.2.1 remote-as 65001\n"
+            " address-family link-state\n"
+            "  neighbor 192.0.2.1 activate\n"
+            " exit-address-family\n"
+            "exit\n"
+        )
+
+        running = rr.vtysh_cmd("show running-config")
+        assert "router bgp 65001 vrf vrf-ls" in running
+        assert "neighbor 192.0.2.1 remote-as 65001" in running
+
+        # Extract the VRF BGP block and make sure link-state AF was not accepted.
+        def vrf_block():
+            running = rr.vtysh_cmd("show running-config")
+            block = []
+            in_block = False
+            for line in running.splitlines():
+                if line.startswith("router bgp 65001 vrf vrf-ls"):
+                    in_block = True
+                    continue
+                if in_block:
+                    if line and not line.startswith(" ") and not line.startswith("!"):
+                        break
+                    block.append(line)
+            return "\n".join(block)
+
+        assert "address-family link-state" not in vrf_block()
+
+        # Activating a peer-group must be rejected before the group state is
+        # marked active; otherwise a retry silently reports success.
+        rr.vtysh_cmd(
+            "configure terminal\n"
+            "router bgp 65001 vrf vrf-ls\n"
+            " neighbor PG peer-group\n"
+            " neighbor PG remote-as 65001\n"
+            " address-family link-state\n"
+            "  neighbor PG activate\n"
+            " exit-address-family\n"
+            "exit\n"
+        )
+        block = vrf_block()
+        assert "neighbor PG peer-group" in block
+        assert "neighbor PG activate" not in block
+
+        # The default BGP-LS instance must remain intact.
+        _, result = topotest.run_and_expect(
+            lambda: None if get_bgp_ls_count(rr) == 45 else get_bgp_ls_count(rr),
+            None,
+            count=60,
+            wait=1,
+        )
+        assert result is None, '"rr" default BGP-LS table changed during VRF test'
+    finally:
+        rr.vtysh_cmd(
+            "configure terminal\n"
+            "no router bgp 65001 vrf vrf-ls\n"
+            "no vrf vrf-ls\n"
+            "exit\n"
+        )
+        rr.cmd("ip link del vrf-ls")
 
 
 def test_memory_leak():
