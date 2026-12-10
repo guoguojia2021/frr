@@ -4739,9 +4739,18 @@ static int bgp_zebra_opaque_notif_handler(ZAPI_CALLBACK_ARGS)
 	}
 
 	if (BGP_DEBUG(zebra, ZEBRA) || BGP_DEBUG(linkstate, LINKSTATE))
-		zlog_debug("BGP-LS: Link State producer registered, requesting initial sync");
+		zlog_debug("BGP-LS: Link State producer proto %u registered, resetting TED and requesting sync",
+			   info.proto);
 
-	bgp_ls_request_sync(bgp);
+	/*
+	 * The producer may have lost objects while it was down. Ask for a full
+	 * sync first: only drop the stale TED entries (and withdraw their
+	 * routes) if zebra accepted the request, so a failed send does not
+	 * leave the TED empty until the next producer registration or zebra
+	 * reconnect. The sync responses are read after this handler returns.
+	 */
+	if (bgp_ls_request_sync(bgp))
+		bgp_ls_reset_producer(bgp, info.proto);
 	return 0;
 }
 

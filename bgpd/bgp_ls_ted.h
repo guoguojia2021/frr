@@ -212,4 +212,20 @@ extern int bgp_ls_process_message(struct bgp *bgp, struct ls_message *msg);
  */
 extern void bgp_ls_withdraw_ted(struct bgp *bgp);
 
+/*
+ * Remove all TED entries owned by a producer protocol and withdraw their
+ * BGP-LS routes. Called when a producer (re)registers.
+ *
+ * @param bgp - BGP instance
+ * @param proto - ZEBRA_ROUTE_* producer protocol
+ */
+extern void bgp_ls_reset_producer(struct bgp *bgp, uint8_t proto);
+
+/**
+ * Drop all tracked originated Node NLRI records.
+ *
+ * @param bgp - BGP instance
+ */
+extern void bgp_ls_node_records_clear(struct bgp *bgp);
+
 #endif /* _FRR_BGP_LS_TED_H */

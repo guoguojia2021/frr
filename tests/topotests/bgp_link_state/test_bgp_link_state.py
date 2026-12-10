@@ -46,6 +46,7 @@ import pytest
 # pylint: disable=C0413
 # Import topogen and topotest helpers
 from lib import topotest
+from lib.common_config import kill_router_daemons, start_router_daemons
 from lib.topogen import Topogen, TopoRouter, get_topogen
 from lib.topolog import logger
 
@@ -82,6 +83,36 @@ def extract_bgp_ls_routes(json_data):
         routes_array = json_data
 
     return routes_array
+
+
+def apply_frr_config(router, rname):
+    """Re-apply the unified frr.conf through vtysh after a daemon restart."""
+    with open(os.path.join(CWD, rname, "frr.conf")) as f:
+        lines = [
+            line
+            for line in f.read().splitlines()
+            if line.strip() and not line.lstrip().startswith("!")
+        ]
+    router.vtysh_cmd("configure terminal\n" + "\n".join(lines) + "\nend\n")
+
+
+def get_bgp_ls_link_attrs(router, local_id, remote_id):
+    """Return linkStateAttrs for a Link NLRI, or None if it is absent."""
+    output = router.vtysh_cmd("show bgp link-state link-state json")
+    json_data = json.loads(output)
+
+    for entry in extract_bgp_ls_routes(json_data):
+        nlri = entry.get("nlri", {})
+        if nlri.get("nlriType") != "link":
+            continue
+        if (
+            nlri.get("localNodeDescriptors", {}).get("igpRouterId") == local_id
+            and nlri.get("remoteNodeDescriptors", {}).get("igpRouterId")
+            == remote_id
+        ):
+            return entry.get("linkStateAttrs") or {}
+
+    return None
 
 
 def check_bgp_ls_prefix(router, prefix, protocol_id=None, should_exist=True):
@@ -1116,6 +1147,183 @@ def test_bgp_ls_sync_on_isis_producer_registration():
     assert (
         result is None
     ), '"rr" did not receive the full IS-IS TED after export was enabled'
+
+
+def test_bgp_ls_performance_metric_update():
+    """Changing link performance metrics must be re-advertised."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+    rr = tgen.gears["rr"]
+    local_id = "0000.0000.0001.00"
+    remote_id = "0000.0000.0002.00"
+
+    def _check_delay(expected):
+        attrs = get_bgp_ls_link_attrs(rr, local_id, remote_id)
+        if attrs is None:
+            return "link NLRI missing"
+        if attrs.get("delay") != expected:
+            return "delay=%s" % attrs.get("delay")
+        return None
+
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "link-params\n"
+        "delay 1000\n"
+        "exit\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(_check_delay, 1000), None, count=60, wait=1
+    )
+    assert result is None, '"rr" did not receive initial link delay'
+
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "link-params\n"
+        "delay 2000\n"
+        "exit\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(_check_delay, 2000), None, count=60, wait=1
+    )
+    assert result is None, '"rr" did not receive the updated link delay'
+
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "link-params\n"
+        "no delay\n"
+        "exit\n"
+        "exit\n"
+    )
+
+
+def test_bgp_ls_zebra_restart_resync():
+    """BGP-LS must resync after zebra restarts and the producer re-registers."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+    rr = tgen.gears["rr"]
+
+    kill_router_daemons(tgen, "r2", ["zebra"])
+    start_router_daemons(tgen, "r2", ["zebra"])
+
+    # Give zclient consumers time to reconnect and re-register.
+    time.sleep(5)
+
+    # Drop the BGP-LS state on r2 and force a fresh registration + full sync.
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router bgp 65000\n"
+        "address-family link-state\n"
+        "no neighbor 10.0.3.4 activate\n"
+        "exit-address-family\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_empty, r2), None, count=30, wait=1
+    )
+    assert result is None, '"r2" BGP-LS routes not cleared before resync test'
+
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router bgp 65000\n"
+        "address-family link-state\n"
+        "neighbor 10.0.3.4 activate\n"
+        "exit-address-family\n"
+        "exit\n"
+    )
+
+    reffile = os.path.join(CWD, "r2/bgp_ls_nlri.json")
+    expected = json.loads(open(reffile).read())
+    test_func = functools.partial(
+        topotest.router_json_cmp,
+        r2,
+        "show bgp link-state link-state json",
+        expected,
+    )
+    _, result = topotest.run_and_expect(test_func, None, count=90, wait=1)
+    assert result is None, '"r2" did not resync BGP-LS after zebra restart'
+
+    reffile = os.path.join(CWD, "rr/bgp_ls_nlri.json")
+    expected = json.loads(open(reffile).read())
+    test_func = functools.partial(
+        topotest.router_json_cmp,
+        rr,
+        "show bgp link-state link-state json",
+        expected,
+    )
+    _, result = topotest.run_and_expect(test_func, None, count=90, wait=1)
+    assert result is None, '"rr" did not receive BGP-LS routes after zebra restart'
+
+
+def test_bgp_ls_isisd_restart_stale_cleanup():
+    """A producer restart must drop topology objects lost while it was down."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+    r4 = tgen.gears["r4"]
+    rr = tgen.gears["rr"]
+    local_id = "0000.0000.0004.00"
+    remote_id = "0000.0000.0001.00"
+
+    # Stop the producer and remove a link while it cannot observe the change.
+    kill_router_daemons(tgen, "r2", ["isisd"])
+    time.sleep(2)
+    r4.vtysh_cmd(
+        "configure terminal\n"
+        "interface r4-eth0\n"
+        "shutdown\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    # The stale link is still advertised from the old TED while isisd is down.
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, remote_id, True),
+        None,
+        count=30,
+        wait=1,
+    )
+    assert result is None, '"rr" unexpectedly lost the link before isisd restart'
+
+    start_router_daemons(tgen, "r2", ["isisd"])
+    time.sleep(2)
+    apply_frr_config(r2, "r2")
+
+    # After the producer re-registers, the stale link must be withdrawn.
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, remote_id, False),
+        None,
+        count=90,
+        wait=1,
+    )
+    assert result is None, '"rr" kept the stale link after isisd restart'
+
+    r4.vtysh_cmd(
+        "configure terminal\n"
+        "interface r4-eth0\n"
+        "no shutdown\n"
+        "exit\n"
+        "exit\n"
+    )
+    _, result = topotest.run_and_expect(
+        functools.partial(check_bgp_ls_link, rr, local_id, remote_id, True),
+        None,
+        count=60,
+        wait=1,
+    )
+    assert result is None, '"rr" did not get the link back after r4 link restore'
 
 
 def test_memory_leak():

@@ -349,6 +349,123 @@ static bool bgp_ls_link_valid(struct ls_edge *edge)
 }
 
 /*
+ * Track locally originated Node NLRIs per (vertex key, protocol) so a producer
+ * reset can withdraw a Node NLRI even if a shared vertex's node was later
+ * replaced by another protocol's node.
+ */
+static bool bgp_ls_node_proto_matches(uint8_t proto, enum bgp_ls_protocol_id pid)
+{
+	switch (proto) {
+	case ZEBRA_ROUTE_ISIS:
+		return pid == BGP_LS_PROTO_ISIS_L1 || pid == BGP_LS_PROTO_ISIS_L2;
+	case ZEBRA_ROUTE_OSPF:
+		return pid == BGP_LS_PROTO_OSPFV2;
+	default:
+		return false;
+	}
+}
+
+static struct bgp_ls_node_record *
+bgp_ls_node_record_find(struct bgp_ls *ls, uint64_t key,
+			enum bgp_ls_protocol_id proto)
+{
+	struct bgp_ls_node_record *rec;
+
+	if (!ls)
+		return NULL;
+
+	for (rec = ls->node_records; rec; rec = rec->next) {
+		if (rec->vertex_key == key &&
+		    rec->nlri.nlri_data.node.protocol_id == proto)
+			return rec;
+	}
+
+	return NULL;
+}
+
+static void bgp_ls_node_record_update(struct bgp *bgp, uint64_t key,
+				      const struct bgp_ls_nlri *nlri)
+{
+	struct bgp_ls_node_record *rec;
+	struct bgp_ls *ls = bgp->ls_info;
+
+	if (!ls)
+		return;
+
+	rec = bgp_ls_node_record_find(ls, key, nlri->nlri_data.node.protocol_id);
+	if (rec) {
+		if (bgp_ls_nlri_cmp(&rec->nlri, nlri) != 0) {
+			bgp_ls_withdraw(bgp, &rec->nlri);
+			rec->nlri = *nlri;
+		}
+		return;
+	}
+
+	rec = XCALLOC(MTYPE_BGP_LS_NLRI, sizeof(*rec));
+	rec->vertex_key = key;
+	rec->nlri = *nlri;
+	rec->next = ls->node_records;
+	ls->node_records = rec;
+}
+
+static void bgp_ls_node_record_remove(struct bgp *bgp, uint64_t key,
+				      enum bgp_ls_protocol_id proto)
+{
+	struct bgp_ls_node_record **pp, *rec;
+
+	if (!bgp || !bgp->ls_info)
+		return;
+
+	for (pp = &bgp->ls_info->node_records; (rec = *pp); pp = &rec->next) {
+		if (rec->vertex_key == key &&
+		    rec->nlri.nlri_data.node.protocol_id == proto) {
+			*pp = rec->next;
+			XFREE(MTYPE_BGP_LS_NLRI, rec);
+			return;
+		}
+	}
+}
+
+static void bgp_ls_reset_node_records(struct bgp *bgp, uint8_t proto)
+{
+	struct bgp_ls_node_record **pp, *rec;
+	struct bgp_ls *ls;
+
+	if (!bgp || !bgp->ls_info)
+		return;
+
+	ls = bgp->ls_info;
+	pp = &ls->node_records;
+	while ((rec = *pp)) {
+		if (!bgp_ls_node_proto_matches(proto,
+					       rec->nlri.nlri_data.node.protocol_id)) {
+			pp = &rec->next;
+			continue;
+		}
+
+		bgp_ls_withdraw(bgp, &rec->nlri);
+		*pp = rec->next;
+		XFREE(MTYPE_BGP_LS_NLRI, rec);
+	}
+}
+
+void bgp_ls_node_records_clear(struct bgp *bgp)
+{
+	struct bgp_ls_node_record *rec, *next;
+	struct bgp_ls *ls;
+
+	if (!bgp || !bgp->ls_info)
+		return;
+
+	ls = bgp->ls_info;
+	for (rec = ls->node_records; rec; rec = next) {
+		next = rec->next;
+		XFREE(MTYPE_BGP_LS_NLRI, rec);
+	}
+	ls->node_records = NULL;
+}
+
+/*
  * Originate Node NLRI from IGP router information
  *
  * This function creates a BGP-LS Node NLRI from IGP router data
@@ -420,6 +537,8 @@ int bgp_ls_originate_node(struct bgp *bgp, uint8_t protocol_id, uint8_t *router_
 	if (BGP_DEBUG(linkstate, LINKSTATE))
 		zlog_debug("BGP-LS: Originated Node NLRI for protocol %u", protocol_id);
 
+	bgp_ls_node_record_update(bgp, vertex->key, &nlri);
+
 	bgp_ls_attr_free(ls_attr);
 
 	return 0;
@@ -481,6 +600,8 @@ int bgp_ls_withdraw_node(struct bgp *bgp, uint8_t protocol_id, uint8_t *router_i
 
 	if (BGP_DEBUG(linkstate, LINKSTATE))
 		zlog_debug("BGP-LS: Withdrawn Node NLRI for protocol %u", protocol_id);
+
+	bgp_ls_node_record_remove(bgp, vertex->key, protocol_id);
 
 	return 0;
 }
@@ -1448,6 +1569,120 @@ static void bgp_ls_ted_clear(struct ls_ted *ted)
 }
 
 /*
+ * Remove all TED entries that belong to a producer protocol, withdrawing the
+ * corresponding BGP-LS routes first. Used when a producer (re)registers so that
+ * objects which disappeared while it was down do not remain in the TED.
+ */
+static bool bgp_ls_proto_matches_origin(uint8_t proto, enum ls_origin origin)
+{
+	switch (proto) {
+	case ZEBRA_ROUTE_ISIS:
+		return origin == ISIS_L1 || origin == ISIS_L2;
+	case ZEBRA_ROUTE_OSPF:
+		return origin == OSPFv2;
+	default:
+		return false;
+	}
+}
+
+/*
+ * A TED vertex is keyed by router ID / System ID only, so it can be shared
+ * with objects from another producer protocol. Refuse to cascade-delete such
+ * a vertex: the other producer's objects were not withdrawn above.
+ */
+static bool bgp_ls_vertex_has_foreign_objects(struct ls_vertex *vertex,
+					      uint8_t proto)
+{
+	struct listnode *node;
+	struct ls_edge *edge;
+	struct ls_subnet *subnet;
+
+	for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge))
+		if (edge->attributes &&
+		    !bgp_ls_proto_matches_origin(proto, edge->attributes->adv.origin))
+			return true;
+
+	for (ALL_LIST_ELEMENTS_RO(vertex->incoming_edges, node, edge))
+		if (edge->attributes &&
+		    !bgp_ls_proto_matches_origin(proto, edge->attributes->adv.origin))
+			return true;
+
+	for (ALL_LIST_ELEMENTS_RO(vertex->prefixes, node, subnet))
+		if (subnet->ls_pref &&
+		    !bgp_ls_proto_matches_origin(proto, subnet->ls_pref->adv.origin))
+			return true;
+
+	return false;
+}
+
+void bgp_ls_reset_producer(struct bgp *bgp, uint8_t proto)
+{
+	struct ls_ted *ted;
+	struct ls_vertex *vertex;
+	struct ls_edge *edge;
+	struct ls_subnet *subnet;
+
+	if (!bgp || !bgp->ls_info || !bgp->ls_info->ted)
+		return;
+
+	if (proto != ZEBRA_ROUTE_ISIS && proto != ZEBRA_ROUTE_OSPF)
+		return;
+
+	ted = bgp->ls_info->ted;
+
+	if (BGP_DEBUG(linkstate, LINKSTATE))
+		zlog_debug("BGP-LS: Resetting TED entries for producer proto %u", proto);
+
+	frr_each (edges, &ted->edges, edge) {
+		if (edge->attributes &&
+		    bgp_ls_proto_matches_origin(proto, edge->attributes->adv.origin))
+			bgp_ls_process_edge(bgp, edge, LS_MSG_EVENT_DELETE);
+	}
+
+	frr_each (subnets, &ted->subnets, subnet) {
+		if (subnet->ls_pref &&
+		    bgp_ls_proto_matches_origin(proto, subnet->ls_pref->adv.origin))
+			bgp_ls_process_subnet(bgp, subnet, LS_MSG_EVENT_DELETE);
+	}
+
+	frr_each (vertices, &ted->vertices, vertex) {
+		if (vertex->node &&
+		    bgp_ls_proto_matches_origin(proto, vertex->node->adv.origin))
+			bgp_ls_process_vertex(bgp, vertex, LS_MSG_EVENT_DELETE);
+	}
+
+	/* Withdraw Node NLRIs of this protocol that are still tracked on
+	 * shared vertices whose node was replaced by another protocol.
+	 */
+	bgp_ls_reset_node_records(bgp, proto);
+
+	frr_each_safe (edges, &ted->edges, edge) {
+		if (edge->attributes &&
+		    bgp_ls_proto_matches_origin(proto, edge->attributes->adv.origin))
+			ls_edge_del_all(ted, edge);
+	}
+
+	frr_each_safe (subnets, &ted->subnets, subnet) {
+		if (subnet->ls_pref &&
+		    bgp_ls_proto_matches_origin(proto, subnet->ls_pref->adv.origin))
+			ls_subnet_del_all(ted, subnet);
+	}
+
+	frr_each_safe (vertices, &ted->vertices, vertex) {
+		if (!vertex->node ||
+		    !bgp_ls_proto_matches_origin(proto, vertex->node->adv.origin))
+			continue;
+		if (bgp_ls_vertex_has_foreign_objects(vertex, proto)) {
+			zlog_warn("BGP-LS: Keeping TED vertex %" PRIu64
+				  " that still holds objects from other producers while resetting proto %u",
+				  vertex->key, proto);
+			continue;
+		}
+		ls_vertex_del_all(ted, vertex);
+	}
+}
+
+/*
  * Withdraw all locally originated BGP-LS routes and reset the TED.
  *
  * Called when the last BGP-LS peer is deactivated: performs a single bulk
@@ -1466,6 +1701,8 @@ void bgp_ls_withdraw_ted(struct bgp *bgp)
 
 	/* Remove all self-originated BGP-LS paths from the RIB */
 	bgp_clear_route(bgp->peer_self, AFI_BGP_LS, SAFI_BGP_LS);
+
+	bgp_ls_node_records_clear(bgp);
 
 	/* Clear all TED entries */
 	bgp_ls_ted_clear(bgp->ls_info->ted);

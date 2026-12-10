@@ -12,9 +12,18 @@
 
 extern struct zclient *zclient;
 
+struct bgp_ls_node_record {
+	struct bgp_ls_node_record *next;
+	uint64_t vertex_key;
+	struct bgp_ls_nlri nlri;
+};
+
 struct bgp_ls {
 	/* Back-pointer to parent BGP instance */
 	struct bgp *bgp;
+
+	/* Node NLRIs originated for the current TED vertices */
+	struct bgp_ls_node_record *node_records;
 
 	/* Hash table for BGP-LS NLRIs (nodes, links, prefixes) */
 	struct bgp_ls_nlri_hash_head nlri_hash;
@@ -72,7 +81,7 @@ extern int bgp_nlri_parse_ls(struct peer *peer, struct attr *attr, struct bgp_nl
 /* BGP-LS registration with link-state database */
 extern bool bgp_ls_register(struct bgp *bgp);
 extern bool bgp_ls_unregister(struct bgp *bgp);
-extern void bgp_ls_request_sync(struct bgp *bgp);
+extern bool bgp_ls_request_sync(struct bgp *bgp);
 extern bool bgp_ls_is_registered(struct bgp *bgp);
 
 /* BGP-LS post-config hook registration */

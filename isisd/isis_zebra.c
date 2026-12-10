@@ -807,6 +807,28 @@ void isis_zebra_vrf_deregister(struct isis *isis)
 	}
 }
 
+static bool isis_zebra_ls_export_enabled(void)
+{
+	struct isis *isis;
+	struct isis_area *area;
+	struct listnode *inode, *anode;
+
+	if (!im)
+		return false;
+
+	for (ALL_LIST_ELEMENTS_RO(im->isis, inode, isis)) {
+		for (ALL_LIST_ELEMENTS_RO(isis->area_list, anode, area)) {
+			if (!area->mta)
+				continue;
+
+			if (IS_EXPORT_TE(area->mta) || IS_DISTRIBUTE_LS(area))
+				return true;
+		}
+	}
+
+	return false;
+}
+
 static void isis_zebra_connected(struct zclient *zclient)
 {
 	zclient_send_reg_requests(zclient, VRF_DEFAULT);
@@ -815,6 +837,10 @@ static void isis_zebra_connected(struct zclient *zclient)
 	zclient_register_opaque(zclient, LDP_IGP_SYNC_ANNOUNCE_UPDATE);
 	bfd_client_sendmsg(zclient, ZEBRA_BFD_CLIENT_REGISTER, VRF_DEFAULT);
 	isis_srv6_locators_request();
+
+	/* A reconnected zebra has lost the Link State producer registration. */
+	if (isis_zebra_ls_export_enabled() && isis_zebra_ls_register(true) != 0)
+		zlog_warn("Unable to re-register Link State with zebra");
 }
 
 /**

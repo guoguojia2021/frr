@@ -823,18 +823,23 @@ done:
  * bgp_zebra_opaque_notif_handler()); zebra replays the notification for
  * producers that registered before us, so no periodic retry is needed.
  */
-void bgp_ls_request_sync(struct bgp *bgp)
+bool bgp_ls_request_sync(struct bgp *bgp)
 {
 	int ret;
 
 	if (!bgp_ls_is_registered(bgp))
-		return;
+		return false;
 
 	ret = ls_request_sync(zclient);
-	if (ret == ZCLIENT_SEND_FAILURE)
+	if (ret == ZCLIENT_SEND_FAILURE) {
 		zlog_warn("BGP-LS: Failed to request Link State database sync");
-	else if (BGP_DEBUG(zebra, ZEBRA) || BGP_DEBUG(linkstate, LINKSTATE))
+		return false;
+	}
+
+	if (BGP_DEBUG(zebra, ZEBRA) || BGP_DEBUG(linkstate, LINKSTATE))
 		zlog_debug("BGP-LS: Requested Link State database sync");
+
+	return true;
 }
 
 /*
@@ -1024,6 +1029,8 @@ void bgp_ls_cleanup(struct bgp *bgp)
 		return;
 
     bgp_ls_unregister(bgp);
+
+    bgp_ls_node_records_clear(bgp);
 
     frr_each_safe (bgp_ls_nlri_hash, &bgp->ls_info->nlri_hash, entry) {
 		bgp_ls_nlri_hash_del(&bgp->ls_info->nlri_hash, entry);
