@@ -1697,7 +1697,7 @@ static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 							e);
 				e->destination = dst_vertex;
 
-				if (IS_EXPORT_TE(mta))
+				if (IS_EXPORT_TE(mta) || IS_DISTRIBUTE_LS(lsp->area))
 					isis_te_export(LS_MSG_TYPE_ATTRIBUTES, e);
 			}
 		}
