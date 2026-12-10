@@ -61,6 +61,15 @@ docker run --rm --privileged --user root -v /lib/modules:/lib/modules ci_test/to
 '
 ```
 
+### Porting upstream BGP-LS topotest fixtures
+
+This fork's output intentionally differs from upstream FRR; adapt fixtures instead of
+changing branch behavior:
+- Default VRF is reported as `"vrfName": "Default"` (upstream fixtures use `"default"`).
+- Locally originated BGP-LS routes use `"origin": "IGP"` (upstream expects `"incomplete"`).
+- Link NLRI strings include LLRI (e.g. `[l1/0]`) because IS-IS in this fork exports it.
+- Prefix MT-ID string format is `[P[[t0x0002]p...]]` (upstream: `[P[t0x0002][p...]]`).
+
 ## Architecture
 
 ### Daemon Structure

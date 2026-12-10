@@ -1,6 +1,6 @@
 {
 	"vrfId": 0,
-	"vrfName": "default",
+	"vrfName": "Default",
 	"routerId": "10.10.10.10",
 	"routes": {
 		"[V][L2][I0x0][N[s0000.0000.0002.00]]": [
@@ -12,7 +12,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -48,7 +48,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -81,7 +81,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -114,7 +114,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -138,7 +138,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[p2.2.2.2/32]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:0:2::1/128]]": [
+		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:0:2::1/128]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -147,7 +147,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -169,7 +169,7 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:0:2::1/128]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:0:2::1/128]]"
 			}
 		],
 		"[V][L2][I0x0][N[s0000.0000.0001.00]]": [
@@ -181,7 +181,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -217,7 +217,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -250,7 +250,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -274,7 +274,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[p10.0.4.0/24]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:0:1::1/128]]": [
+		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:0:1::1/128]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -283,7 +283,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -305,10 +305,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:0:1::1/128]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:0:1::1/128]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:10:0:1::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:10:0:1::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -317,7 +317,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -339,10 +339,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:10:0:1::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:10:0:1::/64]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:10:0:4::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:10:0:4::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -351,7 +351,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -373,7 +373,7 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[t0x0002][pfc00:10:0:4::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0001.00]][P[[t0x0002]pfc00:10:0:4::/64]]"
 			}
 		],
 		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[p10.0.3.0/24]]": [
@@ -385,7 +385,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -418,7 +418,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -451,7 +451,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -487,7 +487,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -520,7 +520,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -544,7 +544,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[p10.0.5.0/24]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:0:3::1/128]]": [
+		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:0:3::1/128]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -553,7 +553,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -575,10 +575,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:0:3::1/128]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:0:3::1/128]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:10:0:1::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:10:0:1::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -587,7 +587,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -609,10 +609,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:10:0:1::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:10:0:1::/64]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:10:0:2::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:10:0:2::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -621,7 +621,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -643,7 +643,7 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[t0x0002][pfc00:10:0:2::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0002.00]][P[[t0x0002]pfc00:10:0:2::/64]]"
 			}
 		],
 		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[p10.0.2.0/24]]": [
@@ -655,7 +655,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -679,7 +679,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[p10.0.2.0/24]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:10:0:5::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:10:0:5::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -688,7 +688,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -710,7 +710,7 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:10:0:5::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:10:0:5::/64]]"
 			}
 		],
 		"[V][L2][I0x0][N[s0000.0000.0004.00]]": [
@@ -722,7 +722,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -758,7 +758,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -782,7 +782,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[p4.4.4.4/32]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:0:4::1/128]]": [
+		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:0:4::1/128]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -791,7 +791,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -813,10 +813,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:0:4::1/128]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:0:4::1/128]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:10:0:2::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:10:0:2::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -825,7 +825,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -847,7 +847,7 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[t0x0002][pfc00:10:0:2::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0003.00]][P[[t0x0002]pfc00:10:0:2::/64]]"
 			}
 		],
 		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[p10.0.4.0/24]]": [
@@ -859,7 +859,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -892,7 +892,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -916,7 +916,7 @@
 				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[p10.0.5.0/24]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:10:0:5::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:10:0:5::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -925,7 +925,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -947,10 +947,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:10:0:5::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:10:0:5::/64]]"
 			}
 		],
-		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:10:0:4::/64]]": [
+		"[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:10:0:4::/64]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -959,7 +959,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -981,10 +981,10 @@
 						"multiTopologyId": 2
 					}
 				},
-				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[t0x0002][pfc00:10:0:4::/64]]"
+				"nlriStr": "[T][L2][I0x0][N[s0000.0000.0004.00]][P[[t0x0002]pfc00:10:0:4::/64]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[i10.0.1.1][n10.0.1.2]]": [
+		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[l1/0][i10.0.1.1][n10.0.1.2]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -993,7 +993,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1018,10 +1018,10 @@
 						"ipv4NeighborAddress": "10.0.1.2"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[i10.0.1.1][n10.0.1.2]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[l1/0][i10.0.1.1][n10.0.1.2]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[i10.0.1.2][n10.0.1.1]]": [
+		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[l0/1][i10.0.1.2][n10.0.1.1]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1030,7 +1030,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1055,10 +1055,10 @@
 						"ipv4NeighborAddress": "10.0.1.1"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[i10.0.1.2][n10.0.1.1]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[l0/1][i10.0.1.2][n10.0.1.1]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[i10.0.2.2][n10.0.2.3]]": [
+		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[l1/1][i10.0.2.2][n10.0.2.3]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1067,7 +1067,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1092,10 +1092,10 @@
 						"ipv4NeighborAddress": "10.0.2.3"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[i10.0.2.2][n10.0.2.3]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[l1/1][i10.0.2.2][n10.0.2.3]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[i10.0.2.3][n10.0.2.2]]": [
+		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[l1/1][i10.0.2.3][n10.0.2.2]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1104,7 +1104,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1129,10 +1129,10 @@
 						"ipv4NeighborAddress": "10.0.2.2"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[i10.0.2.3][n10.0.2.2]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[l1/1][i10.0.2.3][n10.0.2.2]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[i10.0.4.1][n10.0.4.4]]": [
+		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[l2/1][i10.0.4.1][n10.0.4.4]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1141,7 +1141,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1166,10 +1166,10 @@
 						"ipv4NeighborAddress": "10.0.4.4"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[i10.0.4.1][n10.0.4.4]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[l2/1][i10.0.4.1][n10.0.4.4]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[i10.0.4.4][n10.0.4.1]]": [
+		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[l1/2][i10.0.4.4][n10.0.4.1]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1178,7 +1178,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1203,10 +1203,10 @@
 						"ipv4NeighborAddress": "10.0.4.1"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[i10.0.4.4][n10.0.4.1]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[l1/2][i10.0.4.4][n10.0.4.1]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[i10.0.5.3][n10.0.5.4]]": [
+		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[l2/2][i10.0.5.3][n10.0.5.4]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1215,7 +1215,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1240,10 +1240,10 @@
 						"ipv4NeighborAddress": "10.0.5.4"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[i10.0.5.3][n10.0.5.4]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[l2/2][i10.0.5.3][n10.0.5.4]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[i10.0.5.4][n10.0.5.3]]": [
+		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[l2/2][i10.0.5.4][n10.0.5.3]]": [
 			{
 				"valid": true,
 				"bestpath": true,
@@ -1252,7 +1252,7 @@
 				"weight": 0,
 				"peerId": "10.0.3.2",
 				"path": "",
-				"origin": "incomplete",
+				"origin": "IGP",
 				"locPrf": 100,
 				"nexthops": [
 					{
@@ -1277,320 +1277,312 @@
 						"ipv4NeighborAddress": "10.0.5.3"
 					}
 				},
-				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[i10.0.5.4][n10.0.5.3]]"
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[l2/2][i10.0.5.4][n10.0.5.3]]"
 			}
 		],
-		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[ifc00:10:0:1::1][nfc00:10:0:1::2][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0001.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0002.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:1::1",
-							"ipv6NeighborAddress": "fc00:10:0:1::2",
-							"multiTopologyId": 2
-						}
+		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[l1/0][ifc00:10:0:1::1][nfc00:10:0:1::2][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0001.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[ifc00:10:0:1::1][nfc00:10:0:1::2][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[ifc00:10:0:1::2][nfc00:10:0:1::1][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0002.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0001.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:1::2",
-							"ipv6NeighborAddress": "fc00:10:0:1::1",
-							"multiTopologyId": 2
-						}
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0002.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[ifc00:10:0:1::2][nfc00:10:0:1::1][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[ifc00:10:0:2::2][nfc00:10:0:2::3][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0002.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0003.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:2::2",
-							"ipv6NeighborAddress": "fc00:10:0:2::3",
-							"multiTopologyId": 2
-						}
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:1::1",
+						"ipv6NeighborAddress": "fc00:10:0:1::2",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0002.00]][L[l1/0][ifc00:10:0:1::1][nfc00:10:0:1::2][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[l0/1][ifc00:10:0:1::2][nfc00:10:0:1::1][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0002.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[ifc00:10:0:2::2][nfc00:10:0:2::3][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[ifc00:10:0:2::3][nfc00:10:0:2::2][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0003.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0002.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:2::3",
-							"ipv6NeighborAddress": "fc00:10:0:2::2",
-							"multiTopologyId": 2
-						}
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0001.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[ifc00:10:0:2::3][nfc00:10:0:2::2][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[ifc00:10:0:4::1][nfc00:10:0:4::4][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0001.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0004.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:4::1",
-							"ipv6NeighborAddress": "fc00:10:0:4::4",
-							"multiTopologyId": 2
-						}
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:1::2",
+						"ipv6NeighborAddress": "fc00:10:0:1::1",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0001.00]][L[l0/1][ifc00:10:0:1::2][nfc00:10:0:1::1][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[l1/1][ifc00:10:0:2::2][nfc00:10:0:2::3][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0002.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[ifc00:10:0:4::1][nfc00:10:0:4::4][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[ifc00:10:0:4::4][nfc00:10:0:4::1][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0004.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0001.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:4::4",
-							"ipv6NeighborAddress": "fc00:10:0:4::1",
-							"multiTopologyId": 2
-						}
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0003.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[ifc00:10:0:4::4][nfc00:10:0:4::1][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[ifc00:10:0:5::3][nfc00:10:0:5::4][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0003.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0004.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:5::3",
-							"ipv6NeighborAddress": "fc00:10:0:5::4",
-							"multiTopologyId": 2
-						}
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:2::2",
+						"ipv6NeighborAddress": "fc00:10:0:2::3",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0002.00]][R[s0000.0000.0003.00]][L[l1/1][ifc00:10:0:2::2][nfc00:10:0:2::3][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[l1/1][ifc00:10:0:2::3][nfc00:10:0:2::2][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0003.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[ifc00:10:0:5::3][nfc00:10:0:5::4][t0x0002]]"
-				}
-			],
-		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[ifc00:10:0:5::4][nfc00:10:0:5::3][t0x0002]]":
-			[
-				{
-					"valid": true,
-					"bestpath": true,
-					"selectionReason": "First path received",
-					"pathFrom": "internal",
-					"weight": 0,
-					"peerId": "10.0.3.2",
-					"path": "",
-					"origin": "incomplete",
-					"locPrf": 100,
-					"nexthops": [
-						{
-							"ip": "10.0.3.2",
-							"hostname": "r2",
-							"afi": "ipv4",
-							"used": true
-						}
-					],
-					"nlri": {
-						"nlriType": "link",
-						"protocolId": 2,
-						"identifier": 0,
-						"localNodeDescriptors": {
-							"igpRouterId": "0000.0000.0004.00"
-						},
-						"remoteNodeDescriptors": {
-							"igpRouterId": "0000.0000.0003.00"
-						},
-						"linkDescriptors": {
-							"ipv6InterfaceAddress": "fc00:10:0:5::4",
-							"ipv6NeighborAddress": "fc00:10:0:5::3",
-							"multiTopologyId": 2
-						}
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0002.00"
 					},
-					"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[ifc00:10:0:5::4][nfc00:10:0:5::3][t0x0002]]"
-				}
-			]
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:2::3",
+						"ipv6NeighborAddress": "fc00:10:0:2::2",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0002.00]][L[l1/1][ifc00:10:0:2::3][nfc00:10:0:2::2][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[l2/1][ifc00:10:0:4::1][nfc00:10:0:4::4][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0001.00"
+					},
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0004.00"
+					},
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:4::1",
+						"ipv6NeighborAddress": "fc00:10:0:4::4",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0001.00]][R[s0000.0000.0004.00]][L[l2/1][ifc00:10:0:4::1][nfc00:10:0:4::4][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[l1/2][ifc00:10:0:4::4][nfc00:10:0:4::1][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0004.00"
+					},
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0001.00"
+					},
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:4::4",
+						"ipv6NeighborAddress": "fc00:10:0:4::1",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0001.00]][L[l1/2][ifc00:10:0:4::4][nfc00:10:0:4::1][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[l2/2][ifc00:10:0:5::3][nfc00:10:0:5::4][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0003.00"
+					},
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0004.00"
+					},
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:5::3",
+						"ipv6NeighborAddress": "fc00:10:0:5::4",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0003.00]][R[s0000.0000.0004.00]][L[l2/2][ifc00:10:0:5::3][nfc00:10:0:5::4][t0x0002]]"
+			}
+		],
+		"[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[l2/2][ifc00:10:0:5::4][nfc00:10:0:5::3][t0x0002]]": [
+			{
+				"valid": true,
+				"bestpath": true,
+				"selectionReason": "First path received",
+				"pathFrom": "internal",
+				"weight": 0,
+				"peerId": "10.0.3.2",
+				"path": "",
+				"origin": "IGP",
+				"locPrf": 100,
+				"nexthops": [
+					{
+						"ip": "10.0.3.2",
+						"hostname": "r2",
+						"afi": "ipv4",
+						"used": true
+					}
+				],
+				"nlri": {
+					"nlriType": "link",
+					"protocolId": 2,
+					"identifier": 0,
+					"localNodeDescriptors": {
+						"igpRouterId": "0000.0000.0004.00"
+					},
+					"remoteNodeDescriptors": {
+						"igpRouterId": "0000.0000.0003.00"
+					},
+					"linkDescriptors": {
+						"ipv6InterfaceAddress": "fc00:10:0:5::4",
+						"ipv6NeighborAddress": "fc00:10:0:5::3",
+						"multiTopologyId": 2
+					}
+				},
+				"nlriStr": "[E][L2][I0x0][N[s0000.0000.0004.00]][R[s0000.0000.0003.00]][L[l2/2][ifc00:10:0:5::4][nfc00:10:0:5::3][t0x0002]]"
+			}
+		]
 	}
 }

@@ -11357,7 +11357,8 @@ void route_vty_out(struct vty *vty, const struct prefix *p,
 					vty_out(vty, "%*s", len, " ");
 			}
 		}
-	} else if (p->family == AF_INET && !BGP_ATTR_MP_NEXTHOP_LEN_IP6(attr)) {
+	} else if ((p->family == AF_INET || safi == SAFI_BGP_LS) &&
+		   !BGP_ATTR_MP_NEXTHOP_LEN_IP6(attr)) {
 		if (json_paths) {
 			json_nexthop_global = json_object_new_object();
 
@@ -11381,31 +11382,6 @@ void route_vty_out(struct vty *vty, const struct prefix *p,
 				len = vty_out(vty, "%pI4%s", &attr->nexthop,
 					      vrf_id_str);
 			
-			len = wide ? (41 - len) : (16 - len);
-			if (len < 1)
-				vty_out(vty, "\n%*s", 36, " ");
-			else
-				vty_out(vty, "%*s", len, " ");
-		}
-	} else if (safi == SAFI_BGP_LS) {
-		if (json_paths) {
-			json_nexthop_global = json_object_new_object();
-
-			json_object_string_addf(json_nexthop_global, "ip", "%pI4", &attr->nexthop);
-
-			if (path->peer->hostname)
-				json_object_string_add(json_nexthop_global, "hostname",
-						       path->peer->hostname);
-
-			json_object_string_add(json_nexthop_global, "afi", "ipv4");
-			json_object_boolean_true_add(json_nexthop_global, "used");
-		} else {
-			if (nexthop_hostname)
-				len = vty_out(vty, "%pI4(%s)%s", &attr->nexthop, nexthop_hostname,
-					      vrf_id_str);
-			else
-				len = vty_out(vty, "%pI4%s", &attr->nexthop, vrf_id_str);
-
 			len = wide ? (41 - len) : (16 - len);
 			if (len < 1)
 				vty_out(vty, "\n%*s", 36, " ");
@@ -12301,6 +12277,7 @@ void route_vty_out_detail(struct vty *vty, struct bgp *bgp, struct bgp_dest *bn,
 	json_object *json_ext_community = NULL;
 	json_object *json_ext_ipv6_community = NULL;
 	json_object *json_last_update = NULL;
+	json_object *json_ls_attr = NULL;
 	json_object *json_pmsi = NULL;
 	json_object *json_nexthop_global = NULL;
 	json_object *json_nexthop_ll = NULL;
@@ -13489,8 +13466,12 @@ void route_vty_out_detail(struct vty *vty, struct bgp *bgp, struct bgp_dest *bn,
 	}
 
 	/* Display BGP-LS attributes if this is link-state SAFI */
-	if (safi == SAFI_BGP_LS && !json_paths) {
-		if (attr && attr->ls_attr)
+	if (safi == SAFI_BGP_LS && attr && attr->ls_attr) {
+		if (json_paths) {
+			json_ls_attr = bgp_ls_attr_to_json(attr->ls_attr);
+			json_object_object_add(json_path, "linkStateAttrs",
+					       json_ls_attr);
+		} else
 			bgp_ls_attr_display(vty, attr->ls_attr);
 	}
 

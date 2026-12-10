@@ -271,8 +271,8 @@ def setup_module(mod):
     router_list = tgen.routers()
 
     # Initialize all routers
-    for router in router_list.values():
-        router.load_frr_config()
+    for rname, router in router_list.items():
+        router.load_frr_config(os.path.join(CWD, rname, "frr.conf"))
 
     # Start routers
     tgen.start_router()
