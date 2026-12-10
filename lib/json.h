@@ -41,6 +41,8 @@ extern void json_object_string_add(struct json_object *obj, const char *key,
 				   const char *s);
 extern void json_object_int_add(struct json_object *obj, const char *key,
 				int64_t i);
+extern void json_object_uint64_add(struct json_object *obj, const char *key,
+				   uint64_t i);
 void json_object_boolean_add(struct json_object *obj, const char *key,
 			     bool val);
 

@@ -120,6 +120,158 @@ static void test_prefix_igp_flags(void)
 	ls_ted_del_all(&ted);
 }
 
+static void test_prefix_route_tags(void)
+{
+	/* TLV 135: 10.0.0.0/24, down bit, Route Tag 100, Extended Tag 200. */
+	const uint8_t raw[] = {
+		0x87, 0x19,			       /* TLV 135, length 25 */
+		0x00, 0x00, 0x00, 0x00,		       /* metric */
+		0xd8,				       /* down | subtlv | /24 */
+		0x0a, 0x00, 0x00,		       /* 10.0.0.0 */
+		0x10,				       /* sub-TLV length */
+		0x01, 0x04, 0x00, 0x00, 0x00, 0x64,   /* Route Tag 100 */
+		0x02, 0x08, 0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0xc8,		       /* Extended Tag 200 */
+	};
+	struct stream *s = stream_new(sizeof(raw));
+	struct isis_tlvs *tlvs = NULL;
+	const char *log = NULL;
+	struct isis_extended_ip_reach *r;
+	struct ls_ted *ted;
+	struct ls_node_id a = test_node_id(1);
+	struct isis_te_args args;
+	const struct in_addr any = { .s_addr = INADDR_ANY };
+	struct ls_vertex *vertex;
+	struct ls_subnet *subnet;
+	struct ls_prefix *pref;
+
+	stream_put(s, raw, sizeof(raw));
+	stream_set_getp(s, 0);
+	assert(isis_unpack_tlvs(STREAM_READABLE(s), s, &tlvs, &log) == 0);
+
+	r = (struct isis_extended_ip_reach *)tlvs->extended_ip_reach.head;
+	assert(r);
+	assert(r->down);
+	assert(r->subtlvs);
+	assert(r->subtlvs->has_route_tag);
+	assert(r->subtlvs->route_tag == 100);
+	assert(r->subtlvs->has_extended_route_tag);
+	assert(r->subtlvs->extended_route_tag == 200);
+
+	/* Tags must survive a pack/unpack round trip. */
+	struct stream *s2 = stream_new(sizeof(raw) + 64);
+	struct isis_tlvs *tlvs2 = NULL;
+	const char *log2 = NULL;
+	struct isis_extended_ip_reach *r2;
+
+	assert(isis_pack_tlvs(tlvs, s2, (size_t)-1, false, false) == 0);
+	stream_set_getp(s2, 0);
+	assert(isis_unpack_tlvs(STREAM_READABLE(s2), s2, &tlvs2, &log2) == 0);
+	r2 = (struct isis_extended_ip_reach *)tlvs2->extended_ip_reach.head;
+	assert(r2 && r2->subtlvs);
+	assert(r2->subtlvs->has_route_tag && r2->subtlvs->route_tag == 100);
+	assert(r2->subtlvs->has_extended_route_tag);
+	assert(r2->subtlvs->extended_route_tag == 200);
+
+	/* The parsed tags must be propagated into the TED prefix. */
+	ted = ls_ted_new(1, "Prefix route tags", 0);
+	vertex = ls_vertex_add(ted, ls_node_new(a, any, in6addr_any));
+	memset(&args, 0, sizeof(args));
+	args.ted = ted;
+	args.vertex = vertex;
+
+	lsp_to_subnet_cb((struct prefix *)&r->prefix, r->metric, false, r->down,
+			 r->subtlvs, &args);
+	subnet = ls_find_subnet(ted, (struct prefix *)&r->prefix, 0, a);
+	assert(subnet);
+	pref = subnet->ls_pref;
+	assert(CHECK_FLAG(pref->flags, LS_PREF_IGP_FLAG));
+	assert(pref->igp_flag == ISIS_IGP_FLAG_DOWN);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_ROUTE_TAG));
+	assert(pref->route_tag == 100);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_EXTENDED_TAG));
+	assert(pref->extended_tag == 200);
+
+	ls_ted_del_all(&ted);
+	isis_free_tlvs(tlvs2);
+	stream_free(s2);
+	isis_free_tlvs(tlvs);
+	stream_free(s);
+}
+
+static void test_prefix_route_tags_multi(void)
+{
+	/*
+	 * TLV 135: 10.0.0.0/24 carrying two 32-bit tags (sub-TLV length 8)
+	 * and two 64-bit tags (sub-TLV length 16). RFC 5130 allows multiple
+	 * tags and requires only the first one to be considered.
+	 */
+	const uint8_t raw[] = {
+		0x87, 0x25,			       /* TLV 135, length 37 */
+		0x00, 0x00, 0x00, 0x00,		       /* metric */
+		0xd8,				       /* down | subtlv | /24 */
+		0x0a, 0x00, 0x00,		       /* 10.0.0.0 */
+		0x1c,				       /* sub-TLV length 28 */
+		0x01, 0x08,			       /* Route Tag, length 8 */
+		0x00, 0x00, 0x00, 0x64,		       /*   tag 100 */
+		0x00, 0x00, 0x00, 0xc8,		       /*   tag 200 */
+		0x02, 0x10,			       /* Extended Tag, length 16 */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc8,
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x2c,
+	};
+	struct stream *s = stream_new(sizeof(raw));
+	struct isis_tlvs *tlvs = NULL;
+	const char *log = NULL;
+	struct isis_extended_ip_reach *r;
+
+	stream_put(s, raw, sizeof(raw));
+	stream_set_getp(s, 0);
+	assert(isis_unpack_tlvs(STREAM_READABLE(s), s, &tlvs, &log) == 0);
+
+	r = (struct isis_extended_ip_reach *)tlvs->extended_ip_reach.head;
+	assert(r);
+	assert(r->subtlvs);
+	assert(r->subtlvs->has_route_tag);
+	assert(r->subtlvs->route_tag == 100);
+	assert(r->subtlvs->has_extended_route_tag);
+	assert(r->subtlvs->extended_route_tag == 200);
+
+	isis_free_tlvs(tlvs);
+	stream_free(s);
+}
+
+static void test_prefix_route_tags_malformed(void)
+{
+	/*
+	 * A Route Tag sub-TLV with a length that is not a multiple of 4 must
+	 * be skipped without failing the whole TLV/LSP.
+	 */
+	const uint8_t raw[] = {
+		0x87, 0x11,			       /* TLV 135, length 17 */
+		0x00, 0x00, 0x00, 0x00,		       /* metric */
+		0xd8,				       /* down | subtlv | /24 */
+		0x0a, 0x00, 0x00,		       /* 10.0.0.0 */
+		0x08,				       /* sub-TLV length 8 */
+		0x01, 0x06,			       /* Route Tag, length 6 */
+		0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
+	};
+	struct stream *s = stream_new(sizeof(raw));
+	struct isis_tlvs *tlvs = NULL;
+	const char *log = NULL;
+	struct isis_extended_ip_reach *r;
+
+	stream_put(s, raw, sizeof(raw));
+	stream_set_getp(s, 0);
+	assert(isis_unpack_tlvs(STREAM_READABLE(s), s, &tlvs, &log) == 0);
+
+	r = (struct isis_extended_ip_reach *)tlvs->extended_ip_reach.head;
+	assert(r);
+	assert(!r->subtlvs || !r->subtlvs->has_route_tag);
+
+	isis_free_tlvs(tlvs);
+	stream_free(s);
+}
+
 int main(int argc, char **argv)
 {
 	const struct {
@@ -129,6 +281,10 @@ int main(int argc, char **argv)
 		{ "LSP router scope", test_lsp_router_scope },
 		{ "LSP equal IDs", test_lsp_equal_ids },
 		{ "Prefix IGP flags", test_prefix_igp_flags },
+		{ "Prefix route tags", test_prefix_route_tags },
+		{ "Prefix route tags multi", test_prefix_route_tags_multi },
+		{ "Prefix route tags malformed",
+		  test_prefix_route_tags_malformed },
 	};
 	bool matched = false;
 

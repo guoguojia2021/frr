@@ -77,6 +77,24 @@ void json_object_int_add(struct json_object *obj, const char *key, int64_t i)
 	json_object_object_add(obj, key, json_object_new_int64(i));
 }
 
+void json_object_uint64_add(struct json_object *obj, const char *key, uint64_t i)
+{
+#if JSON_C_VERSION_NUM >= 0x000e00
+	json_object_object_add(obj, key, json_object_new_uint64(i));
+#else
+	/* Older json-c has only signed integers. Supply the exact JSON number. */
+	char decimal[32];
+
+	if (i <= INT64_MAX) {
+		json_object_object_add(obj, key, json_object_new_int64((int64_t)i));
+		return;
+	}
+	snprintf(decimal, sizeof(decimal), "%" PRIu64, i);
+	json_object_object_add(obj, key,
+			       json_object_new_double_s((double)i, decimal));
+#endif
+}
+
 void json_object_double_add(struct json_object *obj, const char *key, double i)
 {
 	json_object_object_add(obj, key, json_object_new_double(i));

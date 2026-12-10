@@ -441,6 +441,12 @@ enum isis_tlv_context {
 struct isis_subtlvs {
 	enum isis_tlv_context context;
 
+	/* RFC 5130 prefix tags */
+	bool has_route_tag;
+	uint32_t route_tag;
+	bool has_extended_route_tag;
+	uint64_t extended_route_tag;
+
 	/* draft-baker-ipv6-isis-dst-src-routing-06 */
 	struct prefix_ipv6 *source_prefix;
 	/* RFC 8667 section #2.4 */
@@ -518,11 +524,15 @@ enum isis_tlv_type {
 	/* RFC 8667 section #4 IANA allocation */
 	ISIS_SUBTLV_SID_LABEL = 1,
 	ISIS_SUBTLV_SID_LABEL_RANGE = 2,
+	ISIS_SUBTLV_PREFIX_SID = 3,
 	ISIS_SUBTLV_ALGORITHM = 19,
 	ISIS_SUBTLV_SRLB = 22,
-	ISIS_SUBTLV_PREFIX_SID = 3,
 	ISIS_SUBTLV_ADJ_SID = 31,
 	ISIS_SUBTLV_LAN_ADJ_SID = 32,
+
+	/* RFC 5130 prefix tags (TLV 135/236 sub-TLVs) */
+	ISIS_SUBTLV_ROUTE_TAG = 1,
+	ISIS_SUBTLV_EXTENDED_ROUTE_TAG = 2,
 
 	/* RFC 7810 */
 	ISIS_SUBTLV_AV_DELAY = 33,

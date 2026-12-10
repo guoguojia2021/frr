@@ -2741,6 +2741,114 @@ static int isis_pack_subsubtlvs(struct isis_subsubtlvs *subsubtlvs,
 
 /* Functions related to subtlvs */
 
+static void format_subtlv_route_tag(struct isis_subtlvs *subtlvs,
+				    struct sbuf *buf, struct json_object *json,
+				    int indent)
+{
+	if (!subtlvs->has_route_tag)
+		return;
+
+	if (json)
+		json_object_int_add(json, "routeTag", subtlvs->route_tag);
+	else
+		sbuf_push(buf, indent, "Route Tag: %u\n", subtlvs->route_tag);
+}
+
+static int pack_subtlv_route_tag(struct isis_subtlvs *subtlvs,
+				 struct stream *s)
+{
+	if (!subtlvs->has_route_tag)
+		return 0;
+
+	if (STREAM_WRITEABLE(s) < 6)
+		return 1;
+
+	stream_putc(s, ISIS_SUBTLV_ROUTE_TAG);
+	stream_putc(s, 4);
+	stream_putl(s, subtlvs->route_tag);
+	return 0;
+}
+
+static int unpack_subtlv_route_tag(enum isis_tlv_context context,
+				   uint8_t tlv_type, uint8_t tlv_len,
+				   struct stream *s, struct sbuf *log, void *dest,
+				   int indent)
+{
+	struct isis_subtlvs *subtlvs = dest;
+
+	sbuf_push(log, indent, "Unpacking Route Tag Sub-TLV...\n");
+
+	/* RFC 5130: one or more 4-octet tags, so the length is a multiple of 4 */
+	if (tlv_len == 0 || tlv_len % 4 != 0) {
+		sbuf_push(log, indent,
+			  "WARNING: Invalid Route Tag length %u\n", tlv_len);
+		stream_forward_getp(s, tlv_len);
+		return 0;
+	}
+
+	/* Only the first tag is considered; any additional tags are ignored. */
+	subtlvs->route_tag = stream_getl(s);
+	subtlvs->has_route_tag = true;
+	stream_forward_getp(s, tlv_len - 4);
+	return 0;
+}
+
+static void format_subtlv_extended_route_tag(struct isis_subtlvs *subtlvs,
+					     struct sbuf *buf,
+					     struct json_object *json,
+					     int indent)
+{
+	if (!subtlvs->has_extended_route_tag)
+		return;
+
+	if (json)
+		json_object_uint64_add(json, "extendedRouteTag",
+				       subtlvs->extended_route_tag);
+	else
+		sbuf_push(buf, indent, "Extended Route Tag: %" PRIu64 "\n",
+			  subtlvs->extended_route_tag);
+}
+
+static int pack_subtlv_extended_route_tag(struct isis_subtlvs *subtlvs,
+					  struct stream *s)
+{
+	if (!subtlvs->has_extended_route_tag)
+		return 0;
+
+	if (STREAM_WRITEABLE(s) < 10)
+		return 1;
+
+	stream_putc(s, ISIS_SUBTLV_EXTENDED_ROUTE_TAG);
+	stream_putc(s, 8);
+	stream_putq(s, subtlvs->extended_route_tag);
+	return 0;
+}
+
+static int unpack_subtlv_extended_route_tag(enum isis_tlv_context context,
+					    uint8_t tlv_type, uint8_t tlv_len,
+					    struct stream *s, struct sbuf *log,
+					    void *dest, int indent)
+{
+	struct isis_subtlvs *subtlvs = dest;
+
+	sbuf_push(log, indent, "Unpacking Extended Route Tag Sub-TLV...\n");
+
+	/* RFC 5130: one or more 8-octet tags, so the length is a multiple of 8 */
+	if (tlv_len == 0 || tlv_len % 8 != 0) {
+		sbuf_push(log, indent,
+			  "WARNING: Invalid Extended Route Tag length %u\n",
+			  tlv_len);
+		stream_forward_getp(s, tlv_len);
+		return 0;
+	}
+
+	/* Only the first tag is considered; any additional tags are ignored. */
+	subtlvs->extended_route_tag = stream_getq(s);
+	subtlvs->has_extended_route_tag = true;
+	stream_forward_getp(s, tlv_len - 8);
+	return 0;
+}
+
 static struct isis_subtlvs *isis_alloc_subtlvs(enum isis_tlv_context context)
 {
 	struct isis_subtlvs *result;
@@ -2762,6 +2870,10 @@ static struct isis_subtlvs *copy_subtlvs(struct isis_subtlvs *subtlvs)
 	struct isis_subtlvs *rv = XCALLOC(MTYPE_ISIS_SUBTLV, sizeof(*rv));
 
 	rv->context = subtlvs->context;
+	rv->has_route_tag = subtlvs->has_route_tag;
+	rv->route_tag = subtlvs->route_tag;
+	rv->has_extended_route_tag = subtlvs->has_extended_route_tag;
+	rv->extended_route_tag = subtlvs->extended_route_tag;
 
 	copy_items(subtlvs->context, ISIS_SUBTLV_PREFIX_SID,
 		   &subtlvs->prefix_sids, &rv->prefix_sids);
@@ -2780,6 +2892,9 @@ static void format_subtlvs(struct isis_subtlvs *subtlvs, struct sbuf *buf,
 {
 	format_items(subtlvs->context, ISIS_SUBTLV_PREFIX_SID,
 		     &subtlvs->prefix_sids, buf, json, indent);
+
+	format_subtlv_route_tag(subtlvs, buf, json, indent);
+	format_subtlv_extended_route_tag(subtlvs, buf, json, indent);
 
 	format_subtlv_ipv6_source_prefix(subtlvs->source_prefix, buf, json, indent);
 
@@ -2815,6 +2930,14 @@ static int pack_subtlvs(struct isis_subtlvs *subtlvs, struct stream *s)
 
 	rv = pack_items(subtlvs->context, ISIS_SUBTLV_PREFIX_SID,
 			&subtlvs->prefix_sids, s, NULL, NULL, NULL, NULL);
+	if (rv)
+		return rv;
+
+	rv = pack_subtlv_route_tag(subtlvs, s);
+	if (rv)
+		return rv;
+
+	rv = pack_subtlv_extended_route_tag(subtlvs, s);
 	if (rv)
 		return rv;
 
@@ -7615,6 +7738,8 @@ TLV_OPS(router_cap, "TLV 242 Router Capability");
 
 ITEM_SUBTLV_OPS(prefix_sid, "Sub-TLV 3 SR Prefix-SID");
 SUBTLV_OPS(ipv6_source_prefix, "Sub-TLV 22 IPv6 Source Prefix");
+SUBTLV_OPS(route_tag, "Sub-TLV 1 Route Tag");
+SUBTLV_OPS(extended_route_tag, "Sub-TLV 2 Extended Route Tag");
 
 ITEM_TLV_OPS(srv6_locator, "TLV 27 SRv6 Locator");
 ITEM_SUBTLV_OPS(srv6_end_sid, "Sub-TLV 5 SRv6 End SID");
@@ -7653,10 +7778,14 @@ static const struct tlv_ops *const tlv_table[ISIS_CONTEXT_MAX][ISIS_TLV_MAX] = {
 	[ISIS_CONTEXT_SUBTLV_NE_REACH] = {},
 	[ISIS_CONTEXT_SUBTLV_IP_REACH] = {
 		[ISIS_SUBTLV_PREFIX_SID] = &tlv_prefix_sid_ops,
+		[ISIS_SUBTLV_ROUTE_TAG] = &subtlv_route_tag_ops,
+		[ISIS_SUBTLV_EXTENDED_ROUTE_TAG] = &subtlv_extended_route_tag_ops,
 	},
 	[ISIS_CONTEXT_SUBTLV_IPV6_REACH] = {
 		[ISIS_SUBTLV_PREFIX_SID] = &tlv_prefix_sid_ops,
 		[ISIS_SUBTLV_IPV6_SOURCE_PREFIX] = &subtlv_ipv6_source_prefix_ops,
+		[ISIS_SUBTLV_ROUTE_TAG] = &subtlv_route_tag_ops,
+		[ISIS_SUBTLV_EXTENDED_ROUTE_TAG] = &subtlv_extended_route_tag_ops,
 	},
 	[ISIS_CONTEXT_SUBTLV_SRV6_LOCATOR] = {
 		[ISIS_SUBTLV_SRV6_END_SID] = &tlv_srv6_end_sid_ops,

@@ -1592,6 +1592,42 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 			subnet->status = SYNC;
 	}
 
+	/* Update Route Tag */
+	if (subtlvs && subtlvs->has_route_tag) {
+		if (!CHECK_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG)
+		    || ls_pref->route_tag != subtlvs->route_tag) {
+			ls_pref->route_tag = subtlvs->route_tag;
+			SET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
+			if (subnet->status != NEW)
+				subnet->status = UPDATE;
+		}
+	} else {
+		if (CHECK_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG)) {
+			UNSET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
+			ls_pref->route_tag = 0;
+			if (subnet->status != NEW)
+				subnet->status = UPDATE;
+		}
+	}
+
+	/* Update Extended Route Tag */
+	if (subtlvs && subtlvs->has_extended_route_tag) {
+		if (!CHECK_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG)
+		    || ls_pref->extended_tag != subtlvs->extended_route_tag) {
+			ls_pref->extended_tag = subtlvs->extended_route_tag;
+			SET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
+			if (subnet->status != NEW)
+				subnet->status = UPDATE;
+		}
+	} else {
+		if (CHECK_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG)) {
+			UNSET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
+			ls_pref->extended_tag = 0;
+			if (subnet->status != NEW)
+				subnet->status = UPDATE;
+		}
+	}
+
 	/* Update Prefix SID if any */
 	if (subtlvs && subtlvs->prefix_sids.count != 0) {
 		struct isis_prefix_sid *psid;
