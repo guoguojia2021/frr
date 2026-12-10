@@ -2333,14 +2333,14 @@ int isis_instance_mpls_te_export_modify(struct nb_cb_modify_args *args)
 	if (area->mta->export) {
 		if (IS_DEBUG_EVENTS)
 			zlog_debug("MPLS-TE: Enabled Link State export");
-		if (isis_zebra_ls_register(true) != 0)
+		if (isis_zebra_ls_register() == ZCLIENT_SEND_FAILURE)
 			zlog_warn("Unable to register Link State");
 	} else {
 		if (IS_DEBUG_EVENTS)
 			zlog_debug("MPLS-TE: Disable Link State export");
 		/* Flush all TED entries to remove BGP-LS routes */
 		isis_te_flush_ted(area);
-		if (isis_zebra_ls_register(false) != 0)
+		if (isis_zebra_ls_register() == ZCLIENT_SEND_FAILURE)
 			zlog_warn("Unable to register Link State");
 	}
 
@@ -2368,14 +2368,14 @@ int isis_instance_distribute_link_state_modify(struct nb_cb_modify_args *args)
 	if (area->distribute_link_state) {
 		if (IS_DEBUG_EVENTS)
 			zlog_debug("MPLS-TE: Enabled Link State export");
-		if (isis_zebra_ls_register(true) != 0)
+		if (isis_zebra_ls_register() == ZCLIENT_SEND_FAILURE)
 			zlog_warn("Unable to register Link State");
 	} else {
 		isis_mpls_te_disable(area);
 
 		if (IS_DEBUG_EVENTS)
 			zlog_debug("MPLS-TE: Disable Link State export");
-		if (isis_zebra_ls_register(false) != 0)
+		if (isis_zebra_ls_register() == ZCLIENT_SEND_FAILURE)
 			zlog_warn("Unable to register Link State");
 	}
 

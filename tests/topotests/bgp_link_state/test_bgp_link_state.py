@@ -36,6 +36,7 @@ Topology:
 """
 
 import functools
+import ipaddress
 import json
 import os
 import sys
@@ -1569,6 +1570,178 @@ def test_bgp_ls_vrf_activation_rejected():
             "exit\n"
         )
         rr.cmd("ip link del vrf-ls")
+
+
+def test_bgp_ls_link_remote_as():
+    """Remote-AS must participate in Link NLRI identity and be displayed."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+    rr = tgen.gears["rr"]
+    local_id = "0000.0000.0001.00"
+    remote_id = "0000.0000.0002.00"
+
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "link-params\n"
+        "neighbor 10.0.1.2 as 65001\n"
+        "exit\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    def _check():
+        data = json.loads(rr.vtysh_cmd("show bgp link-state link-state json"))
+        for key, paths in data.get("routes", {}).items():
+            if not paths:
+                continue
+            nlri = paths[0].get("nlri") or {}
+            if nlri.get("nlriType") != "link":
+                continue
+            if (
+                nlri.get("localNodeDescriptors", {}).get("igpRouterId")
+                != local_id
+                or nlri.get("remoteNodeDescriptors", {}).get("igpRouterId")
+                != remote_id
+            ):
+                continue
+            descriptors = nlri.get("linkDescriptors") or {}
+            if descriptors.get("remoteAs") != 65001:
+                return "remoteAs=%s" % descriptors.get("remoteAs")
+            if "[as65001]" not in key:
+                return "NLRI string missing remote AS: %s" % key
+            return None
+        return "link NLRI missing"
+
+    _, result = topotest.run_and_expect(_check, None, count=60, wait=1)
+    assert result is None, result
+
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "link-params\n"
+        "no neighbor 10.0.1.2 as 65001\n"
+        "exit\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    def _check_removed():
+        data = json.loads(rr.vtysh_cmd("show bgp link-state link-state json"))
+        for key, paths in data.get("routes", {}).items():
+            if not paths:
+                continue
+            nlri = paths[0].get("nlri") or {}
+            if nlri.get("nlriType") != "link":
+                continue
+            if (
+                nlri.get("localNodeDescriptors", {}).get("igpRouterId")
+                == local_id
+                and nlri.get("remoteNodeDescriptors", {}).get("igpRouterId")
+                == remote_id
+            ):
+                if "[as65001]" in key:
+                    return "remote AS still present: %s" % key
+                return None
+        return "link NLRI missing"
+
+    _, result = topotest.run_and_expect(_check_removed, None, count=60, wait=1)
+    assert result is None, result
+
+
+def test_bgp_ls_ted_prefix_keys_canonical():
+    """TED subnet keys must be canonical (no host bits)."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+
+    def _check():
+        output = r2.vtysh_cmd("show isis mpls-te database subnet json")
+        subnets = json.loads(output).get("subnets", [])
+        if not subnets:
+            return "TED has no subnets"
+        for subnet in subnets:
+            subnet_id = subnet.get("subnet-id")
+            if not subnet_id:
+                return "subnet without id"
+            try:
+                ipaddress.ip_network(subnet_id, strict=True)
+            except ValueError:
+                return "non-canonical subnet key: %s" % subnet_id
+        return None
+
+    _, result = topotest.run_and_expect(_check, None, count=60, wait=1)
+    assert result is None, result
+
+
+def test_bgp_ls_multi_area_registration():
+    """Disabling one exporting area must not unregister the whole producer."""
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis dummy\n"
+        " net 49.0009.0000.0000.0002.00\n"
+        " is-type level-2-only\n"
+        " distribute link-state\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    try:
+        # Disable the second exporter; the first area still exports.
+        r2.vtysh_cmd(
+            "configure terminal\n"
+            "router isis dummy\n"
+            "no distribute link-state\n"
+            "exit\n"
+            "exit\n"
+        )
+
+        # Force a fresh BGP-LS registration + full sync from the producer.
+        r2.vtysh_cmd(
+            "configure terminal\n"
+            "router bgp 65000\n"
+            "address-family link-state\n"
+            "no neighbor 10.0.3.4 activate\n"
+            "exit-address-family\n"
+            "exit\n"
+        )
+        _, result = topotest.run_and_expect(
+            functools.partial(check_bgp_ls_empty, r2), None, count=30, wait=1
+        )
+        assert result is None, '"r2" BGP-LS routes not cleared before resync'
+
+        r2.vtysh_cmd(
+            "configure terminal\n"
+            "router bgp 65000\n"
+            "address-family link-state\n"
+            "neighbor 10.0.3.4 activate\n"
+            "exit-address-family\n"
+            "exit\n"
+        )
+
+        _, result = topotest.run_and_expect(
+            lambda: None if get_bgp_ls_count(r2) == 45 else get_bgp_ls_count(r2),
+            None,
+            count=60,
+            wait=1,
+        )
+        assert result is None, (
+            '"r2" did not resync after disabling a second exporting area: %s'
+            % get_bgp_ls_route_keys(r2)
+        )
+    finally:
+        r2.vtysh_cmd("configure terminal\nno router isis dummy\nexit\n")
 
 
 def test_memory_leak():

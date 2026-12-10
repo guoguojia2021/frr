@@ -154,8 +154,9 @@ static void vnode_del(struct v_node *vnode)
 
 /**
  * Search Vertex in TED by IPv4 address. The function search vertex by browsing
- * the subnets table. It allows to find not only vertex by router ID, but also
- * vertex by interface IPv4 address.
+ * the subnets table first (router ID, loopback address), then the edges for an
+ * interface IPv4 address. Subnet keys are canonical prefixes, hence an address
+ * with host bits set (e.g. 10.0.0.1/24) can only be found on an edge.
  *
  * @param ted	Traffic Engineering Database
  * @param ipv4	IPv4 address
@@ -166,6 +167,9 @@ static struct ls_vertex *get_vertex_by_ipv4(struct ls_ted *ted,
 					    struct in_addr ipv4)
 {
 	struct ls_subnet *subnet;
+	struct ls_vertex *vertex;
+	struct ls_edge *edge;
+	struct listnode *node;
 	struct prefix p;
 
 	p.family = AF_INET;
@@ -179,13 +183,25 @@ static struct ls_vertex *get_vertex_by_ipv4(struct ls_ted *ted,
 			return subnet->vertex;
 	}
 
+	frr_each (vertices, &ted->vertices, vertex) {
+		for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge)) {
+			if (!CHECK_FLAG(edge->attributes->flags,
+					LS_ATTR_LOCAL_ADDR))
+				continue;
+			if (IPV4_ADDR_SAME(&edge->attributes->standard.local,
+					   &ipv4))
+				return vertex;
+		}
+	}
+
 	return NULL;
 }
 
 /**
  * Search Vertex in TED by IPv6 address. The function search vertex by browsing
- * the subnets table. It allows to find not only vertex by router ID, but also
- * vertex by interface IPv6 address.
+ * the subnets table first (router ID, loopback address), then the edges for an
+ * interface IPv6 address. Subnet keys are canonical prefixes, hence an address
+ * with host bits set can only be found on an edge.
  *
  * @param ted	Traffic Engineering Database
  * @param ipv6	IPv6 address
@@ -196,6 +212,9 @@ static struct ls_vertex *get_vertex_by_ipv6(struct ls_ted *ted,
 					    struct in6_addr ipv6)
 {
 	struct ls_subnet *subnet;
+	struct ls_vertex *vertex;
+	struct ls_edge *edge;
+	struct listnode *node;
 	struct prefix p;
 
 	p.family = AF_INET6;
@@ -207,6 +226,17 @@ static struct ls_vertex *get_vertex_by_ipv6(struct ls_ted *ted,
 		p.prefixlen = subnet->key.prefixlen;
 		if (prefix_cmp(&subnet->key, &p) == 0)
 			return subnet->vertex;
+	}
+
+	frr_each (vertices, &ted->vertices, vertex) {
+		for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge)) {
+			if (!CHECK_FLAG(edge->attributes->flags,
+					LS_ATTR_LOCAL_ADDR6))
+				continue;
+			if (IPV6_ADDR_SAME(&edge->attributes->standard.local6,
+					   &ipv6))
+				return vertex;
+		}
 	}
 
 	return NULL;

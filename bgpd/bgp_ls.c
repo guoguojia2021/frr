@@ -118,6 +118,9 @@ static json_object *link_desc_to_json(struct bgp_ls_link_descriptor *link_desc)
 	    link_desc->mt_id_count > 0)
 		json_object_int_add(json_link, "multiTopologyId", link_desc->mt_id[0]);
 
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT))
+		json_object_int_add(json_link, "remoteAs", link_desc->remote_asn);
+
 	return json_link;
 }
 
@@ -292,6 +295,7 @@ static void format_link_desc(char **p, size_t *remain, struct bgp_ls_link_descri
 	    CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV4_NEIGH_BIT) ||
 	    CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_INTF_BIT) ||
 	    CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT) ||
+	    CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT) ||
 	    CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_MT_ID_BIT))
 		has_descriptor = true;
 
@@ -349,6 +353,13 @@ static void format_link_desc(char **p, size_t *remain, struct bgp_ls_link_descri
 				*remain -= len;
 			}
 		}
+	}
+
+	/* Remote AS Number (TLV 270) */
+	if (CHECK_FLAG(link_desc->present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT)) {
+		len = snprintfrr(*p, *remain, "[as%u]", link_desc->remote_asn);
+		*p += len;
+		*remain -= len;
 	}
 
 	len = snprintfrr(*p, *remain, "]");

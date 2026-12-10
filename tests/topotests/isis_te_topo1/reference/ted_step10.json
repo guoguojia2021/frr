@@ -309,7 +309,7 @@
     ],
     "subnets": [
       {
-        "subnet-id": "10.0.0.1/24",
+        "subnet-id": "10.0.0.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0001",
@@ -317,7 +317,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.0.2/24",
+        "subnet-id": "10.0.0.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -325,7 +325,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.1.1/24",
+        "subnet-id": "10.0.1.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0001",
@@ -333,7 +333,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.1.2/24",
+        "subnet-id": "10.0.1.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -341,7 +341,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.3.2/24",
+        "subnet-id": "10.0.3.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -349,7 +349,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.3.3/24",
+        "subnet-id": "10.0.3.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0003",
@@ -357,7 +357,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.4.2/24",
+        "subnet-id": "10.0.4.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -365,7 +365,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "10.0.4.4/24",
+        "subnet-id": "10.0.4.0/24",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0004",
@@ -410,7 +410,7 @@
         }
       },
       {
-        "subnet-id": "2001:db8::1/64",
+        "subnet-id": "2001:db8::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0001",
@@ -418,7 +418,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8::2/64",
+        "subnet-id": "2001:db8::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -426,7 +426,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:1::1:1/64",
+        "subnet-id": "2001:db8:1::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0001",
@@ -434,7 +434,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:1::1:2/64",
+        "subnet-id": "2001:db8:1::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -442,7 +442,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:3::3:2/64",
+        "subnet-id": "2001:db8:3::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0002",
@@ -450,7 +450,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:3::3:3/64",
+        "subnet-id": "2001:db8:3::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0003",
@@ -458,7 +458,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:5::3:4/64",
+        "subnet-id": "2001:db8:5::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0004",
@@ -466,7 +466,7 @@
         "metric": 10
       },
       {
-        "subnet-id": "2001:db8:5::4:3/64",
+        "subnet-id": "2001:db8:5::/64",
         "status": "Sync",
         "origin": "ISIS_L2",
         "advertised-router": "0000.0000.0003",

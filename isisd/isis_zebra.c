@@ -807,6 +807,8 @@ void isis_zebra_vrf_deregister(struct isis *isis)
 	}
 }
 
+static bool isis_zebra_ls_registered;
+
 static bool isis_zebra_ls_export_enabled(void)
 {
 	struct isis *isis;
@@ -839,27 +841,37 @@ static void isis_zebra_connected(struct zclient *zclient)
 	isis_srv6_locators_request();
 
 	/* A reconnected zebra has lost the Link State producer registration. */
-	if (isis_zebra_ls_export_enabled() && isis_zebra_ls_register(true) != 0)
+	isis_zebra_ls_registered = false;
+	if (isis_zebra_ls_export_enabled()
+	    && isis_zebra_ls_register() == ZCLIENT_SEND_FAILURE)
 		zlog_warn("Unable to re-register Link State with zebra");
 }
 
 /**
  * Register / unregister Link State ZAPI Opaque Message
  *
- * @param up	True to register, false to unregister
- *
- * @return	0 if success, -1 otherwise
+ * @return	zclient send status (0 sent, 1 buffered, -1 failure)
  */
-int isis_zebra_ls_register(bool up)
+int isis_zebra_ls_register(void)
 {
+	bool want = isis_zebra_ls_export_enabled();
 	int rc;
 
-	if (up)
+	if (want && !isis_zebra_ls_registered) {
 		rc = ls_register(zclient, true);
-	else
-		rc = ls_unregister(zclient, true);
+		if (rc != ZCLIENT_SEND_FAILURE)
+			isis_zebra_ls_registered = true;
+		return rc;
+	}
 
-	return rc;
+	if (!want && isis_zebra_ls_registered) {
+		rc = ls_unregister(zclient, true);
+		if (rc != ZCLIENT_SEND_FAILURE)
+			isis_zebra_ls_registered = false;
+		return rc;
+	}
+
+	return 0;
 }
 
 /*

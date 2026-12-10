@@ -137,6 +137,12 @@ int bgp_ls_link_descriptor_cmp(const struct bgp_ls_link_descriptor *d1,
 		}
 	}
 
+	/* Compare Remote AS Number if present */
+	if (CHECK_FLAG(d1->present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT)) {
+		if (d1->remote_asn != d2->remote_asn)
+			return numcmp(d1->remote_asn, d2->remote_asn);
+	}
+
 	return 0;
 }
 
@@ -1221,6 +1227,9 @@ static unsigned int bgp_ls_link_hash_key_internal(const struct bgp_ls_nlri *nlri
 
 	if (CHECK_FLAG(link->link_desc.present_tlvs, BGP_LS_LINK_DESC_IPV6_NEIGH_BIT))
 		key = jhash(&link->link_desc.ipv6_neigh_addr, sizeof(struct in6_addr), key);
+
+	if (CHECK_FLAG(link->link_desc.present_tlvs, BGP_LS_LINK_DESC_REMOTE_AS_BIT))
+		key = jhash_1word(link->link_desc.remote_asn, key);
 
 	return key;
 }

@@ -604,6 +604,10 @@ void isis_area_destroy(struct isis_area *area)
 
 	listnode_delete(area->isis->area_list, area);
 
+	/* Recompute Link State producer registration once this area is gone. */
+	if (zclient)
+		isis_zebra_ls_register();
+
 	free(area->area_tag);
 
 	area_mt_finish(area);

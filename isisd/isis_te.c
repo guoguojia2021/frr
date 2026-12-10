@@ -135,8 +135,8 @@ void isis_mpls_te_disable(struct isis_area *area)
 		isis_te_flush_ted(area);
 
 	if (IS_EXPORT_TE(area->mta)) {
-		isis_zebra_ls_register(false);
 		area->mta->export = false;
+		isis_zebra_ls_register();
 	}
 
 	area->mta->status = disable;
@@ -1493,8 +1493,10 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 				break;
 			}
 		}
-		if (std)
+		if (std) {
 			p.u.prefix4 = std->local;
+			apply_mask_ipv4((struct prefix_ipv4 *)&p);
+		}
 
 	} else if (prefix->family == AF_INET6
 		   && prefix->prefixlen < IPV6_MAX_BITLEN) {
@@ -1513,26 +1515,16 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 				break;
 			}
 		}
-		if (std)
+		if (std) {
 			p.u.prefix6 = std->local6;
+			apply_mask_ipv6((struct prefix_ipv6 *)&p);
+		}
 	}
 	if (!std)
 		prefix_copy(&p, prefix);
-	else {
-		/* Remove old subnet if any before prefix adjustment */
-		subnet = ls_find_subnet(args->ted, prefix, args->mt_id, vertex->node->adv);
-		if (subnet) {
-			if (args->export) {
-				subnet->status = DELETE;
-				isis_te_export(LS_MSG_TYPE_PREFIX, subnet);
-			}
-			te_debug("   |- Remove subnet with prefix %pFX",
-				 &subnet->key);
-			ls_subnet_del_all(args->ted, subnet);
-		}
+	else
 		te_debug("   |- Adjust prefix %pFX with local address to: %pFX",
 			 prefix, &p);
-	}
 
 	/* Search existing Subnet in TED by prefix, MT-ID and Advertising Router ... */
 	subnet = ls_find_subnet(args->ted, &p, args->mt_id, vertex->node->adv);
