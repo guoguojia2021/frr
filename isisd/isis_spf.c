@@ -1306,7 +1306,7 @@ struct spf_preload_tent_ip_reach_args {
 
 static int isis_spf_preload_tent_ip_reach_cb(const struct prefix *prefix,
 					     uint32_t metric, bool external,
-					     struct isis_subtlvs *subtlvs,
+					     bool down, struct isis_subtlvs *subtlvs,
 					     void *arg)
 {
 	struct spf_preload_tent_ip_reach_args *args = arg;

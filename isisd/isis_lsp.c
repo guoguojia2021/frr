@@ -2442,9 +2442,13 @@ int isis_lsp_iterate_srv6_locator(struct isis_lsp *lsp, uint16_t mtid,
 						   srv6_locator_reachs->head
 					 : NULL;
 			     r; r = r->next) {
+				bool down = CHECK_FLAG(
+					r->flags, ISIS_TLV_SRV6_LOCATOR_FLAG_D);
+
 				if ((*cb)((struct prefix *)&r->prefix,
 					  r->metric, false /* ignore */,
-					  r->subtlvs, arg) == LSP_ITER_STOP)
+					  down, r->subtlvs, arg)
+				    == LSP_ITER_STOP)
 					return LSP_ITER_STOP;
 			}
 		}
@@ -2496,7 +2500,7 @@ int isis_lsp_iterate_ip_reach(struct isis_lsp *lsp, int family, uint16_t mtid,
 					bool external = i ? true : false;
 
 					if ((*cb)((struct prefix *)&r->prefix,
-						  r->metric, external, NULL,
+						  r->metric, external, false, NULL,
 						  arg)
 					    == LSP_ITER_STOP)
 						return LSP_ITER_STOP;
@@ -2519,7 +2523,7 @@ int isis_lsp_iterate_ip_reach(struct isis_lsp *lsp, int family, uint16_t mtid,
 					     : NULL;
 			     r; r = r->next) {
 				if ((*cb)((struct prefix *)&r->prefix,
-					  r->metric, false, r->subtlvs, arg)
+					  r->metric, false, r->down, r->subtlvs, arg)
 				    == LSP_ITER_STOP)
 					return LSP_ITER_STOP;
 			}
@@ -2540,7 +2544,7 @@ int isis_lsp_iterate_ip_reach(struct isis_lsp *lsp, int family, uint16_t mtid,
 					     : NULL;
 			     r; r = r->next) {
 				if ((*cb)((struct prefix *)&r->prefix,
-					  r->metric, r->external, r->subtlvs,
+					  r->metric, r->external, r->down, r->subtlvs,
 					  arg)
 				    == LSP_ITER_STOP)
 					return LSP_ITER_STOP;

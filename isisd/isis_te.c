@@ -47,6 +47,9 @@
 #include "isisd/isis_tlvs.h"
 #include "isisd/isis_mt.h"
 #include "isisd/isis_te.h"
+
+/* RFC 9552 IGP Flags TLV: bit 0 is the IS-IS up/down (D) bit. */
+#define ISIS_IGP_FLAG_DOWN 0x80
 #include "isisd/isis_zebra.h"
 #include "jhash.h"
 
@@ -1445,7 +1448,7 @@ static int lsp_to_edge_cb(const uint8_t *id, uint32_t metric, bool old_metric,
  * @return		0 if success, -1 otherwise
  */
 static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
-			    bool external, struct isis_subtlvs *subtlvs,
+			    bool external, bool down, struct isis_subtlvs *subtlvs,
 			    void *arg)
 {
 	struct isis_te_args *args = (struct isis_te_args *)arg;
@@ -1460,6 +1463,9 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 	/* Sanity Check */
 	if (!args || !prefix)
 		return LSP_ITER_CONTINUE;
+
+	/* The IS-IS external bit has no IGP Flags representation in RFC 9552. */
+	(void)external;
 
 	if (args->srv6_locator)
 		te_debug("  |- Process SRv6 Locator %pFX", prefix);
@@ -1567,6 +1573,23 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 			if (subnet->status != NEW)
 				subnet->status = UPDATE;
 		}
+	}
+
+	/* Update IGP Flags (IS-IS up/down D-bit) */
+	bool has_igp_flag = CHECK_FLAG(ls_pref->flags, LS_PREF_IGP_FLAG);
+
+	if (has_igp_flag != down
+	    || (down && ls_pref->igp_flag != ISIS_IGP_FLAG_DOWN)) {
+		ls_pref->igp_flag = down ? ISIS_IGP_FLAG_DOWN : 0;
+		if (down)
+			SET_FLAG(ls_pref->flags, LS_PREF_IGP_FLAG);
+		else
+			UNSET_FLAG(ls_pref->flags, LS_PREF_IGP_FLAG);
+		if (subnet->status != NEW)
+			subnet->status = UPDATE;
+	} else {
+		if (subnet->status == ORPHAN)
+			subnet->status = SYNC;
 	}
 
 	/* Update Prefix SID if any */

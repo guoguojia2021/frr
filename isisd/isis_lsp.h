@@ -132,7 +132,7 @@ void lsp_set_all_srmflags(struct isis_lsp *lsp, bool set);
 /* Callback used by isis_lsp_iterate_ip_reach() function. */
 struct isis_subtlvs;
 typedef int (*lsp_ip_reach_iter_cb)(const struct prefix *prefix,
-				    uint32_t metric, bool external,
+				    uint32_t metric, bool external, bool down,
 				    struct isis_subtlvs *subtlvs, void *arg);
 
 /* Callback used by isis_lsp_iterate_is_reach() function. */

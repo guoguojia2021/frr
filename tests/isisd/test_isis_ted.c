@@ -84,6 +84,42 @@ static void test_lsp_equal_ids(void)
 	ls_ted_del_all(&ted);
 }
 
+static void test_prefix_igp_flags(void)
+{
+	struct ls_ted *ted = ls_ted_new(1, "Prefix IGP flags", 0);
+	struct ls_node_id a = test_node_id(1);
+	struct isis_te_args args = { .ted = ted };
+	const struct in_addr any = { .s_addr = INADDR_ANY };
+	struct ls_vertex *vertex;
+	struct ls_subnet *subnet;
+	struct ls_prefix *pref;
+	struct prefix p = {};
+
+	vertex = ls_vertex_add(ted, ls_node_new(a, any, in6addr_any));
+	args.vertex = vertex;
+	args.mt_id = 0;
+	args.export = false;
+
+	p.family = AF_INET;
+	p.prefixlen = 24;
+	p.u.prefix4.s_addr = htonl(0x0a000000); /* 10.0.0.0/24 */
+
+	/* Prefix reachability with the IS-IS up/down bit set. */
+	lsp_to_subnet_cb(&p, 10, false, true, NULL, &args);
+	subnet = ls_find_subnet(ted, &p, 0, a);
+	assert(subnet);
+	pref = subnet->ls_pref;
+	assert(CHECK_FLAG(pref->flags, LS_PREF_IGP_FLAG));
+	assert(pref->igp_flag == ISIS_IGP_FLAG_DOWN);
+
+	/* Clearing the down bit must clear the IGP Flags in the TED. */
+	lsp_to_subnet_cb(&p, 10, false, false, NULL, &args);
+	assert(!CHECK_FLAG(pref->flags, LS_PREF_IGP_FLAG));
+	assert(pref->igp_flag == 0);
+
+	ls_ted_del_all(&ted);
+}
+
 int main(int argc, char **argv)
 {
 	const struct {
@@ -92,6 +128,7 @@ int main(int argc, char **argv)
 	} tests[] = {
 		{ "LSP router scope", test_lsp_router_scope },
 		{ "LSP equal IDs", test_lsp_equal_ids },
+		{ "Prefix IGP flags", test_prefix_igp_flags },
 	};
 	bool matched = false;
 
