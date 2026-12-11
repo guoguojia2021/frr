@@ -1744,6 +1744,113 @@ def test_bgp_ls_multi_area_registration():
         r2.vtysh_cmd("configure terminal\nno router isis dummy\nexit\n")
 
 
+def test_bgp_ls_prefixes_stable_on_isis_lsp_refresh():
+    """
+    Re-parsing an unchanged LSP must not withdraw and re-originate its
+    prefixes. An IS-IS LSP refresh triggers that re-parse, so no BGP-LS
+    Prefix NLRI should be withdrawn while the topology is stable, and a
+    prefix advertised from a single IS-IS TLV must not be re-originated.
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+    r1 = tgen.gears["r1"]
+    logfile = os.path.join(tgen.logdir, "r2", "bgpd.log")
+    static_prefix = "198.51.100.0/24"
+
+    # A redistributed static prefix is carried by a single IS-IS TLV, so its
+    # attributes stay constant across LSP re-parses. (Connected prefixes are
+    # advertised once as an interface prefix and once via redistribute
+    # connected, which pre-dates this change and is out of scope here.)
+    r1.vtysh_cmd(
+        "configure terminal\n" "ip route %s Null0\n" "exit\n" % static_prefix
+    )
+
+    try:
+        _, result = topotest.run_and_expect(
+            functools.partial(
+                check_bgp_ls_prefix,
+                r2,
+                static_prefix,
+                protocol_id=2,
+                should_exist=True,
+            ),
+            None,
+            count=30,
+            wait=1,
+        )
+        assert result is None, '"r2" did not advertise the static prefix'
+
+        def r1_lsp_seqnos():
+            output = r2.vtysh_cmd("show isis database json", daemon="isisd")
+            seqnos = {}
+            for area in json.loads(output).get("areas", []):
+                for level in area.get("levels", []):
+                    for entry in level.get("lsps", []):
+                        lsp = entry.get("lsp", {})
+                        lsp_id = lsp.get("id", "")
+                        if "0000.0000.0001" in lsp_id or lsp_id.startswith("r1."):
+                            seqnos[lsp_id] = entry.get("seqNumber")
+            return seqnos
+
+        # Let the initial LS-DB sync dump (producers re-advertise their whole
+        # TED on registration) and one LSP refresh cycle finish.
+        time.sleep(15)
+        assert os.path.exists(logfile), "bgpd log file missing: %s" % logfile
+
+        r2.vtysh_cmd("debug bgp link-state")
+        try:
+            seqnos_before = r1_lsp_seqnos()
+            assert seqnos_before, '"r2" has no LSP from "r1"'
+            offset = os.path.getsize(logfile)
+
+            # Wait for r1 to refresh its LSPs (lsp-refresh-interval 10); the
+            # re-parse on r2 must not touch unchanged prefixes.
+            _, result = topotest.run_and_expect(
+                lambda: None
+                if r1_lsp_seqnos() != seqnos_before
+                else "r1 LSPs not refreshed yet",
+                None,
+                count=40,
+                wait=1,
+            )
+            assert result is None, '"r2" did not see an "r1" LSP refresh'
+
+            time.sleep(2)
+
+            with open(logfile, "r") as logf:
+                logf.seek(offset)
+                lines = logf.read().splitlines()
+
+            withdrawn = [l for l in lines if "Withdrawn Prefix NLRI" in l]
+            assert not withdrawn, (
+                "IS-IS LSP refresh withdrew unchanged BGP-LS prefixes:\n"
+                + "\n".join(withdrawn)
+            )
+
+            static_churn = [
+                l
+                for l in lines
+                if static_prefix in l
+                and (
+                    "Originated Prefix NLRI" in l
+                    or "Withdrawn Prefix NLRI" in l
+                )
+            ]
+            assert not static_churn, (
+                "IS-IS LSP refresh re-advertised the unchanged static prefix:\n"
+                + "\n".join(static_churn)
+            )
+        finally:
+            r2.vtysh_cmd("no debug bgp link-state")
+    finally:
+        r1.vtysh_cmd(
+            "configure terminal\n" "no ip route %s Null0\n" "exit\n" % static_prefix
+        )
+
+
 def test_memory_leak():
     """Run the memory leak test and report results"""
     tgen = get_topogen()
