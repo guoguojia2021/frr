@@ -1744,6 +1744,57 @@ def test_bgp_ls_multi_area_registration():
         r2.vtysh_cmd("configure terminal\nno router isis dummy\nexit\n")
 
 
+def test_bgp_ls_isis_instance_delete_keeps_own_lsp():
+    """
+    Removing a second IS-IS instance that shares the System ID must not stop
+    the remaining area from refreshing its own LSPs.
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+
+    def own_lsp_seqnos():
+        output = r2.vtysh_cmd("show isis database json", daemon="isisd")
+        seqnos = {}
+        for area in json.loads(output).get("areas", []):
+            for level in area.get("levels", []):
+                for entry in level.get("lsps", []):
+                    lsp = entry.get("lsp", {})
+                    if lsp.get("ownLSP"):
+                        seqnos[lsp.get("id")] = entry.get("seqNumber")
+        return seqnos
+
+    # Same System ID (0000.0000.0002) as the primary area.
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis dummy\n"
+        " net 49.0009.0000.0000.0002.00\n"
+        " is-type level-2-only\n"
+        "exit\n"
+        "exit\n"
+    )
+    r2.vtysh_cmd("configure terminal\nno router isis dummy\nexit\n")
+
+    seqnos_before = own_lsp_seqnos()
+    assert seqnos_before, '"r2" lost its own LSPs'
+
+    # The remaining area must keep refreshing its own LSP (interval 10s).
+    _, result = topotest.run_and_expect(
+        lambda: None
+        if own_lsp_seqnos() != seqnos_before
+        else "own LSPs are not refreshed",
+        None,
+        count=40,
+        wait=1,
+    )
+    assert result is None, (
+        '"r2" stopped refreshing its own LSPs after removing a second '
+        "IS-IS instance with the same System ID"
+    )
+
+
 def test_bgp_ls_prefixes_stable_on_isis_lsp_refresh():
     """
     Re-parsing an unchanged LSP must not withdraw and re-originate its

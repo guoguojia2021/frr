@@ -524,7 +524,8 @@ void isis_area_destroy(struct isis_area *area)
 {
 	struct listnode *node, *nnode;
 	struct isis_circuit *circuit;
-	struct iso_address *addr;
+	struct isis_area *rem_area;
+	bool other_has_net = false;
 
 	QOBJ_UNREG(area);
 
@@ -574,15 +575,6 @@ void isis_area_destroy(struct isis_area *area)
 	if (!CHECK_FLAG(im->options, F_ISIS_UNIT_TEST))
 		isis_redist_area_finish(area);
 
-	if (listcount(area->area_addrs) > 0) {
-		addr = listgetdata(listhead(area->area_addrs));
-		if (!memcmp(addr->area_addr + addr->addr_len, area->isis->sysid,
-			    ISIS_SYS_ID_LEN)) {
-			memset(area->isis->sysid, 0, ISIS_SYS_ID_LEN);
-			area->isis->sysid_set = 0;
-		}
-	}
-
 	list_delete(&area->area_addrs);
 
 	for (int i = SPF_PREFIX_PRIO_CRITICAL; i <= SPF_PREFIX_PRIO_MEDIUM;
@@ -607,6 +599,21 @@ void isis_area_destroy(struct isis_area *area)
 	/* Recompute Link State producer registration once this area is gone. */
 	if (zclient)
 		isis_zebra_ls_register();
+
+	/* Only drop the process-wide system ID when no remaining area still has
+	 * an area address (NET); areas without a NET must not keep the old ID
+	 * alive after the area that configured it is removed.
+	 */
+	for (ALL_LIST_ELEMENTS_RO(area->isis->area_list, node, rem_area)) {
+		if (rem_area->area_addrs && listcount(rem_area->area_addrs) > 0) {
+			other_has_net = true;
+			break;
+		}
+	}
+	if (!other_has_net) {
+		memset(area->isis->sysid, 0, ISIS_SYS_ID_LEN);
+		area->isis->sysid_set = 0;
+	}
 
 	free(area->area_tag);
 
