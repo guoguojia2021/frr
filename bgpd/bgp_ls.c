@@ -889,7 +889,7 @@ bool bgp_ls_register(struct bgp *bgp)
 	if (bgp_ls_is_registered(bgp))
 		return true;
 
-	if (ls_register(zclient, false) != 0) {
+	if (ls_register(zclient, false) == ZCLIENT_SEND_FAILURE) {
 		zlog_err("BGP-LS: Failed to register with Link State database");
 		return false;
 	}
@@ -906,7 +906,7 @@ bool bgp_ls_register(struct bgp *bgp)
 	    ZCLIENT_SEND_FAILURE) {
 		zlog_err("BGP-LS: Failed to register for Link State producer notifications");
 		bgp->ls_info->registered_ls_db = false;
-		if (ls_unregister(zclient, false) != 0)
+		if (ls_unregister(zclient, false) == ZCLIENT_SEND_FAILURE)
 			zlog_err("BGP-LS: Failed to unregister from Link State database");
 		return false;
 	}
@@ -950,7 +950,7 @@ void bgp_ls_zebra_connected(struct bgp *bgp)
 		return;
 
 	if (bgp_ls_is_registered(bgp)) {
-		if (ls_register(zclient, false) != 0) {
+		if (ls_register(zclient, false) == ZCLIENT_SEND_FAILURE) {
 			zlog_warn("BGP-LS: Failed to re-register with link-state database on zebra reconnect");
 			return;
 		}
@@ -998,7 +998,7 @@ bool bgp_ls_unregister(struct bgp *bgp)
 	 */
 	bgp->ls_info->registered_ls_db = false;
 
-	if (ls_unregister(zclient, false) != 0) {
+	if (ls_unregister(zclient, false) == ZCLIENT_SEND_FAILURE) {
 		zlog_err("BGP-LS: Failed to unregister from Link State database");
 		return false;
 	}
