@@ -273,11 +273,20 @@ struct ls_prefix {
 	uint32_t route_tag;		/* IGP Route Tag */
 	uint64_t extended_tag;		/* IGP Extended Route Tag */
 	uint32_t metric;		/* Route metric for this prefix */
+	uint32_t prior_metric;		/* Metric before the current re-parse */
+	uint32_t parse_gen;		/* Parse generation that last saw the prefix */
+	uint32_t sid_parse_gen;		/* Parse generation that last set the SID */
+	uint32_t route_tag_parse_gen;	/* Parse generation that last set the route tag */
+	uint32_t ext_tag_parse_gen;	/* Parse generation that last set the extended tag */
+	uint8_t prior_pref_flags;	/* Tag/SID flags before the current re-parse */
+	uint32_t prior_route_tag;	/* Route tag before the current re-parse */
+	uint64_t prior_extended_tag;	/* Extended tag before the current re-parse */
 	struct ls_sid {
 		uint32_t sid;		/* Segment Routing ID */
 		uint8_t sid_flag;	/* Segment Routing Flags */
 		uint8_t algo;		/* Algorithm for Segment Routing */
 	} sr;
+	struct ls_sid prior_sr;		/* SID before the current re-parse */
 	struct ls_srv6_sid {
 		struct in6_addr sid; /* Segment Routing ID */
 		uint16_t behavior;   /* Endpoint behavior bound to the SID */

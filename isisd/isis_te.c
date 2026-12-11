@@ -55,6 +55,9 @@
 
 DEFINE_MTYPE_STATIC(ISISD, ISIS_MPLS_TE,    "ISIS MPLS_TE parameters");
 
+/* Generation of the LSP parse currently in progress */
+static uint32_t te_parse_gen;
+
 /* Compute a 32-bit hash from a 6-byte IS-IS System ID for edge key */
 static uint32_t sysid_hash(const uint8_t *sys_id)
 {
@@ -1552,17 +1555,20 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 	te_debug("   |- %s Subnet from prefix %pFX",
 		 subnet->status == NEW ? "Create" : "Found", &p);
 
-	/* Update Metric */
-	if (!CHECK_FLAG(ls_pref->flags, LS_PREF_METRIC)
-	    || (ls_pref->metric != metric)) {
-		ls_pref->metric = metric;
+	/*
+	 * Update Metric. A prefix can be advertised more than once in the same
+	 * LSP (e.g. interface reachability plus redistribute connected) with
+	 * different metrics. Remember the value used before this parse and let
+	 * the last advertisement win; isis_te_parse_lsp() compares the final
+	 * value against prior_metric and exports at most once per parse.
+	 */
+	if (!CHECK_FLAG(ls_pref->flags, LS_PREF_METRIC)) {
 		SET_FLAG(ls_pref->flags, LS_PREF_METRIC);
 		if (subnet->status != NEW)
 			subnet->status = UPDATE;
-	} else {
-		if (subnet->status == ORPHAN)
-			subnet->status = SYNC;
 	}
+	ls_pref->metric = metric;
+	ls_pref->parse_gen = te_parse_gen;
 
 	/* Update MT-ID (omit the default topology per RFC 9552 §5.2.3) */
 	if (args->mt_id != 0) {
@@ -1592,70 +1598,50 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 			subnet->status = SYNC;
 	}
 
-	/* Update Route Tag */
+	/* Update Route Tag. A prefix may be advertised several times in one LSP;
+	 * record the last value seen and let the end-of-parse pass decide whether
+	 * it really changed or disappeared.
+	 */
 	if (subtlvs && subtlvs->has_route_tag) {
-		if (!CHECK_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG)
-		    || ls_pref->route_tag != subtlvs->route_tag) {
-			ls_pref->route_tag = subtlvs->route_tag;
-			SET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		}
-	} else {
-		if (CHECK_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG)) {
-			UNSET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
-			ls_pref->route_tag = 0;
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		}
+		ls_pref->route_tag_parse_gen = te_parse_gen;
+		ls_pref->route_tag = subtlvs->route_tag;
+		SET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
 	}
 
-	/* Update Extended Route Tag */
+	/* Update Extended Route Tag (same repeated-advertisement rule). */
 	if (subtlvs && subtlvs->has_extended_route_tag) {
-		if (!CHECK_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG)
-		    || ls_pref->extended_tag != subtlvs->extended_route_tag) {
-			ls_pref->extended_tag = subtlvs->extended_route_tag;
-			SET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		}
-	} else {
-		if (CHECK_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG)) {
-			UNSET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
-			ls_pref->extended_tag = 0;
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		}
+		ls_pref->ext_tag_parse_gen = te_parse_gen;
+		ls_pref->extended_tag = subtlvs->extended_route_tag;
+		SET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
 	}
 
 	/* Update Prefix SID if any */
 	if (subtlvs && subtlvs->prefix_sids.count != 0) {
 		struct isis_prefix_sid *psid;
 		struct ls_sid sr = {};
+		bool new_external;
 
 		psid = (struct isis_prefix_sid *)subtlvs->prefix_sids.head;
 		sr.algo = psid->algorithm;
 		sr.sid_flag = psid->flags;
 		sr.sid = psid->value;
+		new_external = external ||
+			       CHECK_FLAG(sr.sid_flag, ISIS_PREFIX_SID_READVERTISED);
 
-		if (!CHECK_FLAG(ls_pref->flags, LS_PREF_SR)
-		    || !memcmp(&ls_pref->sr, &sr, sizeof(struct ls_sid))) {
+		/*
+		 * A prefix can be advertised more than once in one LSP (interface
+		 * reachability plus redistribute connected); the external copy
+		 * carries the same SID with the external flag set. Prefer the
+		 * internal advertisement regardless of TLV iteration order.
+		 */
+		if (ls_pref->sid_parse_gen != te_parse_gen) {
+			ls_pref->sid_parse_gen = te_parse_gen;
 			memcpy(&ls_pref->sr, &sr, sizeof(struct ls_sid));
 			SET_FLAG(ls_pref->flags, LS_PREF_SR);
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		} else {
-			if (subnet->status == ORPHAN)
-				subnet->status = SYNC;
-		}
-	} else {
-		if (CHECK_FLAG(ls_pref->flags, LS_PREF_SR)) {
-			UNSET_FLAG(ls_pref->flags, LS_PREF_SR);
-			if (subnet->status != NEW)
-				subnet->status = UPDATE;
-		} else {
-			if (subnet->status == ORPHAN)
-				subnet->status = SYNC;
+		} else if (!new_external && CHECK_FLAG(ls_pref->flags, LS_PREF_SR) &&
+			   CHECK_FLAG(ls_pref->sr.sid_flag,
+				      ISIS_PREFIX_SID_READVERTISED)) {
+			memcpy(&ls_pref->sr, &sr, sizeof(struct ls_sid));
 		}
 	}
 
@@ -1691,13 +1677,6 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
 		}
 	}
 
-	/* Update status and Export Link State Edge if needed */
-	if (subnet->status != SYNC) {
-		if (args->export)
-			isis_te_export(LS_MSG_TYPE_PREFIX, subnet);
-		subnet->status = SYNC;
-	}
-
 	return LSP_ITER_CONTINUE;
 }
 
@@ -1707,6 +1686,52 @@ static int lsp_to_subnet_cb(const struct prefix *prefix, uint32_t metric,
  * @param ted	Link State Database
  * @param lsp	ISIS Link State PDU
  */
+/*
+ * Clear Route Tag / Extended Route Tag / Prefix-SID that are no longer present
+ * in the current parse and mark the subnet UPDATE only if one of those
+ * attributes really changed compared to the value before this parse.
+ */
+static void lsp_finalize_prefix_attrs(struct ls_prefix *ls_pref,
+				       struct ls_subnet *subnet)
+{
+	bool cur_route_tag = CHECK_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
+	bool cur_ext_tag = CHECK_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
+	bool cur_sid = CHECK_FLAG(ls_pref->flags, LS_PREF_SR);
+	bool prior_route_tag = CHECK_FLAG(ls_pref->prior_pref_flags,
+					   LS_PREF_ROUTE_TAG);
+	bool prior_ext_tag = CHECK_FLAG(ls_pref->prior_pref_flags,
+					LS_PREF_EXTENDED_TAG);
+	bool prior_sid = CHECK_FLAG(ls_pref->prior_pref_flags, LS_PREF_SR);
+
+	if (cur_route_tag && ls_pref->route_tag_parse_gen != te_parse_gen) {
+		UNSET_FLAG(ls_pref->flags, LS_PREF_ROUTE_TAG);
+		ls_pref->route_tag = 0;
+		cur_route_tag = false;
+	}
+	if (cur_ext_tag && ls_pref->ext_tag_parse_gen != te_parse_gen) {
+		UNSET_FLAG(ls_pref->flags, LS_PREF_EXTENDED_TAG);
+		ls_pref->extended_tag = 0;
+		cur_ext_tag = false;
+	}
+	if (cur_sid && ls_pref->sid_parse_gen != te_parse_gen) {
+		UNSET_FLAG(ls_pref->flags, LS_PREF_SR);
+		cur_sid = false;
+	}
+
+	if (subnet->status == NEW)
+		return;
+
+	if (cur_route_tag != prior_route_tag ||
+	    (cur_route_tag && ls_pref->route_tag != ls_pref->prior_route_tag) ||
+	    cur_ext_tag != prior_ext_tag ||
+	    (cur_ext_tag &&
+	     ls_pref->extended_tag != ls_pref->prior_extended_tag) ||
+	    cur_sid != prior_sid ||
+	    (cur_sid &&
+	     memcmp(&ls_pref->sr, &ls_pref->prior_sr, sizeof(ls_pref->sr)) != 0))
+		subnet->status = UPDATE;
+}
+
 static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 {
 	struct ls_ted *ted;
@@ -1721,6 +1746,8 @@ static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 		return;
 
 	ted = mta->ted;
+
+	te_parse_gen++;
 
 	te_debug("ISIS-TE(%s): Parse LSP %pSY", lsp->area->area_tag,
 		 lsp->hdr.lsp_id);
@@ -1766,8 +1793,22 @@ static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 	for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge))
 		edge->status = ORPHAN;
 
-	for (ALL_LIST_ELEMENTS_RO(vertex->prefixes, node, subnet))
+	for (ALL_LIST_ELEMENTS_RO(vertex->prefixes, node, subnet)) {
 		subnet->status = ORPHAN;
+		if (subnet->ls_pref) {
+			struct ls_prefix *ls_pref = subnet->ls_pref;
+
+			ls_pref->prior_metric = ls_pref->metric;
+			ls_pref->prior_pref_flags =
+				ls_pref->flags & (LS_PREF_ROUTE_TAG |
+						  LS_PREF_EXTENDED_TAG |
+						  LS_PREF_SR);
+			ls_pref->prior_route_tag = ls_pref->route_tag;
+			ls_pref->prior_extended_tag = ls_pref->extended_tag;
+			ls_pref->prior_sr = ls_pref->sr;
+			ls_pref->parse_gen = 0;
+		}
+	}
 
 	/* Process all Extended Reachability in LSP (all fragments) */
 	args.ted = ted;
@@ -1792,6 +1833,34 @@ static void isis_te_parse_lsp(struct mpls_te_area *mta, struct isis_lsp *lsp)
 	isis_lsp_iterate_srv6_locator(lsp, ISIS_MT_STANDARD, lsp_to_subnet_cb, &args);
 	args.mt_id = ISIS_MT_IPV6_UNICAST;
 	isis_lsp_iterate_srv6_locator(lsp, ISIS_MT_IPV6_UNICAST, lsp_to_subnet_cb, &args);
+
+	/*
+	 * Apply the final prefix metric and export each prefix at most once.
+	 * Statuses already set to UPDATE by the other attribute blocks are kept.
+	 */
+	bool do_export = IS_EXPORT_TE(mta) || IS_DISTRIBUTE_LS(lsp->area);
+
+	for (ALL_LIST_ELEMENTS_RO(vertex->prefixes, node, subnet)) {
+		struct ls_prefix *ls_pref = subnet->ls_pref;
+
+		if (!ls_pref || ls_pref->parse_gen != te_parse_gen)
+			continue;
+
+		lsp_finalize_prefix_attrs(ls_pref, subnet);
+
+		if (subnet->status != NEW) {
+			if (ls_pref->metric != ls_pref->prior_metric)
+				subnet->status = UPDATE;
+			else if (subnet->status == ORPHAN)
+				subnet->status = SYNC;
+		}
+
+		if (subnet->status != SYNC) {
+			if (do_export)
+				isis_te_export(LS_MSG_TYPE_PREFIX, subnet);
+			subnet->status = SYNC;
+		}
+	}
 
 	/* Clean remaining Orphan Edges or Subnets */
 	if (IS_EXPORT_TE(mta) || IS_DISTRIBUTE_LS(lsp->area))

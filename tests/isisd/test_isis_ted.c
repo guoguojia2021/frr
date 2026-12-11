@@ -240,6 +240,149 @@ static void test_prefix_route_tags_multi(void)
 	stream_free(s);
 }
 
+static void test_prefix_repeated_advertisements(void)
+{
+	/*
+	 * The same prefix can appear several times in one LSP. A later
+	 * advertisement without tags or Prefix-SID must not clear the values
+	 * learned from an earlier advertisement of the same parse; they are
+	 * only cleared on a later parse that no longer has them at all, and an
+	 * unchanged final value must not trigger an UPDATE.
+	 */
+	struct ls_ted *ted = ls_ted_new(1, "Prefix repeated advertisements", 0);
+	struct ls_node_id a = test_node_id(1);
+	struct isis_te_args args = { .ted = ted };
+	const struct in_addr any = { .s_addr = INADDR_ANY };
+	struct ls_vertex *vertex;
+	struct ls_subnet *subnet;
+	struct ls_prefix *pref;
+	struct prefix p = {};
+	struct isis_subtlvs subtlvs = {};
+	struct isis_prefix_sid psid = { .value = 100 };
+	struct isis_subtlvs ext_sid_tlvs = {};
+	struct isis_prefix_sid ext_psid = {
+		.flags = ISIS_PREFIX_SID_READVERTISED,
+		.value = 200,
+	};
+	struct isis_subtlvs int_sid_tlvs = {};
+	struct isis_prefix_sid int_psid = { .value = 100 };
+	uint32_t gen;
+
+	vertex = ls_vertex_add(ted, ls_node_new(a, any, in6addr_any));
+	args.vertex = vertex;
+	args.mt_id = 0;
+	args.export = false;
+
+	p.family = AF_INET;
+	p.prefixlen = 24;
+	p.u.prefix4.s_addr = htonl(0x0a000000); /* 10.0.0.0/24 */
+
+	subtlvs.has_route_tag = true;
+	subtlvs.route_tag = 42;
+	subtlvs.has_extended_route_tag = true;
+	subtlvs.extended_route_tag = 4200;
+	subtlvs.prefix_sids.head = (struct isis_item *)&psid;
+	subtlvs.prefix_sids.count = 1;
+
+	gen = ++te_parse_gen;
+
+	/* First advertisement of the parse carries all three attributes. */
+	lsp_to_subnet_cb(&p, 10, false, false, &subtlvs, &args);
+	subnet = ls_find_subnet(ted, &p, 0, a);
+	assert(subnet);
+	pref = subnet->ls_pref;
+	assert(te_parse_gen == gen);
+	lsp_finalize_prefix_attrs(pref, subnet);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_ROUTE_TAG));
+	assert(pref->route_tag == 42);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_EXTENDED_TAG));
+	assert(pref->extended_tag == 4200);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_SR));
+	assert(pref->sr.sid == 100);
+
+	/* Later advertisement in the same parse has no tags and no SID. */
+	subnet->status = ORPHAN;
+	pref->prior_pref_flags =
+		pref->flags & (LS_PREF_ROUTE_TAG | LS_PREF_EXTENDED_TAG |
+			       LS_PREF_SR);
+	pref->prior_route_tag = pref->route_tag;
+	pref->prior_extended_tag = pref->extended_tag;
+	pref->prior_sr = pref->sr;
+	pref->prior_metric = pref->metric;
+	lsp_to_subnet_cb(&p, 10, false, false, NULL, &args);
+	assert(te_parse_gen == gen);
+	lsp_finalize_prefix_attrs(pref, subnet);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_ROUTE_TAG));
+	assert(pref->route_tag == 42);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_EXTENDED_TAG));
+	assert(pref->extended_tag == 4200);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_SR));
+	assert(pref->sr.sid == 100);
+	assert(pref->metric == 10);
+	assert(subnet->status == SYNC);
+
+	/*
+	 * An untagged advertisement followed by an advertisement with the same
+	 * tag as the previous parse must not mark the prefix UPDATE.
+	 */
+	subnet->status = SYNC;
+	te_parse_gen++;
+	lsp_to_subnet_cb(&p, 10, false, false, NULL, &args);
+	lsp_to_subnet_cb(&p, 10, false, false, &subtlvs, &args);
+	lsp_finalize_prefix_attrs(pref, subnet);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_ROUTE_TAG));
+	assert(pref->route_tag == 42);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_EXTENDED_TAG));
+	assert(pref->extended_tag == 4200);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_SR));
+	assert(pref->sr.sid == 100);
+	assert(subnet->status == SYNC);
+
+	/* A new parse without any advertisement carrying them clears them. */
+	pref->prior_pref_flags =
+		pref->flags & (LS_PREF_ROUTE_TAG | LS_PREF_EXTENDED_TAG |
+			       LS_PREF_SR);
+	pref->prior_route_tag = pref->route_tag;
+	pref->prior_extended_tag = pref->extended_tag;
+	pref->prior_sr = pref->sr;
+	pref->prior_metric = pref->metric;
+	te_parse_gen++;
+	subnet->status = SYNC;
+	lsp_to_subnet_cb(&p, 10, false, false, NULL, &args);
+	lsp_finalize_prefix_attrs(pref, subnet);
+	assert(!CHECK_FLAG(pref->flags, LS_PREF_ROUTE_TAG));
+	assert(pref->route_tag == 0);
+	assert(!CHECK_FLAG(pref->flags, LS_PREF_EXTENDED_TAG));
+	assert(pref->extended_tag == 0);
+	assert(!CHECK_FLAG(pref->flags, LS_PREF_SR));
+	assert(subnet->status == UPDATE);
+
+	/*
+	 * An external Prefix-SID followed by the internal copy must select the
+	 * internal one regardless of advertisement order.
+	 */
+	ext_sid_tlvs.prefix_sids.head = (struct isis_item *)&ext_psid;
+	ext_sid_tlvs.prefix_sids.count = 1;
+	int_sid_tlvs.prefix_sids.head = (struct isis_item *)&int_psid;
+	int_sid_tlvs.prefix_sids.count = 1;
+	pref->prior_pref_flags =
+		pref->flags & (LS_PREF_ROUTE_TAG | LS_PREF_EXTENDED_TAG |
+			       LS_PREF_SR);
+	pref->prior_sr = pref->sr;
+	pref->prior_metric = pref->metric;
+	te_parse_gen++;
+	subnet->status = SYNC;
+	lsp_to_subnet_cb(&p, 10, true, false, &ext_sid_tlvs, &args);
+	lsp_to_subnet_cb(&p, 10, false, false, &int_sid_tlvs, &args);
+	lsp_finalize_prefix_attrs(pref, subnet);
+	assert(CHECK_FLAG(pref->flags, LS_PREF_SR));
+	assert(pref->sr.sid == 100);
+	assert(!CHECK_FLAG(pref->sr.sid_flag, ISIS_PREFIX_SID_READVERTISED));
+	assert(subnet->status == UPDATE);
+
+	ls_ted_del_all(&ted);
+}
+
 static void test_prefix_route_tags_malformed(void)
 {
 	/*
@@ -283,6 +426,8 @@ int main(int argc, char **argv)
 		{ "Prefix IGP flags", test_prefix_igp_flags },
 		{ "Prefix route tags", test_prefix_route_tags },
 		{ "Prefix route tags multi", test_prefix_route_tags_multi },
+		{ "Prefix repeated advertisements",
+		  test_prefix_repeated_advertisements },
 		{ "Prefix route tags malformed",
 		  test_prefix_route_tags_malformed },
 	};
