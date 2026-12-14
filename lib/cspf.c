@@ -153,10 +153,11 @@ static void vnode_del(struct v_node *vnode)
 }
 
 /**
- * Search Vertex in TED by IPv4 address. The function search vertex by browsing
- * the subnets table first (router ID, loopback address), then the edges for an
- * interface IPv4 address. Subnet keys are canonical prefixes, hence an address
- * with host bits set (e.g. 10.0.0.1/24) can only be found on an edge.
+ * Search Vertex in TED by IPv4 address. The function first looks for an edge
+ * whose local IPv4 address matches the requested address, then falls back to
+ * the subnets table (router ID, loopback address). Subnet keys are canonical
+ * prefixes, hence an address with host bits set (e.g. 10.0.0.1/24) can only be
+ * found on an edge and must be matched before any subnet prefix.
  *
  * @param ted	Traffic Engineering Database
  * @param ipv4	IPv4 address
@@ -172,17 +173,6 @@ static struct ls_vertex *get_vertex_by_ipv4(struct ls_ted *ted,
 	struct listnode *node;
 	struct prefix p;
 
-	p.family = AF_INET;
-	p.u.prefix4 = ipv4;
-
-	frr_each (subnets, &ted->subnets, subnet) {
-		if (subnet->key.family != AF_INET)
-			continue;
-		p.prefixlen = subnet->key.prefixlen;
-		if (prefix_same(&subnet->key, &p))
-			return subnet->vertex;
-	}
-
 	frr_each (vertices, &ted->vertices, vertex) {
 		for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge)) {
 			if (!CHECK_FLAG(edge->attributes->flags,
@@ -194,14 +184,27 @@ static struct ls_vertex *get_vertex_by_ipv4(struct ls_ted *ted,
 		}
 	}
 
+	p.family = AF_INET;
+	p.u.prefix4 = ipv4;
+
+	frr_each (subnets, &ted->subnets, subnet) {
+		if (subnet->key.family != AF_INET)
+			continue;
+		p.prefixlen = subnet->key.prefixlen;
+		if (prefix_same(&subnet->key, &p))
+			return subnet->vertex;
+	}
+
 	return NULL;
 }
 
 /**
- * Search Vertex in TED by IPv6 address. The function search vertex by browsing
- * the subnets table first (router ID, loopback address), then the edges for an
- * interface IPv6 address. Subnet keys are canonical prefixes, hence an address
- * with host bits set can only be found on an edge.
+ * Search Vertex in TED by IPv6 address. The function first looks for an edge
+ * whose local IPv6 address matches the requested address, then falls back to
+ * the subnets table (router ID, loopback address). Subnet keys are canonical
+ * prefixes and must be compared with prefix_same(): prefix_cmp() ignores the
+ * host bits and would return the wrong vertex for an address covered by
+ * another node's subnet.
  *
  * @param ted	Traffic Engineering Database
  * @param ipv6	IPv6 address
@@ -217,17 +220,6 @@ static struct ls_vertex *get_vertex_by_ipv6(struct ls_ted *ted,
 	struct listnode *node;
 	struct prefix p;
 
-	p.family = AF_INET6;
-	p.u.prefix6 = ipv6;
-
-	frr_each (subnets, &ted->subnets, subnet) {
-		if (subnet->key.family != AF_INET6)
-			continue;
-		p.prefixlen = subnet->key.prefixlen;
-		if (prefix_cmp(&subnet->key, &p) == 0)
-			return subnet->vertex;
-	}
-
 	frr_each (vertices, &ted->vertices, vertex) {
 		for (ALL_LIST_ELEMENTS_RO(vertex->outgoing_edges, node, edge)) {
 			if (!CHECK_FLAG(edge->attributes->flags,
@@ -237,6 +229,17 @@ static struct ls_vertex *get_vertex_by_ipv6(struct ls_ted *ted,
 					   &ipv6))
 				return vertex;
 		}
+	}
+
+	p.family = AF_INET6;
+	p.u.prefix6 = ipv6;
+
+	frr_each (subnets, &ted->subnets, subnet) {
+		if (subnet->key.family != AF_INET6)
+			continue;
+		p.prefixlen = subnet->key.prefixlen;
+		if (prefix_same(&subnet->key, &p))
+			return subnet->vertex;
 	}
 
 	return NULL;

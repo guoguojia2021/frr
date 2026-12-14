@@ -121,6 +121,48 @@ def get_bgp_ls_link_attrs(router, local_id, remote_id):
     return None
 
 
+def get_bgp_ls_node_attrs(router, igp_router_id):
+    """Return linkStateAttrs for a Node NLRI, or None if it is absent."""
+    output = router.vtysh_cmd("show bgp link-state link-state json")
+    json_data = json.loads(output)
+
+    for entry in extract_bgp_ls_routes(json_data):
+        nlri = entry.get("nlri", {})
+        if nlri.get("nlriType") != "node":
+            continue
+        if nlri.get("localNodeDescriptors", {}).get("igpRouterId") == igp_router_id:
+            return entry.get("linkStateAttrs") or {}
+
+    return None
+
+
+def get_bgp_ls_prefix_attrs(router, prefix, protocol_id=None):
+    """Return linkStateAttrs for an IPv4/IPv6 Prefix NLRI, or None."""
+    output = router.vtysh_cmd("show bgp link-state link-state json")
+    json_data = json.loads(output)
+
+    for entry in extract_bgp_ls_routes(json_data):
+        nlri = entry.get("nlri", {})
+        if nlri.get("nlriType") not in ("ipv4Prefix", "ipv6Prefix"):
+            continue
+        if protocol_id is not None and nlri.get("protocolId") != protocol_id:
+            continue
+        descriptors = nlri.get("prefixDescriptors") or {}
+        if descriptors.get("ipReachabilityInformation") == prefix:
+            return entry.get("linkStateAttrs") or {}
+
+    return None
+
+
+def _float_close(value, expected, tolerance=1e-3):
+    """Compare a JSON numeric value with an expected value allowing for
+    link-state float32 wire encoding (e.g. packet-loss precision)."""
+    try:
+        return abs(float(value) - float(expected)) <= tolerance
+    except (TypeError, ValueError):
+        return False
+
+
 def check_bgp_ls_prefix(router, prefix, protocol_id=None, should_exist=True):
     """
     Check if a prefix exists in BGP-LS NLRI
@@ -1861,6 +1903,421 @@ def test_bgp_ls_prefixes_stable_on_isis_lsp_refresh():
         )
     finally:
         r2.vtysh_cmd("no debug bgp link-state")
+
+
+#
+# P0: Link TE attribute export matrix
+#
+# Values configured on r1-eth0 ("link-params"). Bandwidths are configured and
+# exported as bytes/second; delays are in microseconds.
+#
+# The local fork disables the export of Maximum Bandwidth, Maximum Reservable
+# Bandwidth, Unreserved Bandwidth and TE Default Metric from the IS-IS LSP
+# (isisd/isis_te.c:429-467, "#if 0" plus unconditional UNSET_SUBTLV); the
+# upstream reference exports all four (.upstream-ref/isisd/isis_te.c:390-413).
+# They are therefore asserted in a strict-xfail case that expects the upstream
+# behavior and must fail until the export is restored.
+LINK_TE_CONFIG = [
+    "metric 100",
+    "max-bw 1250000",
+    "max-rsv-bw 1000000",
+    "admin-grp 0xa1",
+    "delay 1000 min 900 max 1100",
+    "delay-variation 250",
+    "packet-loss 1.5",
+    "res-bw 500000",
+    "ava-bw 400000",
+    "use-bw 300000",
+] + ["unrsv-bw %d %d" % (i, 900000 + 10000 * i) for i in range(8)]
+
+LINK_TE_EXPORTED_ATTRS = {
+    "igpMetric": 10,
+    "adminGroup": 0xA1,
+    "delay": 1000,
+    "minDelay": 900,
+    "maxDelay": 1100,
+    "jitter": 250,
+    "loss": 1.5,
+    "residualBandwidth": 500000.0,
+    "availableBandwidth": 400000.0,
+    "utilizedBandwidth": 300000.0,
+}
+
+LINK_TE_DISABLED_ATTRS = {
+    "teMetric": 100,
+    "maxLinkBandwidth": 1250000.0,
+    "maxResvLinkBandwidth": 1000000.0,
+    "unreservedBandwidth": [900000.0 + 10000.0 * i for i in range(8)],
+}
+
+
+def _describe_attr(attrs, key):
+    value = attrs.get(key)
+    return "absent" if value is None else value
+
+
+def _configure_link_te_params(r1):
+    # "mpls-te on" is replayed idempotently: TE link attributes are flooded
+    # only while IS-IS MPLS-TE is enabled for r1.
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "mpls-te on\n"
+        "exit\n"
+        "interface r1-eth0\n"
+        "link-params\n" + "\n".join(LINK_TE_CONFIG) + "\n"
+        "exit\n"
+        "exit\n"
+    )
+
+
+def _clear_link_te_params(r1):
+    # Removes the whole link-params container because max-bw/max-rsv-bw/
+    # unrsv-bw have no standalone "no" form. The baseline container was empty,
+    # so all TE attributes revert correctly.
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "interface r1-eth0\n"
+        "no link-params\n"
+        "exit\n"
+        "exit\n"
+    )
+
+
+def _check_link_te_exported_attrs(router):
+    """Return None if every TE attribute exported by the fork matches."""
+    attrs = get_bgp_ls_link_attrs(
+        router, "0000.0000.0001.00", "0000.0000.0002.00"
+    )
+    if attrs is None:
+        return "link NLRI r1 -> r2 missing"
+
+    problems = []
+
+    for key in ("igpMetric", "adminGroup", "delay", "minDelay", "maxDelay", "jitter"):
+        got = attrs.get(key)
+        if got != LINK_TE_EXPORTED_ATTRS[key]:
+            problems.append(
+                "%s=%s (expected %s)"
+                % (key, _describe_attr(attrs, key), LINK_TE_EXPORTED_ATTRS[key])
+            )
+
+    for key in (
+        "loss",
+        "residualBandwidth",
+        "availableBandwidth",
+        "utilizedBandwidth",
+    ):
+        if not _float_close(attrs.get(key), LINK_TE_EXPORTED_ATTRS[key]):
+            problems.append(
+                "%s=%s (expected %s)"
+                % (key, _describe_attr(attrs, key), LINK_TE_EXPORTED_ATTRS[key])
+            )
+
+    return "; ".join(problems) if problems else None
+
+
+def _check_link_te_fork_disabled_attrs(router):
+    """
+    Return None if the attributes disabled by the fork are exported.
+
+    The expected behavior is the upstream one; the current fork must fail
+    this check (strict xfail) until the TE export is restored.
+    """
+    attrs = get_bgp_ls_link_attrs(
+        router, "0000.0000.0001.00", "0000.0000.0002.00"
+    )
+    if attrs is None:
+        return "link NLRI r1 -> r2 missing"
+
+    problems = []
+
+    got = attrs.get("teMetric")
+    expected = LINK_TE_DISABLED_ATTRS["teMetric"]
+    if got != expected:
+        problems.append(
+            "teMetric=%s (expected %s)"
+            % (_describe_attr(attrs, "teMetric"), expected)
+        )
+
+    for key in ("maxLinkBandwidth", "maxResvLinkBandwidth"):
+        expected = LINK_TE_DISABLED_ATTRS[key]
+        if not _float_close(attrs.get(key), expected):
+            problems.append(
+                "%s=%s (expected %s)" % (key, _describe_attr(attrs, key), expected)
+            )
+
+    unrsv = attrs.get("unreservedBandwidth")
+    if not isinstance(unrsv, list) or len(unrsv) != 8:
+        problems.append(
+            "unreservedBandwidth=%s (expected 8 class types)"
+            % _describe_attr(attrs, "unreservedBandwidth")
+        )
+    else:
+        for i, expected in enumerate(LINK_TE_DISABLED_ATTRS["unreservedBandwidth"]):
+            got = (unrsv[i] or {}).get("classType%d" % i)
+            if not _float_close(got, expected):
+                problems.append(
+                    "unreservedBandwidth[%d]=%s (expected %s)"
+                    % (i, "absent" if got is None else got, expected)
+                )
+
+    return "; ".join(problems) if problems else None
+
+
+def _link_nlri_present(router):
+    attrs = get_bgp_ls_link_attrs(
+        router, "0000.0000.0001.00", "0000.0000.0002.00"
+    )
+    return attrs is not None
+
+
+def test_bgp_ls_link_te_attributes():
+    """
+    TE link attributes exported by the current fork must reach the producer
+    (r2) and the consumer (rr): IGP metric, admin group, delay family,
+    packet loss and residual/available/utilized bandwidth.
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+
+    _configure_link_te_params(r1)
+    try:
+        for name in ("r2", "rr"):
+            router = tgen.gears[name]
+            _, result = topotest.run_and_expect(
+                functools.partial(_check_link_te_exported_attrs, router),
+                None,
+                count=60,
+                wait=1,
+            )
+            assert result is None, '"%s" link TE attributes mismatch: %s' % (
+                name,
+                result,
+            )
+    finally:
+        _clear_link_te_params(r1)
+
+
+def test_bgp_ls_prefix_metric_and_prefix_sid_update_withdraw():
+    """
+    Prefix Metric must be exported for a redistributed prefix, a
+    segment-routing prefix index change must update the advertised Prefix-SID,
+    and removing the prefix must withdraw its Prefix NLRI (and attributes).
+
+    A Prefix NLRI carries a single prefixSid, so asserting sid == 101 proves
+    the old value (1) is no longer advertised.
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+    routers = [tgen.gears["r2"], tgen.gears["rr"]]
+
+    # "mpls-te on" is replayed idempotently: IS-IS TE prefixes are parsed and
+    # exported only while MPLS-TE is enabled for r1.
+    r1.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "mpls-te on\n"
+        "exit\n"
+        "exit\n"
+    )
+    static_prefix = "192.0.2.0/24"
+    sid_prefix = "1.1.1.1/32"
+
+    def _check_prefix_metric(router):
+        attrs = get_bgp_ls_prefix_attrs(router, static_prefix, protocol_id=2)
+        if attrs is None:
+            return "prefix NLRI %s missing" % static_prefix
+        if attrs.get("prefixMetric") != 42:
+            return "prefixMetric=%s (expected 42)" % attrs.get("prefixMetric")
+        return None
+
+    def _check_prefix_sid(router, expected_sid):
+        attrs = get_bgp_ls_prefix_attrs(router, sid_prefix, protocol_id=2)
+        if attrs is None:
+            return "prefix NLRI %s missing" % sid_prefix
+        sid = (attrs.get("prefixSid") or {}).get("sid")
+        if sid != expected_sid:
+            return "prefixSid.sid=%s (expected %s)" % (sid, expected_sid)
+        return None
+
+    def _check_prefix_absent(router):
+        return check_bgp_ls_prefix(
+            router, static_prefix, protocol_id=2, should_exist=False
+        )
+
+    def _expect(check, router, msg_prefix, args=()):
+        _, result = topotest.run_and_expect(
+            functools.partial(check, router, *args), None, count=60, wait=1
+        )
+        assert result is None, "%s: %s" % (msg_prefix, result)
+
+    try:
+        # Deterministic IS-IS external metric for the redistributed prefix.
+        r1.vtysh_cmd(
+            "configure terminal\n"
+            "router isis 1\n"
+            "redistribute ipv4 static level-2 metric 42\n"
+            "exit\n"
+            "exit\n"
+        )
+        r1.vtysh_cmd("configure terminal\nip route 192.0.2.0/24 Null0\nexit\n")
+
+        for router in routers:
+            _expect(
+                _check_prefix_metric,
+                router,
+                '"%s" redistributed prefix metric' % router.name,
+            )
+
+        # Baseline Prefix-SID (segment-routing prefix 1.1.1.1/32 index 1).
+        for router in routers:
+            _expect(
+                _check_prefix_sid,
+                router,
+                '"%s" initial prefix SID' % router.name,
+                args=(1,),
+            )
+
+        # Re-index the prefix. A Prefix NLRI carries a single prefixSid, so
+        # sid == 101 proves the old value is no longer advertised.
+        r1.vtysh_cmd(
+            "configure terminal\n"
+            "router isis 1\n"
+            "segment-routing prefix 1.1.1.1/32 index 101\n"
+            "exit\n"
+            "exit\n"
+        )
+        for router in routers:
+            _expect(
+                _check_prefix_sid,
+                router,
+                '"%s" updated prefix SID' % router.name,
+                args=(101,),
+            )
+
+        # Withdraw the redistributed prefix: its NLRI and attributes must go.
+        r1.vtysh_cmd(
+            "configure terminal\nno ip route 192.0.2.0/24 Null0\nexit\n"
+        )
+        for router in routers:
+            _expect(
+                _check_prefix_absent,
+                router,
+                '"%s" withdrawn Prefix NLRI' % router.name,
+            )
+    finally:
+        r1.vtysh_cmd(
+            "configure terminal\n"
+            "no ip route 192.0.2.0/24 Null0\n"
+            "router isis 1\n"
+            "segment-routing prefix 1.1.1.1/32 index 1\n"
+            "no redistribute ipv4 static level-2\n"
+            "redistribute ipv4 static level-2\n"
+            "exit\n"
+            "exit\n"
+        )
+
+
+def test_bgp_ls_node_te_router_id():
+    """
+    Node NLRI attributes must expose the TE Router-ID configured with
+    "mpls-te router-address" (IPv4) and "mpls-te router-address ipv6"
+    (IPv6), identically on the producer (r2) and the consumer (rr).
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r2 = tgen.gears["r2"]
+
+    # test_bgp_ls_mpls_te_disable_clears_ted runs earlier and only replays
+    # "mpls-te on/export", not the router addresses. Re-apply the baseline
+    # configuration idempotently so this case does not depend on leftover
+    # runtime state from a previous test. These are baseline settings and must
+    # not be rolled back.
+    r2.vtysh_cmd(
+        "configure terminal\n"
+        "router isis 1\n"
+        "mpls-te on\n"
+        "mpls-te export\n"
+        "mpls-te router-address 2.2.2.2\n"
+        "mpls-te router-address ipv6 fc00:0:2::1\n"
+        "exit\n"
+        "exit\n"
+    )
+
+    expected = {
+        "routerIdLocal": "2.2.2.2",
+        "routerIdLocalV6": "fc00:0:2::1",
+    }
+
+    def _check_node_router_id(router):
+        attrs = get_bgp_ls_node_attrs(router, "0000.0000.0002.00")
+        if attrs is None:
+            return "node NLRI for r2 missing"
+        for key, value in expected.items():
+            if attrs.get(key) != value:
+                return "%s=%s" % (key, attrs.get(key))
+        return None
+
+    for name in ("r2", "rr"):
+        router = tgen.gears[name]
+        _, result = topotest.run_and_expect(
+            functools.partial(_check_node_router_id, router),
+            None,
+            count=60,
+            wait=1,
+        )
+        assert result is None, '"%s" node TE router-ID mismatch: %s' % (
+            name,
+            result,
+        )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="fork disables max-bw/max-rsv-bw/unrsv-bw/te-metric export: "
+    "isisd/isis_te.c:429-467 #if 0; upstream "
+    ".upstream-ref/isisd/isis_te.c:390-413 exports them",
+)
+def test_bgp_ls_link_te_attributes_fork_disabled():
+    """
+    TE Default Metric and the bandwidth attributes must be exported as in
+    upstream (TE metric, max/max-reservable/unreserved bandwidth).
+    """
+    tgen = get_topogen()
+    if tgen.routers_have_failure():
+        pytest.skip(tgen.errors)
+
+    r1 = tgen.gears["r1"]
+
+    _configure_link_te_params(r1)
+    try:
+        for name in ("r2", "rr"):
+            router = tgen.gears[name]
+            # Do not wait for the disabled attributes: only ensure the Link
+            # NLRI exists, then evaluate the assertion immediately.
+            _, present = topotest.run_and_expect(
+                functools.partial(_link_nlri_present, router),
+                True,
+                count=30,
+                wait=1,
+            )
+            assert present is True, '"%s" link NLRI r1 -> r2 missing' % name
+            result = _check_link_te_fork_disabled_attrs(router)
+            assert result is None, (
+                '"%s" TE attributes disabled by the fork are not exported: %s'
+                % (name, result)
+            )
+    finally:
+        _clear_link_te_params(r1)
 
 
 def test_memory_leak():
