@@ -146,9 +146,11 @@ FRR_DAEMON_INFO(bfdd, BFD,
 
 #define OPTION_DPLANEADDR 2000
 #define OPTION_FRC 2001
+#define OPTION_DISCR_PREFIX 2002
 static const struct option longopts[] = {
 	{"dplaneaddr", required_argument, NULL, OPTION_DPLANEADDR},
 	{"frc", no_argument, NULL, OPTION_FRC},
+	{"discr-prefix", no_argument, NULL, OPTION_DISCR_PREFIX},
 	{0}
 };
 
@@ -352,6 +354,7 @@ int main(int argc, char *argv[])
 	frr_opt_add("H", longopts,
 		    "  -H               Enable hardware BFD\n"
 		    "      --frc          Enable fast route convergence\n"
+		    "      --discr-prefix Share a random upper 14-bit prefix among local discriminators\n"
 		    "      --dplaneaddr   Specify BFD data plane address\n");
 
 	while (true) {
@@ -371,6 +374,10 @@ int main(int argc, char *argv[])
 
 		case OPTION_FRC:
 			bglobal.bg_enable_frc = true;
+			break;
+
+		case OPTION_DISCR_PREFIX:
+			bglobal.bg_discr_prefix = true;
 			break;
 
 		default:

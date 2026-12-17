@@ -601,6 +601,13 @@ struct bfd_global {
 	bool debug_network;
 
 	bool bg_enable_frc;
+	/*
+	 * Share a single random upper 14-bit prefix among all local
+	 * discriminators (--discr-prefix). Required on Q4D/DNX, where the SDK
+	 * keeps one global "your discriminator" range template and a second
+	 * accelerated session with a different prefix fails with TABLE_FULL.
+	 */
+	bool bg_discr_prefix;
 };
 
 extern struct bfd_global bglobal;
