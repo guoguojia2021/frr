@@ -970,13 +970,6 @@ void bfd_recv_cb(struct event *t)
 	}
 
 
-	/* Validate single hop packet TTL. */
-	if ((!is_mhop) && (ttl != BFD_TTL_VAL)) {
-		cp_debug(is_mhop, &peer, &local, ifindex, vrfid,
-			 "invalid TTL: %d expected %d", ttl, BFD_TTL_VAL);
-		return;
-	}
-
 	/*
 	 * Parse the control header for inconsistencies:
 	 * - Invalid version;
@@ -1027,6 +1020,14 @@ void bfd_recv_cb(struct event *t)
 	if (bfd && bfd->vrf && bfd->vrf->vrf_id != vrfid) {
 		cp_debug(is_mhop, &peer, &local, ifindex, vrfid,
 			 "wrong vrfid.");
+		return;
+	}
+
+	/* SBFD initiator replies are not subject to the single-hop TTL check. */
+	if ((!is_mhop) && (ttl != BFD_TTL_VAL) &&
+	    bfd->bfd_mode != BFD_MODE_TYPE_SBFD_INIT) {
+		cp_debug(is_mhop, &peer, &local, ifindex, vrfid,
+			 "invalid TTL: %d expected %d", ttl, BFD_TTL_VAL);
 		return;
 	}
 
